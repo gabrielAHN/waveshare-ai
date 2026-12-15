@@ -104,6 +104,8 @@ class HTTPSTests(unittest.IsolatedAsyncioTestCase):
         class Credentials:
             expires_at = float('inf')
             async def token(self): return 'fixture-access'
+            def rejected(self): return True
+            def accepted(self): pass
         try:
             async with new_client() as client:
                 sample = bridge.Sample(KEY)

@@ -54,6 +54,18 @@ class CapabilityTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(path.endswith('/bots') and token.startswith('Bearer ' + ACCESS) for path, token in self.calls))
         self.assertEqual(self.sinks, 0)
 
+    async def test_repeated_refusals_reuse_the_token_instead_of_refetching(self):
+        self.rejections = 1000
+        for _ in range(8):
+            await self.probe.refresh()
+        self.assertFalse(self.probe.routable('coding'))
+        self.assertEqual(self.idp.issued, 2)                  # first token + one refetch for the streak
+        self.assertEqual(len(self.calls), 9)                  # 2 for the first probe, then 1 each
+        self.rejections = 0
+        await self.probe.refresh()
+        self.assertTrue(self.probe.routable('coding'))
+        self.assertEqual(self.idp.issued, 2)
+
     async def test_missing_redirect_oversize_duplicate_clear_all_capabilities(self):
         for mode in ('missing', 'redirect', 'large', 'duplicate'):
             self.mode = 'ok'

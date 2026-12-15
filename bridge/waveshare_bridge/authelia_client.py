@@ -24,7 +24,8 @@ from .common import AuthUnavailable, Unavailable, read_private
 
 REFRESH_MARGIN = 60.0        # fetch a new token this many seconds before expiry
 MIN_BACKOFF = 5.0
-MAX_BACKOFF = 300.0
+MAX_BACKOFF = 600.0
+MAX_RETRY_AFTER = 3600.0     # longest Retry-After from the token endpoint that is honoured
 MAX_RESPONSE = 65536
 _FIELDS = {'token_endpoint', 'client_id', 'client_secret', 'scope', 'audience', 'token_host_header', 'ca_file',
            'command_scope'}
@@ -152,6 +153,8 @@ class ClientCredentials:
         self.retry_at = 0.0
         self.backoff = 0.0
         self.last_rejected = False
+        self.reject_backoff = 0.0   # spacing of token refetches while the resource server keeps refusing
+        self.reject_retry_at = 0.0
 
     def __repr__(self):
         return f'ClientCredentials(client_id={self._public["client_id"]!r}, scope={self._public["scope"]!r})'
@@ -160,17 +163,39 @@ class ClientCredentials:
         self._token = None
         self.expires_at = 0.0
 
-    def _fail(self, rejected):
+    def rejected(self):
+        """The resource server answered 401/403 for the cached token. True: the token was dropped,
+        fetch a new one and retry once. False: keep the still-valid token and do not retry.
+
+        The first refusal of a streak refetches at once (key rotation, IdP restart); further
+        refusals refetch only after 5s, 10s, ... up to MAX_BACKOFF, because a fresh token does not
+        cure a refusal the token did not cause and every fetch spends the IdP's rate limit.
+        :meth:`accepted` ends the streak."""
+        now = self.clock()
+        if now < self.reject_retry_at:
+            return False
+        self.reject_backoff = MIN_BACKOFF if not self.reject_backoff else min(self.reject_backoff * 2, MAX_BACKOFF)
+        self.reject_retry_at = now + self.reject_backoff
+        self.invalidate()
+        return True
+
+    def accepted(self):
+        """The resource server accepted the token: the refusal streak (if any) is over."""
+        self.reject_backoff, self.reject_retry_at = 0.0, 0.0
+
+    def _fail(self, rejected, retry_after=0.0):
         self.invalidate()
         self.last_rejected = rejected
-        self.backoff = MIN_BACKOFF if not self.backoff else min(self.backoff * 2, MAX_BACKOFF)
+        self.backoff = max(MIN_BACKOFF if not self.backoff else min(self.backoff * 2, MAX_BACKOFF),
+                           min(retry_after, MAX_RETRY_AFTER))
         self.retry_at = self.clock() + self.backoff
         return ClientRejected() if rejected else Unavailable()
 
     async def token(self):
         """A valid access token (cached until REFRESH_MARGIN before expiry). Raises ClientRejected
-        when the token endpoint refuses the client, Unavailable when it cannot be reached; both back off
-        5s, 10s, ... capped at MAX_BACKOFF, and no request is made inside the backoff window."""
+        when the token endpoint refuses the client, Unavailable when it cannot be reached or is
+        rate limiting (429); both back off 5s, 10s, ... capped at MAX_BACKOFF (a longer Retry-After
+        is honoured up to MAX_RETRY_AFTER), and no request is made inside the backoff window."""
         now = self.clock()
         if self._token is not None and now < self.expires_at - REFRESH_MARGIN:
             return self._token
@@ -186,6 +211,7 @@ class ClientCredentials:
                                         allow_redirects=False, ssl=self._ssl,
                                         timeout=aiohttp.ClientTimeout(total=5)) as response:
                 status = response.status
+                retry_after = response.headers.get('Retry-After', '')
                 data = bytearray()
                 async for chunk in response.content.iter_chunked(8192):
                     data.extend(chunk)
@@ -193,6 +219,8 @@ class ClientCredentials:
                         break
         except Exception:  # noqa: BLE001 — transport failure; never surface details (may echo headers)
             raise self._fail(False) from None
+        if status == 429:
+            raise self._fail(False, float(retry_after) if re.fullmatch(r'[0-9]{1,6}', retry_after) else 0.0)
         if status in (400, 401, 403):
             raise self._fail(True)
         parsed = None
