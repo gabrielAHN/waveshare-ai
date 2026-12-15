@@ -26,8 +26,10 @@ import logging
 import os
 import re
 import ssl
+import sys
 import threading
 import time
+import types
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -51,9 +53,26 @@ MAX_PROVIDER = 64
 _TOKENS_LINE = re.compile(r"Tokens: ([0-9]{1,3}(?:,[0-9]{3})*|[0-9]{1,16})")
 _MODEL_ROUTE_LINE = re.compile(rf"Model: .+ \(([A-Za-z0-9_-]{{1,{MAX_PROVIDER}}})\)")
 
+_PATH_VAR_MODULE = "waveshare_sessions_path_ctx"
+
+
+def _shared_path_var() -> contextvars.ContextVar[Optional[str]]:
+    """One process-wide ContextVar, parked on a tiny ``sys.modules`` entry that no loader
+    replaces. Every copy or reload of this file (profile-scoped plugin dirs, a re-registered
+    provider) then reads the variable the already-installed middleware writes. Never set means
+    ``None``, so a process without the middleware still refuses every token."""
+    holder = sys.modules.get(_PATH_VAR_MODULE)
+    if holder is None:
+        holder = sys.modules.setdefault(_PATH_VAR_MODULE, types.ModuleType(_PATH_VAR_MODULE))
+    var = getattr(holder, "CURRENT_PATH", None)
+    if not isinstance(var, contextvars.ContextVar):
+        var = contextvars.ContextVar("waveshare_sessions_current_path", default=None)
+        var = holder.__dict__.setdefault("CURRENT_PATH", var)
+    return var
+
+
 # Path of the request currently being authenticated (set by PathContextMiddleware).
-CURRENT_PATH: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
-    "waveshare_sessions_current_path", default=None)
+CURRENT_PATH: contextvars.ContextVar[Optional[str]] = _shared_path_var()
 
 
 class SettingsError(ValueError):
