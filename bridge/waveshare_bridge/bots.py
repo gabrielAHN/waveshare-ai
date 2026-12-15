@@ -226,9 +226,10 @@ class CapabilityClient:
                         headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'},
                         allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as response:
                     status = response.status
-                    if status in (401, 403) and attempt == 0:
-                        self.credentials.invalidate()
+                    if status in (401, 403) and attempt == 0 and self.credentials.rejected():
                         continue
+                    if status == 200:
+                        self.credentials.accepted()
                     if response.content_type != 'application/json':
                         return status, None
                     data = bytearray()

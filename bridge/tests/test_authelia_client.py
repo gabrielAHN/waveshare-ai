@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -43,13 +44,14 @@ class FakeIdP:
         self.status = 200
         self.expires_in = 3600
         self.issued = 0
+        self.headers = {}
 
     async def token(self, request):
         form = await request.post()
         self.requests.append({'auth': request.headers.get('Authorization', ''), 'form': dict(form),
                               'host': request.headers.get('Host')})
         if self.status != 200:
-            return web.json_response({'error': 'invalid_client'}, status=self.status)
+            return web.json_response({'error': 'invalid_client'}, status=self.status, headers=self.headers)
         self.issued += 1
         return web.json_response({'access_token': f'{ACCESS}{self.issued}', 'token_type': 'bearer',
                                   'expires_in': self.expires_in, 'scope': 'hermes.sessions.read'})
@@ -173,6 +175,55 @@ class CredentialTests(unittest.IsolatedAsyncioTestCase):
             await creds.token()
         self.assertEqual(creds.retry_at - self.now[0], 5)  # success reset the backoff
 
+    async def test_resource_refusal_refetches_once_then_backs_off_and_reuses_the_token(self):
+        creds = self.creds()
+        first = await creds.token()
+        self.assertTrue(creds.rejected())                  # first refusal of the streak: refetch now
+        second = await creds.token()
+        self.assertNotEqual(first, second)
+        self.assertEqual(len(self.idp.requests), 2)
+        for _ in range(20):                                # refused again: keep the valid token
+            self.assertFalse(creds.rejected())
+            self.assertEqual(await creds.token(), second)
+        self.assertEqual(len(self.idp.requests), 2)
+        spacing = []
+        for _ in range(9):
+            self.now[0] = creds.reject_retry_at - 1
+            self.assertFalse(creds.rejected())
+            self.now[0] = creds.reject_retry_at
+            self.assertTrue(creds.rejected())              # exponential schedule, 5s, 10s, ... capped
+            spacing.append(creds.reject_retry_at - self.now[0])
+            await creds.token()
+        self.assertEqual(spacing[:4], [10, 20, 40, 80])
+        self.assertEqual(max(spacing), ac.MAX_BACKOFF)
+        self.assertEqual(ac.MAX_BACKOFF, 600.0)
+        creds.accepted()                                   # a good response ends the streak
+        self.assertTrue(creds.rejected())
+        self.assertEqual(creds.reject_retry_at - self.now[0], 5)
+
+    async def test_rate_limited_token_endpoint_honours_retry_after(self):
+        self.idp.status = 429
+        cases = ((None, 5), ('120', 120), ('99999', ac.MAX_RETRY_AFTER), ('Wed, 21 Oct 2026 07:28:00 GMT', 5), ('2', 5))
+        for header, want in cases:
+            with self.subTest(retry_after=header):
+                creds = self.creds()
+                self.idp.headers = {'Retry-After': header} if header else {}
+                before = len(self.idp.requests)
+                with self.assertRaises(auth.Unavailable) as raised:   # throttled, not a rejected client
+                    await creds.token()
+                self.assertNotIsInstance(raised.exception, ac.ClientRejected)
+                self.assertEqual(creds.retry_at - self.now[0], want)
+                with self.assertRaises(auth.Unavailable):
+                    await creds.token()                               # inside the window: no request
+                self.assertEqual(len(self.idp.requests), before + 1)
+        creds = self.creds()
+        self.idp.headers = {'Retry-After': '1'}
+        for expected in (5, 10, 20):                                  # repeated 429s still double
+            with self.assertRaises(auth.Unavailable):
+                await creds.token()
+            self.assertEqual(creds.retry_at - self.now[0], expected)
+            self.now[0] = creds.retry_at
+
     async def test_unreachable_endpoint_is_unavailable_with_backoff(self):
         creds = ac.ClientCredentials(client_config('http://127.0.0.1:1/api/oidc/token'), self.client,
                                      clock=lambda: self.now[0])
@@ -274,6 +325,38 @@ class UsageGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.route_status = 200
         self.assertTrue(await self.gateway.poll_once())
         self.assertEqual(self.gateway.state, 'ready')
+
+    async def test_repeated_route_401_neither_refetches_nor_relogs_every_poll(self):
+        self.route_status = 401
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for _ in range(12):
+                self.assertFalse(await self.gateway.poll_once())
+        self.assertEqual(self.gateway.state, 'waiting-plugin')
+        self.assertEqual(self.idp.issued, 2)                 # first token + ONE refetch for the streak
+        self.assertEqual(len(self.seen_auth), 13)            # every poll still asks the route (token reused)
+        self.assertEqual(set(self.seen_auth[1:]), {'Bearer ' + ACCESS + '2'})
+        self.assertEqual(out.getvalue().count('waiting for plugin route'), 1)   # logged once per streak
+        self.route_status = 200                              # the plugin recovers: streak over
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(await self.gateway.poll_once())
+        self.assertEqual(self.idp.issued, 2)
+        self.assertEqual(self.creds.reject_retry_at, 0.0)
+        self.route_status = 401                              # a new streak refetches once again
+        self.assertFalse(await self.gateway.poll_once())
+        self.assertEqual(self.idp.issued, 3)
+
+    async def test_route_401_refetches_again_after_backoff_window(self):
+        self.route_status = 401
+        now = [1_000.0]
+        self.creds.clock = lambda: now[0]
+        await self.gateway.poll_once()
+        await self.gateway.poll_once()
+        self.assertEqual(self.idp.issued, 2)
+        now[0] = self.creds.reject_retry_at
+        await self.gateway.poll_once()
+        self.assertEqual(self.idp.issued, 3)
+        self.assertEqual(self.creds.reject_retry_at - now[0], 10)
 
     async def test_route_404_is_waiting_for_plugin(self):
         self.route_status = 404

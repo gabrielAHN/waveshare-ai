@@ -201,12 +201,12 @@ class HomeSource:
                 async with self.client.get(self.url, allow_redirects=False, headers=headers,
                                            timeout=aiohttp.ClientTimeout(total=6)) as response:
                     if response.status in (401, 403):
-                        if attempt == 0:
-                            self.credentials.invalidate()
+                        if attempt == 0 and self.credentials.rejected():
                             continue
                         return ST_REFUSED, {}
                     if response.status != 200:
                         return ST_UNREACHABLE, {}
+                    self.credentials.accepted()
                     data = await response.content.read(65537)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
                 return ST_UNREACHABLE, {}

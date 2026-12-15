@@ -71,8 +71,12 @@ class FakeCredentials:
         self.minted += 1
         return 'machine-token-%d' % self.minted
 
-    def invalidate(self):
+    def rejected(self):
         self.invalidated += 1
+        return True
+
+    def accepted(self):
+        pass
 
 
 GATEWAY_BODY = {'now': 1790606174, 'sensors': {

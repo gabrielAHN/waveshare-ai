@@ -108,9 +108,9 @@ class UsageGateway:
         except (ClientRejected, Unavailable):
             return 'waiting-authelia'
         status, value = await self._get(token, with_tokens)
-        if status in (401, 403):
-            # One retry with a freshly minted token (key rotation / Authelia restart); then wait.
-            self.credentials.invalidate()
+        if status in (401, 403) and self.credentials.rejected():
+            # One retry with a freshly minted token (key rotation / Authelia restart). Later refusals
+            # of the same streak keep the valid token and refetch only on an exponential schedule.
             try:
                 token = await self.credentials.token()
             except (ClientRejected, Unavailable):
@@ -120,6 +120,7 @@ class UsageGateway:
             return 'waiting-plugin'
         if status != 200:
             return 'unavailable'
+        self.credentials.accepted()
         rows, totals = self._rows(value, with_tokens)
         rows = self.provider_rows(rows, with_tokens, time.monotonic())
         if not self.sample.update(rows):

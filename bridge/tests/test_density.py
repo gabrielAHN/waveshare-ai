@@ -222,6 +222,8 @@ class UsageSweepTests(unittest.IsolatedAsyncioTestCase):
         class Credentials:
             expires_at = float('inf')
             async def token(self): return 'fixture-access'
+            def rejected(self): return True
+            def accepted(self): pass
         try:
             async with auth.new_client() as client:
                 sample = bridge.Sample(KEY, bridge.DensityTracker(ema_seconds=.5))
@@ -251,6 +253,8 @@ class UsageSweepTests(unittest.IsolatedAsyncioTestCase):
         class Credentials:
             expires_at = float('inf')
             async def token(self): return 'fixture-access'
+            def rejected(self): return True
+            def accepted(self): pass
         gateway.credentials = Credentials()
         observed = []
         async def get(token, with_tokens):
