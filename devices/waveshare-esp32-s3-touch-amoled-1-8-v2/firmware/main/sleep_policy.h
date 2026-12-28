@@ -24,8 +24,8 @@ _Static_assert(WAVESHARE_AI_AUTO_SLEEP_MIN >= 0 && WAVESHARE_AI_AUTO_SLEEP_MIN <
 /* Second stage, minutes asleep on battery (Kconfig CONFIG_WAVESHARE_AI_SLEEP_OFF_MIN). Light sleep stops the
  * CPU and the radio, but the rest of the board stays powered: over one logged 55 min sleep the gauge went
  * from 99 to 91 % with the chip awake for 0.4 % of it (a rough number: the cell voltage did not drop), and
- * the cell has been found drained to the undervoltage cut-off. So a sleep that lasts turns the board off through the AXP2101; the power
- * button starts it again (a normal boot, a few seconds). 0 = never. */
+ * the cell has been found drained to the undervoltage cut-off. So a sleep that lasts turns the board off
+ * through the AXP2101; the power button starts it again (a normal boot, a few seconds). 0 = never. */
 #ifndef WAVESHARE_AI_SLEEP_OFF_MIN
 #define WAVESHARE_AI_SLEEP_OFF_MIN 10
 #endif

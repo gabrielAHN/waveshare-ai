@@ -14,6 +14,7 @@
 #include "esp_pm.h"
 #include "driver/gpio.h"
 #include "hal/usb_serial_jtag_ll.h"
+#include "esp_private/periph_ctrl.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "power_button.h"
@@ -46,16 +47,18 @@ static struct {
 static int vbus_state = -1;  /* power_pmu_vbus(): 1 USB, 0 battery, -1 unknown (other tasks read it atomically) */
 static bool ask_flag;        /* an Ask turn is recording or running, refreshed by this task */
 static bool last_light;
-/* The ESP32-S3 disables the USB-Serial-JTAG pad in light sleep, so a host that was attached during a light
- * sleep drops the board and (seen on a Mac) never re-enumerates it when the pad comes back. After any
- * light sleep, once on USB power and out of light sleep, detach the D+ pull-up for 300 ms: the host sees
- * one clean unplug/replug and the console and flashing work again. */
+/* The ESP32-S3 stops the USB-Serial-JTAG pad and clock in light sleep. A Mac that was attached then loses the
+ * board, and neither switching the pad off and on nor replugging the cable brings it back: the USB block itself
+ * is stuck until it is reset. After any light sleep, once on USB power and out of light sleep, detach for
+ * 300 ms (one clean unplug for the host) and reset the block; the console and flashing work again. */
 static bool usb_dirty;
 static void usb_reconnect(void) {
   usb_serial_jtag_pull_override_vals_t off = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
   usb_serial_jtag_ll_phy_enable_pull_override(&off);
   vTaskDelay(pdMS_TO_TICKS(300));
-  usb_serial_jtag_ll_phy_disable_pull_override();
+  PERIPH_RCC_ATOMIC() { usb_serial_jtag_ll_reset_register(); }  /* registers back to defaults: this ends the pull override */
+  usb_serial_jtag_ll_phy_enable_pad(true);
+  usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);  /* the installed driver's receive interrupt */
   ESP_LOGI(TAG, "POWER_USB_RECONNECT note=after-light-sleep");
 }
 static portMUX_TYPE report_mux = portMUX_INITIALIZER_UNLOCKED;
