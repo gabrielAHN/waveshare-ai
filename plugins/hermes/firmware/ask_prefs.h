@@ -68,8 +68,7 @@ static inline bool ask_arg_ok(const char *a) {
     }
     words++;
     if (words > 4) return false;
-    if (i < n) i++;
-    if (i == n) return false;                       /* trailing space */
+    if (i < n) { i++; if (i == n) return false; }   /* a trailing space */
   }
   return true;
 }

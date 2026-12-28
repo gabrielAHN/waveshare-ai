@@ -48,7 +48,8 @@ enum { ASK_S_CLOSED, ASK_S_ROOT, ASK_S_THINK, ASK_S_MODEL };
 #define ASK_NOTE_Y 262
 
 typedef struct { int x, y, w, h; } ask_rect;
-typedef struct { uint8_t sheet; int8_t down; } ask_ui;   /* the open screen; the target pressed now (0 = none) */
+#define ASK_TAP_US 800000   /* a press longer than this on a button is not a tap */
+typedef struct { uint8_t sheet; int8_t down; int64_t down_us; } ask_ui;   /* the open screen; the target pressed now (0 = none) and since when */
 
 static inline bool ask_in(ask_rect r, int x, int y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 static inline ask_rect ask_rect_new(void) { return (ask_rect){ASK_NEW_X, ASK_SIDE_Y, ASK_SIDE_W, ASK_SIDE_H}; }

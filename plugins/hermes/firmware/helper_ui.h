@@ -579,6 +579,7 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
   if (h->ask.sheet) { helper_sheet_touch(h, down_edge, down, up_edge, x, y); return; }
   if (down_edge) {
     h->ask.down = (int8_t)ask_row_target(x, y);   /* new chat / settings: a tap that stays put */
+    h->ask.down_us = now;
     h->touching = true;
     h->armed = h->swiping = false;
     h->tx0 = x; h->ty0 = y; h->tdx = 0; h->t0 = now;
@@ -617,7 +618,7 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
     if (h->ask.down) {   /* a tap on new chat / settings */
       int pressed = h->ask.down;
       h->ask.down = 0;
-      if (pressed == ask_row_target(x, y)) helper_row_tap(h, pressed);
+      if (pressed == ask_row_target(x, y) && now - h->ask.down_us < ASK_TAP_US) helper_row_tap(h, pressed);
       h->touching = h->armed = h->swiping = h->scrolling = h->top_pull = false;
       return;
     }

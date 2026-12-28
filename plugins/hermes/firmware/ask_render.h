@@ -98,7 +98,7 @@ static inline void ask_draw_mic(uint16_t *p, const helper_view *h) {
   if (look == ASK_MIC_OFF || look == ASK_MIC_LOADING) {
     ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, HH_OFF);
     ask_icon_mic(p, ASK_MIC_X, ASK_ROW_CY, HH_OFF_INK);
-    if (look == ASK_MIC_LOADING) home_spinner(p, ASK_MIC_X, ASK_ROW_CY, 36, t, HH_OFF_INK, HH_OFF);
+    if (look == ASK_MIC_LOADING) home_spinner(p, ASK_MIC_X, ASK_ROW_CY, 33, t, HH_OFF_INK, HH_OFF);
     return;
   }
   ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, pressed ? theme_c(TA_TEXT) : fill);
