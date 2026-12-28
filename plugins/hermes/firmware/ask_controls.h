@@ -19,7 +19,7 @@
 #define ASK_BAND_Y 420
 #define ASK_ROW_CY 382
 #define ASK_MIC_X 184
-#define ASK_MIC_R 29            /* the drawn disc (+ a 2 px rim) */
+#define ASK_MIC_R 27            /* the drawn disc (+ a 3 px white rim) */
 #define ASK_GLOW_R 38           /* the glow ends here: 382 + 38 = 420 */
 #define ASK_MIC_HIT_R 37        /* a round hit area, 74 px across (y 345..419) */
 #define ASK_SIDE_W 72

@@ -31,7 +31,7 @@ def phone_for(groups):
 
 class ArgumentTests(unittest.TestCase):
     def test_plain_model_arguments_pass(self):
-        for arg in ('model-a', 'vendor/model:1.5', 'claude-x --provider anthropic', 'a@b+c=d'):
+        for arg in ('model-a', 'vendor/model:1.5', 'model-b --provider acme', 'a@b+c=d'):
             self.assertTrue(bots.valid_model_arg(arg), arg)
 
     def test_flags_that_change_defaults_or_reset_are_refused(self):

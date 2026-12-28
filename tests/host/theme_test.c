@@ -65,6 +65,8 @@ static void ask(home_ui*s){
 }
 static void run(home_ui*s,float seconds){for(int i=0;i<(int)(seconds*100);i++){now+=10000;helper_tick(&s->helper,now);}s->live_now_us=now;home_bots_sync(s,now);}
 static int count565(const uint16_t*p,uint16_t c){int n=0;for(int i=0;i<SPARKLES_PIXELS;i++)n+=p[i]==c;return n;}
+/* Rows above the Ask control row: its mic glow is a soft ramp that can land on any colour for a pixel. */
+static int count565_above_row(const uint16_t*p,uint16_t c){int n=0;for(int i=0;i<340*368;i++)n+=p[i]==c;return n;}
 /* Light-only neutral colours that must never show on a Dark page (leftover cream / brown ink), outside
  * the box [x0,x1) x [y0,y1): art that is not themed (the Home tile art: Kotaro, the Sparkles image) or
  * whose anti-aliased rims can hit a light grey by coincidence (the Battery icon's white bolt). */
@@ -219,13 +221,13 @@ int main(void){
  /* Ask page, Dark: mostly black paper (orbs glow on it), dark glass bubbles, no light ink anywhere */
  {home_ui s;ask(&s);run(&s,2.2f);s.theme_mode=THEME_DARK;assert(home_render(&s,px,SPARKLES_PIXELS));
   int black=count565(px,0);printf("ASK_DARK black_px=%d of %d\n",black,SPARKLES_PIXELS);assert(black>SPARKLES_PIXELS/4);
-  assert(!count565(px,theme_color_of(THEME_LIGHT,0,TC_INK))&&!count565(px,theme_color_of(THEME_LIGHT,0,TC_MUTED)));
+  assert(!count565_above_row(px,theme_color_of(THEME_LIGHT,0,TC_INK))&&!count565_above_row(px,theme_color_of(THEME_LIGHT,0,TC_MUTED)));
   voice_command c={.status=VOICE_DONE};strcpy(c.id,"0123456789abcdef0123456789abcdef");strcpy(c.transcript,"What's on today?");
   strcpy(c.text,"Two meetings: a design review at 9:30 and a 1:1 at 11.");
   helper_press(&s.helper,now);run(&s,.8f);helper_release(&s.helper,now);run(&s,.2f);helper_apply(&s.helper,&c);run(&s,3.4f);
   assert(home_render(&s,px,SPARKLES_PIXELS));
   assert(count565(px,theme_color_of(THEME_DARK,0,TC_INK))>200&&count565(px,theme_color_of(THEME_DARK,0,TC_USER))>500);
-  assert(!count565(px,theme_color_of(THEME_LIGHT,0,TC_INK))&&!count565(px,theme_color_of(THEME_LIGHT,0,TC_USER)));
+  assert(!count565_above_row(px,theme_color_of(THEME_LIGHT,0,TC_INK))&&!count565_above_row(px,theme_color_of(THEME_LIGHT,0,TC_USER)));
   /* Light still draws exactly the light orbs (the LUT switches back) */
   s.theme_mode=THEME_LIGHT;assert(home_render(&s,px2,SPARKLES_PIXELS)&&orbs_lut_dark==0&&count565(px2,0)==0);}
  /* Dark text over the orbs is outlined: every ink pixel's 4 neighbours are ink or the black outline,

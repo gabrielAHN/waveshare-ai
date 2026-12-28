@@ -431,6 +431,15 @@ static inline void helper_side_wave(uint16_t*p,const helper_view*h,int cy,int ga
 static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,const char*reset);
 /* Everything above the orbs (bot, status, chat); bubbles never paint above `clip`. `look` = the
  * selected bot's graphic (bot_art.h bot_look_of), `reset` = countdown text of its blocking window. */
+/* Welcome layout, mic blocked: why, on an opaque pill between the bot and the control row. */
+static inline void helper_welcome_blocked(uint16_t*p,const helper_block_text*bt){
+ int w1=(int)strlen(bt->line1)*18,w2=(int)strlen(bt->line2)*9,w=(w1>w2?w1:w2)+44,ch=bt->line2[0]?56:40;
+ if(w>340)w=340;
+ int y=HELPER_BOT_TEXT_Y-18;
+ ask_pill(p,184-w/2,y,w,ch,18);
+ home_text(p,184-w1/2,y+(bt->line2[0]?7:11),bt->line1,2,HH_TEXT);
+ if(bt->line2[0])home_text(p,184-w2/2,y+35,bt->line2,1,HH_TEXT);
+}
 static inline void helper_render_overlay(const helper_view*h,uint16_t*p,int clip,int look,const char*reset){
  bool off=helper_mic_disabled(h);helper_block_text bt=helper_block_lines(h,reset);
  if(!h->chat){
@@ -438,13 +447,7 @@ static inline void helper_render_overlay(const helper_view*h,uint16_t*p,int clip
   if(h->state==HV_LISTENING)helper_side_wave(p,h,HELPER_BOT_Y,HELPER_WAVE_GAP_BIG,6);
   helper_draw_bot(p,h,look);
   ask_draw_row(p,h);
-  if(off){
-   int w1=(int)strlen(bt.line1)*18,w2=(int)strlen(bt.line2)*9,w=(w1>w2?w1:w2)+40,ch=bt.line2[0]?56:42;
-   helper_glass(p,184-w/2,HELPER_BOT_TEXT_Y-22,w,ch,18,HH_BOT);
-   helper_glass_text(p,184-w1/2,HELPER_BOT_TEXT_Y-19,bt.line1,2,HH_TEXT);
-   if(bt.line2[0])helper_glass_text(p,184-w2/2,HELPER_BOT_TEXT_Y+15,bt.line2,1,HH_TEXT);
-   return;
-  }
+  if(off){helper_welcome_blocked(p,&bt);return;}
   const char*status=helper_status(h);
   if(h->state==HV_IDLE&&!status[0])status="Hold to talk";
   char line[40];helper_fit(status,line,sizeof line,34);

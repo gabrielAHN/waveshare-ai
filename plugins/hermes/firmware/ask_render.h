@@ -23,7 +23,7 @@ static inline void ask_glow(uint16_t *p, int cx, int cy, int r0, int r1, uint16_
       float d = sqrtf((float)d2);
       if (d < (float)r0) continue;
       float f = 1.f - (d - (float)r0) / (float)(r1 - r0);
-      f *= f;
+      f = f * (1.6f - .6f * f);   /* wide and soft, not a thin rim */
       if (sweep > 0.f) {
         float c = .5f + .5f * cosf(atan2f((float)dy, (float)dx) - phase);
         f *= (1.f - sweep) + sweep * c * c * c;
@@ -84,17 +84,19 @@ static inline void ask_draw_mic(uint16_t *p, const helper_view *h) {
   float t = h->orbs.time, lv = ask_level(h);
   bool pressed = h->touching && h->armed;
   uint16_t fill = theme_c(TA_FILL), ink = theme_c(TA_ON);
+  /* A pale cushion under the glow keeps it visible over the orange orbs; the glow itself is the accent. */
+  if (look != ASK_MIC_OFF && look != ASK_MIC_LOADING) ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, HH_WHITE, 120, 0, 0);
   if (look == ASK_MIC_IDLE) {
     float breath = .5f + .5f * sinf(t * 1.1f);
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R - 2, ASK_GLOW_R - 3 + (int)(2 * breath), fill, (unsigned)(70 + 40 * breath + (pressed ? 60 : 0)), 0, 0);
+    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, fill, (unsigned)(110 + 50 * breath + (pressed ? 70 : 0)), 0, 0);
   } else if (look == ASK_MIC_LISTEN) {
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R - 4, ASK_GLOW_R, fill, (unsigned)(120 + 135 * lv), 0, 0);
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R - 4, ASK_MIC_R + 2 + (int)(5 * lv), theme_c(TA_TINT), (unsigned)(90 + 150 * lv), 0, 0);
+    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, fill, (unsigned)(170 + 85 * lv), 0, 0);
+    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_MIC_R + 3 + (int)(6 * lv), theme_c(TA_TINT), (unsigned)(120 + 135 * lv), 0, 0);
   } else if (look == ASK_MIC_WORK) {
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R - 4, ASK_GLOW_R, fill, 235, .85f, t * 2.1f);
+    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, fill, 255, .9f, t * 2.1f);
   }
   uint16_t rim = look == ASK_MIC_OFF || look == ASK_MIC_LOADING ? HH_OFF_INK : HH_WHITE;
-  ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R + 2, rim);
+  ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R + 3, rim);
   if (look == ASK_MIC_OFF || look == ASK_MIC_LOADING) {
     ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, HH_OFF);
     ask_icon_mic(p, ASK_MIC_X, ASK_ROW_CY, HH_OFF_INK);
@@ -131,12 +133,16 @@ static inline void ask_draw_row(uint16_t *p, const helper_view *h) {
 }
 
 /* ---- captions ----------------------------------------------------------------------------------- */
-/* One line on a glass capsule, ink dark (Light) / light (Dark): readable over any orb colour. */
+/* An opaque pill (paper with a soft accent edge): ink on it reads over any orb colour, Light or Dark. */
+static inline void ask_pill(uint16_t *p, int x, int y, int w, int h, int r) {
+  home_rect(p, x, y, w, h, r, theme_c(TA_TINT));
+  home_rect(p, x + 2, y + 2, w - 4, h - 4, r - 2, theme_c(TC_PAPER));
+}
 static inline void ask_caption(uint16_t *p, int cx, int y, const char *text, uint16_t color) {
-  int w = (int)strlen(text) * 9 + 28;
+  int w = (int)strlen(text) * 9 + 36;
   if (w > 340) w = 340;
-  helper_glass(p, cx - w / 2, y, w, 28, 14, HH_BOT);
-  helper_glass_text(p, cx - w / 2 + 14, y + 6, text, 1, color);
+  ask_pill(p, cx - w / 2, y, w, 32, 16);
+  home_text(p, cx - w / 2 + 18, y + 8, text, 1, color);
 }
 
 /* ---- the live steps card (chat layout, beside the compact bot) -------------------------------- */
@@ -159,7 +165,7 @@ static inline void ask_step_line(uint16_t *p, int y, const char *text, bool curr
 static inline void ask_draw_card(uint16_t *p, const helper_view *h, const char *caption, uint16_t color) {
   bool work = h->state == HV_TRANSCRIBING || h->state == HV_RUNNING || h->state == HV_STOPPING;
   if (!work && !caption[0]) return;
-  helper_glass(p, HELPER_CARD_X, HELPER_STATUS_Y, HELPER_CARD_W, HELPER_CARD_H, 16, HH_BOT);
+  ask_pill(p, HELPER_CARD_X, HELPER_STATUS_Y, HELPER_CARD_W, HELPER_CARD_H, 18);
   if (work) {
     int n = h->steps.n;
     if (h->state == HV_STOPPING || !n) {   /* no phrase yet: the state's own words as the one current step */
@@ -174,7 +180,7 @@ static inline void ask_draw_card(uint16_t *p, const helper_view *h, const char *
   static char lines[4][HELPER_COLS + 1];
   int n = helper_wrap(caption, ASK_CARD_COLS + 2, 3, lines);
   int top = HELPER_STATUS_Y + (HELPER_CARD_H - n * 22) / 2 + 2;
-  for (int i = 0; i < n; i++) helper_glass_text(p, HELPER_CARD_X + 14, top + i * 22, lines[i], 1, color);
+  for (int i = 0; i < n; i++) home_text(p, HELPER_CARD_X + 16, top + i * 22, lines[i], 1, color);
 }
 
 /* ---- the settings sheet ----------------------------------------------------------------------- */

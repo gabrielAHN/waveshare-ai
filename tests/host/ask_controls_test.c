@@ -120,6 +120,7 @@ static int zones(void) {
               helper_draw_bot(layer[0], &h, BOT_LOOK_HELPER);
               ask_draw_row(layer[1], &h);
               if (chat) ask_draw_card(layer[2], &h, helper_status(&h)[0] ? helper_status(&h) : "Hold the mic to talk", HH_TEXT);
+              else if (cases[c].block) { helper_block_text bt = helper_block_lines(&h, "resets in 2h 00m"); helper_welcome_blocked(layer[2], &bt); }
               else { ask_caption(layer[2], 184, HELPER_BOT_TEXT_Y - 6, "Hold the mic to talk to Hermes", HH_TEXT); if (cases[c].st == HV_LISTENING) helper_side_wave(layer[2], &h, HELPER_BOT_Y, HELPER_WAVE_GAP_BIG, 6); }
               int my, mnx, mxx;
               for (int k = 0; k < 3; k++) {
