@@ -5,11 +5,14 @@ Run from the hermes-agent checkout so ``hermes_cli`` imports:
 """
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import importlib.util
 import json
 import sys
 import time
+import types
 from pathlib import Path
 
 import httpx
@@ -316,43 +319,111 @@ def test_status_provider_malformed_or_injected_is_neutral(output):
     assert core.parse_status_provider(output) is None
 
 
-def _fresh_roster(monkeypatch):
-    monkeypatch.setitem(core._roster, "at", 0.0)
-    monkeypatch.setitem(core._roster, "rows", None)
+def _settle(roster):
+    for _ in range(500):
+        with roster._lock:
+            if not roster._busy:
+                return
+        time.sleep(0.01)
+    raise AssertionError("refresh did not end")
 
 
-def test_roster_joins_every_running_gateway_and_is_cached(monkeypatch):
-    _fresh_roster(monkeypatch)
+def test_roster_joins_every_answering_gateway_and_is_cached():
     asked, now = [], [100.0]
 
     async def fetch(home):
         asked.append(home)
+        if home == "d":
+            raise OSError("down")
         return {"a": [{"id": "s1", "status": "working"}], "b": None, "c": [{"id": "s2", "status": "idle"}]}[home]
-
-    def read():
-        return core.gateway_roster(fetch=fetch, homes=lambda: ["a", "b", "c"], clock=lambda: now[0])
-    assert [row["id"] for row in read()] == ["s1", "s2"]  # b: not running, never hides the others
+    roster = core.GatewayRoster(fetch=fetch, homes=lambda: ["a", "b", "c", "d"], clock=lambda: now[0])
+    assert [row["id"] for row in roster.rows()] == ["s1", "s2"]  # b, d: no answer, never hide the others
+    _settle(roster)
     now[0] += core.ROSTER_TTL_SECONDS / 2
-    read()
-    assert asked == ["a", "b", "c"]  # the bridge polls every second; the gateways are not asked again
+    roster.rows()
+    _settle(roster)
+    assert sorted(asked) == ["a", "b", "c", "d"]  # the bridge polls every second; nobody is asked again
     now[0] += core.ROSTER_TTL_SECONDS
-    read()
-    assert len(asked) == 6
+    roster.rows()
+    _settle(roster)
+    assert len(asked) == 8
+
+
+def test_a_hanging_gateway_blocks_nobody(monkeypatch):
+    monkeypatch.setattr(core, "ROSTER_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(core, "ROSTER_HOME_SECONDS", 1.0)
+    asked = []
+
+    async def fetch(home):
+        asked.append(home)
+        if home == "stuck":
+            await asyncio.sleep(60)
+        return [{"id": "s1", "status": "working"}]
+    roster = core.GatewayRoster(fetch=fetch, homes=lambda: ["stuck", "ok"])
+    started = time.monotonic()
+    assert [row["id"] for row in roster.rows()] == ["s1"]  # the answering one is there already
+    roster.rows()
+    assert time.monotonic() - started < 0.9 and asked == ["stuck", "ok"]  # one refresh, both requests bounded
+    _settle(roster)
+    started = time.monotonic()
+    assert len(roster.rows()) == 1 and time.monotonic() - started < 0.1
+
+
+def test_a_restarting_gateway_keeps_its_sessions_for_a_while():
+    now, answers = [100.0], [[{"id": "s1", "status": "working"}], None, None]
+
+    async def fetch(home):
+        return answers.pop(0)
+    roster = core.GatewayRoster(fetch=fetch, homes=lambda: ["a"], clock=lambda: now[0])
+    assert len(roster.rows()) == 1
+    _settle(roster)
+    now[0] += core.ROSTER_KEEP_SECONDS / 2
+    roster.rows()
+    _settle(roster)
+    assert len(roster.rows()) == 1
+    now[0] += core.ROSTER_KEEP_SECONDS
+    roster.rows()
+    _settle(roster)
+    assert roster.rows() is None
+
+
+@pytest.mark.parametrize("state,supervisor,dialled", [
+    ("ready", "launchd", True), ("ready", "none", False), ("absent", None, False)])
+def test_only_a_supervised_gateway_is_dialled(monkeypatch, tmp_path, state, supervisor, dialled):
+    """An auto-started gateway exits when unused; a connection every few seconds would keep it up."""
+    dials = []
+
+    class Client:
+        async def rpc(self, method, **params):
+            assert method == "session.active_list" and not params
+            return {"sessions": []}
+
+    @contextlib.asynccontextmanager
+    async def connect_gateway(endpoint=None):
+        dials.append(endpoint)
+        yield Client()
+    endpoint = types.SimpleNamespace(supervisor=supervisor) if supervisor else None
+    modules = {"hermes_cli": {}, "hermes_cli.gateway_client": {"connect_gateway": connect_gateway},
+               "hermes_cli.gateway_runtime": {"discover_gateway_endpoint": lambda home: types.SimpleNamespace(
+                   state=state, endpoint=endpoint)},
+               "hermes_constants": {"set_hermes_home_override": lambda home: home,
+                                    "reset_hermes_home_override": lambda token: None}}
+    for name, members in modules.items():
+        module = types.ModuleType(name)
+        vars(module).update(members)
+        monkeypatch.setitem(sys.modules, name, module)
+    assert asyncio.run(core._gateway_sessions(tmp_path)) == ([] if dialled else None)
+    assert dials == ([endpoint] if dialled else [])
 
 
 def test_no_gateway_falls_back_to_the_dashboard_sessions(monkeypatch):
-    _fresh_roster(monkeypatch)
-
-    async def fetch(home):
-        return None
-    assert core.gateway_roster(fetch=fetch, homes=lambda: ["a"]) is None
-    monkeypatch.setattr(core, "gateway_roster", lambda: None)
+    monkeypatch.setattr(core._roster, "rows", lambda: None)
     monkeypatch.setattr(core, "_local_rpc", lambda method, params: {"sessions": [{"id": "x", "status": "idle"}]})
     assert core._default_rpc("session.active_list", {}) == {"sessions": [{"id": "x", "status": "idle"}]}
 
 
 def test_gateway_and_dashboard_sessions_are_merged_once(monkeypatch):
-    monkeypatch.setattr(core, "gateway_roster", lambda: [{"id": "x", "status": "working"}])
+    monkeypatch.setattr(core._roster, "rows", lambda: [{"id": "x", "status": "working"}])
     monkeypatch.setattr(core, "_local_rpc", lambda method, params: {
         "sessions": [{"id": "x", "status": "idle"}, {"id": "y", "status": "idle"}]})
     body = core.usage_snapshot(include_tokens=False, rpc=core._default_rpc)

@@ -28,7 +28,7 @@ typedef struct {
   int frame_ms;    /* shortest time between two frames; 0 = no limit */
   int touch_ms;    /* touch poll */
   int still_ms;    /* wait before looking again when nothing on screen changed */
-  int live_ms;     /* wait between two live-feed requests */
+  int live_ms;     /* wait between two live-feed requests; a sample is good for 10 s (LIVE_TTL_US), so three fit */
   bool wifi_fast;  /* radio always on */
 } save_out;
 
@@ -37,5 +37,5 @@ static inline save_out save_decide(const save_in *in) {
   if (in->ask_turn) return (save_out){SAVE_BRIGHT_BATTERY, in->idle_ms < SAVE_ACTIVE_MS ? 0 : 66, 10, 10, 3000, true};
   if (in->idle_ms < SAVE_ACTIVE_MS) return (save_out){SAVE_BRIGHT_BATTERY, 0, 10, 10, 3000, false};
   if (in->idle_ms < SAVE_DIM_MS) return (save_out){SAVE_BRIGHT_BATTERY, 66, 20, 20, 3000, false};
-  return (save_out){SAVE_BRIGHT_DIM, 125, 30, 30, 5000, false};
+  return (save_out){SAVE_BRIGHT_DIM, 125, 30, 30, 3000, false};
 }

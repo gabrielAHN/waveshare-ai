@@ -3,8 +3,8 @@
 #   tools/blood_kernels.sh            -> plugins/hermes/firmware/sparkles_kernels.S (ESP32-S3, checked in)
 # Blood has no Xtensa target, so this takes the LLVM IR it emits for wasm32 (also a 32-bit little-endian
 # target) and lets a clang with an Xtensa backend finish it. Only code that calls nothing outside itself
-# may go through here: the script fails when a kernel needs anything but the runtime hooks stubbed in
-# sparkles_kernels_rt.c. A normal firmware build needs neither tool: it assembles the checked-in .S.
+# may go through here: the script fails when a kernel calls anything but a Blood runtime hook, and the
+# firmware link fails when that hook has no stub in sparkles_kernels_rt.c. A normal firmware build needs neither tool: it assembles the checked-in .S.
 # Needs: BLOOD (default: blood on PATH, ~/.blood/bin/blood) and ESP_CLANG (Espressif clang 20).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,6 +14,7 @@ BLOOD="${BLOOD:-$(command -v blood || echo "$HOME/.blood/bin/blood")}"
 [[ -x "$BLOOD" ]] || { echo "blood not found: install Blood $BLOOD_VERSION or set BLOOD" >&2; exit 2; }
 "$BLOOD" --version | grep -qF "$BLOOD_VERSION" || { echo "need Blood $BLOOD_VERSION (pre-alpha, no compatibility between versions)" >&2; exit 2; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/blood-kernels.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
 cp -R "$FW/blood" "$WORK/pkg"
 (cd "$WORK/pkg" && BLOOD_CPU=-mno-simd128 "$BLOOD" build sparkles_kernels.main --emit ir --target wasm32-unknown-unknown --release -o "$WORK/ir" >&2)
 SHARD="$(grep -lE '^define .*@deep_light\(' "$WORK"/ir/* | head -1)"

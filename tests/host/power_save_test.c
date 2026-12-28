@@ -2,6 +2,7 @@
  * rate, touch poll and radio step down with idle time and come back with the next touch. */
 #include <assert.h>
 #include <stdio.h>
+#include "live_state.h"
 #include "power_save.h"
 
 static save_out at(bool battery, bool turn, uint32_t idle_ms) {
@@ -24,6 +25,7 @@ int main(void) {
   for (uint32_t t = 0; t <= 200000; t += 500) {
     save_out o = at(true, false, t);
     assert(o.brightness <= last.brightness && o.frame_ms >= last.frame_ms && o.touch_ms >= last.touch_ms && o.live_ms >= last.live_ms);
+    assert(o.live_ms * 3000LL < LIVE_TTL_US);         /* one lost request never empties the water */
     assert(o.touch_ms <= 30 && o.brightness > 0); /* a tap (80 ms or more) is always seen */
     last = o;
   }

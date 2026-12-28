@@ -147,10 +147,12 @@ static volatile bool wifi_started;
 static bool wifi_sleep_req,wifi_sleep_ack;
 void home_wifi_sleep(bool asleep){__atomic_store_n(&wifi_sleep_req,asleep,__ATOMIC_RELEASE);}
 bool home_wifi_is_asleep(void){return __atomic_load_n(&wifi_sleep_req,__ATOMIC_ACQUIRE)&&__atomic_load_n(&wifi_sleep_ack,__ATOMIC_ACQUIRE);}
-static int wifi_ps=-1;  /* applied: 1 always on, 0 dozing, -1 unknown */
-void home_wifi_fast(bool fast){
- if(!wifi_started||wifi_ps==(int)fast)return;
- esp_err_t e=esp_wifi_set_ps(fast?WIFI_PS_NONE:WIFI_PS_MIN_MODEM);if(e==ESP_OK)wifi_ps=fast;
+static bool wifi_fast_req;  /* wanted by the power task; only the worker talks to the radio */
+static int wifi_ps=-1;      /* worker only: 1 always on, 0 dozing, -1 radio stopped */
+void home_wifi_fast(bool fast){__atomic_store_n(&wifi_fast_req,fast,__ATOMIC_RELEASE);}
+static void wifi_ps_apply(void){
+ int fast=__atomic_load_n(&wifi_fast_req,__ATOMIC_ACQUIRE);if(!wifi_started||wifi_ps<0||wifi_ps==fast)return;
+ esp_err_t e=esp_wifi_set_ps(fast?WIFI_PS_NONE:WIFI_PS_MIN_MODEM);wifi_ps=fast;
  ESP_LOGI("home_wifi","WIFI_PS %s code=%d",fast?"none":"min_modem",e);
 }
 /* WGS1: gestures replayed as touch samples (bots_command.h, gesture_replay.h). */
@@ -232,8 +234,8 @@ static bool connect_saved(const home_credentials*c){
  esp_err_t e=esp_wifi_set_config(WIFI_IF_STA,&config);wipe(&config,sizeof config);
  if(e!=ESP_OK){ESP_LOGW("home_wifi","STA config failed code=%d",e);return false;}
  e=esp_wifi_start();if(e!=ESP_OK){ESP_LOGW("home_wifi","STA start failed code=%d",e);return false;}
- /* USB-powered desk device: keep the radio awake so voice uploads are not paced by DTIM
-  * wake-ups. TCP_MSS bounds each packet to the LAN path limit. */
+ /* Doze between beacons until wifi_ps_apply() sees that the power task wants the radio always on
+  * (USB power, an Ask turn). TCP_MSS bounds each packet to the LAN path limit. */
  e=esp_wifi_set_ps(WIFI_PS_MIN_MODEM);ESP_LOGI("home_wifi","WIFI_PS min_modem code=%d",e);wifi_ps=0;wifi_started=true;
  wifi_scan_config_t scan={.ssid=(uint8_t*)c->ssid};
  if(esp_wifi_scan_start(&scan,true)==ESP_OK){wifi_ap_record_t records[4];uint16_t count=4;if(esp_wifi_scan_get_ap_records(&count,records)==ESP_OK){ESP_LOGI("home_wifi","TARGET_SCAN matches=%u auth=%d channel=%u rssi=%d pairwise=%d group=%d",count,count?records[0].authmode:-1,count?records[0].primary:0,count?records[0].rssi:0,count?records[0].pairwise_cipher:-1,count?records[0].group_cipher:-1);
@@ -377,6 +379,7 @@ static void wifi_worker(void*arg){
     ESP_LOGI("home_wifi","WIFI_SLEEP %s",want?"stopped":"rejoining");
    }
    if(asleep_now){vTaskDelay(pdMS_TO_TICKS(50));continue;}}
+  wifi_ps_apply();
   home_action action;home_credentials request={0};bool session_save,session_on,sound_save,sound_on,bot_save,theme_save;int bot_index;uint8_t theme_v;
   xSemaphoreTake(lock,portMAX_DELAY);action=ui->action;ui->action=HOME_NONE;if(action==HOME_SAVE)request=ui->credentials;
   session_save=ui->session_save;ui->session_save=false;session_on=!ui->session_off;
@@ -394,7 +397,7 @@ static void wifi_worker(void*arg){
    else status("Save failed. Please retry",linked);
   }else if(action==HOME_FORGET){
    bool ok=storage_ready&&home_store_forget(&store)&&home_store_forget(&hotspot_store);
-   if(ok){wanted=hotspot=false;wifi_choice_start(&choice,false,false);linked=false;deadline=0;if(ready){esp_wifi_disconnect();esp_wifi_stop();}status("Forgotten. Disconnected",false);
+   if(ok){wanted=hotspot=false;wifi_choice_start(&choice,false,false);linked=false;deadline=0;if(ready){esp_wifi_disconnect();esp_wifi_stop();wifi_ps=-1;}status("Forgotten. Disconnected",false);
     xSemaphoreTake(lock,portMAX_DELAY);ui->hotspot_saved=ui->on_hotspot=false;wipe(ui->hotspot_ssid,sizeof ui->hotspot_ssid);xSemaphoreGive(lock);}
    else status("Forget failed. Please retry",linked);
    xSemaphoreTake(lock,portMAX_DELAY);ui->busy=false;if(ok){ui->saved=false;wipe(&ui->credentials,sizeof ui->credentials);}xSemaphoreGive(lock);

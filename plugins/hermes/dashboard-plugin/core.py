@@ -412,12 +412,12 @@ def session_hash(sid: str) -> str:
 
 
 # Live chats belong to each profile's gateway process, not to the dashboard this plugin runs in, so the
-# roster is read from every running gateway with Hermes's own client (short connections: a standing
-# viewer would keep an idle gateway alive). The bridge polls every second; the gateways are asked less.
-ROSTER_TTL_SECONDS = 4.0
-ROSTER_TIMEOUT_SECONDS = 5.0
-_roster_lock = threading.Lock()
-_roster: Dict[str, Any] = {"at": 0.0, "rows": None}
+# roster is read from the running gateways with Hermes's own client. The bridge polls every second; one
+# background thread asks the gateways, and a request only ever reads what that thread last found.
+ROSTER_TTL_SECONDS = 4.0    # pause between two rounds of asking
+ROSTER_HOME_SECONDS = 6.0   # budget for one gateway
+ROSTER_WAIT_SECONDS = 2.0   # only requests before the first round is done wait, at most this long
+ROSTER_KEEP_SECONDS = 20.0  # a gateway that restarts or times out keeps its sessions this long
 
 
 def _profile_homes() -> list:
@@ -429,7 +429,10 @@ def _profile_homes() -> list:
 
 
 async def _gateway_sessions(home: Path) -> Optional[list]:
-    """One profile's live sessions; None when its gateway is not running or does not answer."""
+    """One profile's live sessions; None when no supervised gateway serves it or it does not answer.
+
+    A gateway without a supervisor may be an auto-started one that exits when nobody uses it. Every
+    connection counts as use there, so asking it every few seconds would keep it running forever."""
     import asyncio
 
     from hermes_cli.gateway_client import connect_gateway
@@ -438,44 +441,73 @@ async def _gateway_sessions(home: Path) -> Optional[list]:
     token = set_hermes_home_override(str(home))
     try:
         found = await asyncio.to_thread(discover_gateway_endpoint, home)
-        if found.state != "ready" or found.endpoint is None:
-            return None  # an explicit endpoint below: this read never starts a gateway
-        async with connect_gateway(endpoint=found.endpoint) as client:
-            rows = (await client.rpc("session.active_list", _timeout=ROSTER_TIMEOUT_SECONDS)).get("sessions")
+        if found.state != "ready" or found.endpoint is None or found.endpoint.supervisor == "none":
+            return None
+        async with connect_gateway(endpoint=found.endpoint) as client:  # explicit endpoint: never starts one
+            rows = (await client.rpc("session.active_list")).get("sessions")
         return rows if isinstance(rows, list) else None
-    except Exception as exc:  # noqa: BLE001 — one profile's gateway never hides the others
-        logger.debug("gateway roster unavailable: %s", type(exc).__name__)
-        return None
     finally:
         reset_hermes_home_override(token)
 
 
-def gateway_roster(*, fetch=None, homes=None, clock=time.monotonic) -> Optional[list]:
-    """Live sessions of every running gateway, at most ROSTER_TTL_SECONDS old; None when none answers."""
-    import asyncio
-    fetch, homes = fetch or _gateway_sessions, homes or _profile_homes
-    with _roster_lock:
-        if _roster["at"] and clock() - _roster["at"] < ROSTER_TTL_SECONDS:
-            return _roster["rows"]
+class GatewayRoster:
+    """Last known live sessions of every profile, refreshed by at most one background thread."""
 
-        async def collect() -> list:
-            return [await fetch(home) for home in homes()]
+    def __init__(self, *, fetch=None, homes=None, clock=time.monotonic):
+        self._fetch, self._homes, self._clock = fetch or _gateway_sessions, homes or _profile_homes, clock
+        self._lock = threading.Lock()
+        self._first = threading.Event()
+        self._busy = False
+        self._done_at: Optional[float] = None
+        self._known: Dict[Any, tuple] = {}  # home -> (time of the answer, rows)
+
+    def rows(self) -> Optional[list]:
+        """Sessions of all gateways that answered lately; None when none did."""
+        with self._lock:
+            due = not self._busy and (self._done_at is None or self._clock() - self._done_at >= ROSTER_TTL_SECONDS)
+            self._busy = self._busy or due
+        if due:
+            threading.Thread(target=self._refresh, name="waveshare-roster", daemon=True).start()
+        self._first.wait(ROSTER_WAIT_SECONDS)
+        with self._lock:
+            now = self._clock()
+            fresh = [rows for at, rows in self._known.values() if now - at < ROSTER_KEEP_SECONDS]
+        return [row for rows in fresh for row in rows] if fresh else None
+
+    def _refresh(self) -> None:
+        import asyncio
         try:
-            answers = asyncio.run(collect())
+            asyncio.run(self._ask_all())
         except Exception as exc:  # noqa: BLE001 — a Hermes without this client keeps the in-process roster
             logger.debug("gateway roster unavailable: %s", type(exc).__name__)
-            answers = []
-        lists = [rows for rows in answers if rows is not None]
-        _roster["rows"] = [row for rows in lists for row in rows] if lists else None
-        _roster["at"] = clock()
-        return _roster["rows"]
+        finally:
+            with self._lock:
+                self._busy, self._done_at = False, self._clock()
+            self._first.set()
+
+    async def _ask_all(self) -> None:
+        import asyncio
+
+        async def ask(home) -> None:
+            try:
+                rows = await asyncio.wait_for(self._fetch(home), ROSTER_HOME_SECONDS)
+            except Exception as exc:  # noqa: BLE001 — one profile's gateway never hides or delays the others
+                logger.debug("gateway roster unavailable: %s", type(exc).__name__)
+                return
+            if rows is not None:
+                with self._lock:
+                    self._known[home] = (self._clock(), rows)
+        await asyncio.gather(*(ask(home) for home in self._homes()))
+
+
+_roster = GatewayRoster()
 
 
 def _default_rpc(method: str, params: dict) -> Optional[dict]:
     if method not in ("session.active_list", "session.status"):
         raise ValueError("method not allowed")  # never session.usage (provider network calls)
     if method == "session.active_list":
-        owned, local = gateway_roster(), _local_rpc(method, params)
+        owned, local = _roster.rows(), _local_rpc(method, params)
         if owned is None:
             return local
         seen = {row.get("id") for row in owned if isinstance(row, dict)}

@@ -48,6 +48,12 @@ The usage feed reads `session.active_list` and, when token metadata is requested
 `session.status` fields. It reads neither message text nor account usage APIs. Provider evidence
 comes from the canonical `Model:` field, not a guessed model/profile mapping.
 
+Live chats run in the gateways, so the roster joins the sessions of every profile whose gateway has a
+supervisor (launchd, systemd, a Windows service, an external one). A gateway without one is not asked:
+it may be an auto-started one that exits when unused, and each request would count as use. Gateways are
+asked every 4 s in the background, and one that stops answering keeps its sessions for 20 s. Token
+counts and provider are only known for sessions of the dashboard process itself.
+
 ## Files
 
 `plugin.yaml`, `__init__.py` (token provider registration), `core.py` (JWT verification and usage),
