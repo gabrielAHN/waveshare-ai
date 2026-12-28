@@ -22,6 +22,9 @@ class VoiceSettings(unittest.TestCase):
             run = subprocess.run([str(binary)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertEqual(sum(line.startswith("ok ") for line in run.stdout.splitlines()), 22, run.stdout)
+            self.assertNotIn("LOST", run.stdout)
+            self.assertEqual(sum(line.startswith("stop ") for line in run.stdout.splitlines()), 5, run.stdout)
+            self.assertEqual(sum(": sent=1 state=" in line for line in run.stdout.splitlines()), 18, run.stdout)
 
 
 if __name__ == "__main__":
