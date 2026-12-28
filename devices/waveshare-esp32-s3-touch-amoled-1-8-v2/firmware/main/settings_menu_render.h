@@ -16,15 +16,15 @@ static inline void set_icon(uint16_t*p,int icon,int x,int y){
  ss_rrect(p,(float)x,(float)y,(float)(x+SET_MENU_ICON),(float)(y+SET_MENU_ICON),14,tile,255,1.f);
  switch(icon){
   case SET_ICON_WIFI:
-   ss_disc(p,cx,cy+10.f,2.6f,ink,255,1.f);
-   set_icon_ring(p,ix,iy+10,6,8,0,-1,1,ink);set_icon_ring(p,ix,iy+10,12,14,0,-1,1,ink);set_icon_ring(p,ix,iy+10,18,20,0,-1,1,ink);
+   ss_disc(p,cx,cy+9.f,2.6f,ink,255,1.f);
+   set_icon_ring(p,ix,iy+9,5,7,0,1,1,ink);set_icon_ring(p,ix,iy+9,11,13,0,1,1,ink);set_icon_ring(p,ix,iy+9,17,19,0,1,1,ink);
    break;
   case SET_ICON_DISPLAY:   /* half filled disc: the theme choice */
    for(int yy=-10;yy<=10;yy++)for(int xx=-10;xx<=10;xx++){int d2=xx*xx+yy*yy;if(d2>100)continue;if(xx<0||d2>=49)p[(iy+yy)*368+ix+xx]=ink;}
    break;
   case SET_ICON_SOUND:
    home_rect(p,ix-12,iy-4,7,8,1,ink);
-   ss_tri(p,cx-6.f,cy-4.f,cx+3.f,cy-11.f,cx+3.f,cy+11.f,ink,255);ss_tri(p,cx-6.f,cy-4.f,cx+3.f,cy+11.f,cx-6.f,cy+4.f,ink,255);
+   for(int xx=-5;xx<=3;xx++){int h=4+(xx+5)*7/8;for(int yy=-h;yy<=h;yy++)p[(iy+yy)*368+ix+xx]=ink;}   /* the cone, column by column (no seam) */
    set_icon_ring(p,ix+3,iy,8,10,0,1,0,ink);
    break;
   case SET_ICON_BATTERY:

@@ -3,10 +3,14 @@
 
   ~/.espressif/python_env/idf6.0_py3.12_env/bin/python tests/board/capture_settings_walk.py --log walk.log
 
-Boot -> first `LIVE_SAMPLE ... http=200` -> WLV1 page 2 (Settings) -> then, one step every --gap s:
-  button-b (Session sparkle OFF), button-b (ON), button-a (Hermes row: sign-out question),
-  button-b (Keep signed in), phone (WPC1 4: refused on a signed-in board, by design).
-Never presses "Yes, sign out". Prints every SETTINGS_SCREEN row plus PHONE_STATUS / BOTS_SAMPLE lines
+Boot -> first `LIVE_SAMPLE ... http=200` -> WLV1 page 2 (Settings, which opens on the grouped MENU) -> then, one step
+every --gap s (button-a / button-b press the first / second row of the menu, or the first / second control of a page):
+  button-a (menu row 1: the Wi-Fi page), back (WPC1 9: Back to the menu), button-b (menu row 2: the Display page),
+  back (to the menu), phone (WPC1 4: opens the Hermes page and its sign-in QR on a signed-out board; refused on a
+  signed-in one, by design), back (closes the QR), back (leaves the Hermes page for the menu).
+The menu's other rows (Sound, Battery, the account rows) are below the first two and are reached by a finger scroll,
+which the USB hooks cannot do: walk those by hand. WPC1 8 is retired and rejected. Never presses "Yes, sign out" or
+changes a setting (the Display page's first control would change the theme, so this walk only looks at it). Prints every SETTINGS_SCREEN row plus PHONE_STATUS / BOTS_SAMPLE lines
 and the per-paint render/transfer cost. USB-hook presses are NOT finger taps. Needs pyserial+esptool.
 """
 import argparse
@@ -19,7 +23,7 @@ HERE = pathlib.Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[2] / 'tools'))
 from serial_util import frame, resolve_port  # noqa: E402
 
-STEPS = [('button-b', 6), ('button-b', 6), ('button-a', 5), ('button-b', 6), ('phone', 4)]
+STEPS = [('button-a', 5), ('back', 9), ('button-b', 6), ('back', 9), ('phone', 4), ('back', 9), ('back', 9)]
 
 
 def main():

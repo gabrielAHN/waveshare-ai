@@ -316,7 +316,7 @@ int main(void) {
     drag(&w, 180, 250, 184, 262);
     assert(w.menu_top == 0);
     home_ui w2 = menu_board();
-    drag(&w2, 180, 176, 184, 180);  /* the 12 px gap between rows 1 and 2 */
+    drag(&w2, 180, 180, 184, 182);  /* the 12 px gap between rows 1 and 2 */
     assert(w2.menu_top == 0 && w2.settings_tab == SETTINGS_MENU);
     /* a drag that starts on a row and moves far up scrolls without opening that row */
     home_ui d = menu_board();
