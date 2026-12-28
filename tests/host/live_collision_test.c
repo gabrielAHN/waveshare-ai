@@ -25,7 +25,7 @@ static void full_roster(unsigned kind){
    home_ui c=s;c.live.received_us=999;home_live_glow_layout(&c,b);
    assert(!memcmp(a,b,sizeof a));            /* packet timing never moves a glow */
    for(unsigned i=0;i<LIVE_MAX;i++){
-    if(page==HOME)assert(a[i].x>=88&&a[i].x<88+SPARKLE_IMAGE_SIZE&&a[i].y>=108&&a[i].y<108+SPARKLE_IMAGE_SIZE);
+    if(page==HOME)assert(a[i].x>=HI_X+HI_BODY_X&&a[i].x<HI_X+HI_BODY_X+HI_BODY&&a[i].y>=HI_Y+HI_BODY_Y&&a[i].y<HI_Y+HI_BODY_Y+HI_BODY);
     else assert(a[i].x>=0&&a[i].x<368&&a[i].y>=0&&a[i].y<448);
    }
   }

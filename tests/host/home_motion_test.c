@@ -199,14 +199,18 @@ static void parallax(void) {
   assert(paper0 != paper1);
   for (int y = 0; y < 100; y++)
     for (int x = 0; x < 368; x++) assert(f1[y * 368 + x] == (x < 268 ? paper0 : paper1));  /* paper: -100 px exactly */
+  /* The glass icon (home_icons.h): -80 px (0.8x), softened toward its paper by the fade level for this
+   * offset (it is exact copy at the centre); the rows outside the icon box are paper only. */
   int art = 0;
+  unsigned fade = home_icon_fade_level(-100);
+  assert(fade > 0 && fade < HI_FADE_MAX && home_icon_fade_level(0) == 0);
   for (int y = 108; y < 300; y++)
     for (int x = 88; x < 280; x++) {
-      assert(f1[y * 368 + x - 80] == f0[y * 368 + x]);  /* the Sparkles art: -80 px (0.8x) */
+      assert(f1[y * 368 + x - 80] == hi_mix565(f0[y * 368 + x], hi_spread(paper0), fade));
       art += f0[y * 368 + x] != paper0;
     }
   assert(art > 5000);
-  puts("G parallax: paper moves 1:1, art 0.8x, rows above the art are pure paper (translation only)");
+  puts("G parallax: paper moves 1:1, art 0.8x and a little softer, rows above the art are pure paper (translation only)");
 }
 /* ---- H. Elapsed time: irregular sample gaps give the same positions at the same moments. ---- */
 static void elapsed_time_carousel(void) {

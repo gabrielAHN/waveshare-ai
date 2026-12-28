@@ -441,7 +441,7 @@ int main(void) {
   s.phone_ha.st = both;
   home_render(&s, p, SPARKLES_PIXELS);
   save(dir, "8-home-tile");
-  assert(p[10 * 368 + 10] == tile_paper(2) && count_color(88, 108, 280, 300, HC_TEXT) > 1500);
+  assert(p[10 * 368 + 10] == tile_paper(2) && count_color(88, 108, 280, 300, tile_paper(2)) < 192 * 192 - 6000);  /* the glass icon covers the art box */
   assert(!home_tile_disabled(&s, 1) && !home_tile_disabled(&s, 2));
   const phone_status hermes_only = {.valid = true, .state = PH_AUTHORIZED, .flags = PHONE_FLAG_REQUIRED, .name = "sam"};
   const phone_status refused = {.valid = true, .state = PH_REFUSED, .flags = PHONE_FLAG_REQUIRED, .name = "sam"};

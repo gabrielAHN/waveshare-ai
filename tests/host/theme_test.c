@@ -290,15 +290,17 @@ int main(void){
    for(int t=0;t<HOME_TILES;t++){home_ui s;working(&s);s.tile=t;s.accent=(uint8_t)a;s.theme_mode=THEME_DARK;
     assert(home_render(&s,px,SPARKLES_PIXELS)&&px[10*368+10]==0&&px[440*368+360]==0&&px[300*368+20]==0);}
   }
-  /* The Sparkles picture: only its paper changes (fully opaque picture pixels identical in every accent). */
+  /* The Sparkles glass icon (Light): the subject deep inside the glass is the same in every accent; the glow
+   * round it follows the accent; the box corners outside the glow are the accent's own flat paper. */
   {int sp=home_tile_index(SPARKLES);home_ui s;working(&s);s.tile=sp;assert(home_render(&s,px,SPARKLES_PIXELS));
-   int opaque=0,clear=0;
+   int inner=0,ring=0,ringdiff=0,clear=0;
    for(int a=1;a<THEME_ACCENTS;a++){s.accent=(uint8_t)a;assert(home_render(&s,px2,SPARKLES_PIXELS));
-    for(int y=0;y<SPARKLE_IMAGE_SIZE;y++)for(int x=0;x<SPARKLE_IMAGE_SIZE;x++){
-     unsigned al=sparkle_image_alpha[y*SPARKLE_IMAGE_SIZE+x];int i=(108+y)*368+88+x;
-     if(al==255){opaque++;assert(px[i]==px2[i]&&px[i]==sparkle_image_rgb[y*SPARKLE_IMAGE_SIZE+x]);}
-     if(!al){clear++;assert(px2[i]==theme_565(theme_tile_paper(a,sp)));}}}
-   assert(opaque>20000&&clear>100);}
+    for(int y=0;y<HI_BOX;y++)for(int x=0;x<HI_BOX;x++){
+     int i=(HI_Y+y)*368+HI_X+x;float fx=x+.5f-HI_CX,fy=y+.5f-HI_CY,d=hi_sd(fx,fy);
+     if(d<-30.f){inner++;assert(px[i]==px2[i]);}
+     if(d>2.f&&d<7.f&&fy<20.f){ring++;ringdiff+=px[i]!=px2[i];}
+     if(x<3&&y<3){clear++;assert(px2[i]==theme_565(theme_tile_paper(a,sp)));}}}
+   assert(inner>20000&&ring>1000&&ringdiff>ring/2&&clear>20);}
   printf("TILE_SHADES 16/24/32/40%% x %d accents, ink (%d,%d,%d) lowest contrast %.2f (%s)\n",THEME_ACCENTS,
    theme_rgb_of(THEME_LIGHT,0,TC_HOME_INK).r,theme_rgb_of(THEME_LIGHT,0,TC_HOME_INK).g,theme_rgb_of(THEME_LIGHT,0,TC_HOME_INK).b,tile_low,tile_low_at);}
  printf("theme: palette pinned (Light + Orange = original, %d roles), %d accents, %d Dark text/background pairs >= 4.5:1 (lowest %.2f), NVS mode|accent<<4 (invalid = light + Orange), Dark pages black, Light tiles = accent shades: PASS\n",
