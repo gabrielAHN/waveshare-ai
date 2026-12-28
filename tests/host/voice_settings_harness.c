@@ -61,13 +61,17 @@ static int turn_mode;
 #define OLD_ID "0123456789abcdef00000000000000aa"
 static const trace_case *trace;
 static int wrong_shown;   /* text that is not the answer to this message was on the screen */
+static int64_t sent_at, first_shown;   /* the message was handed over; the first reply text on the screen, after that */
+static int older;   /* messages the board gave up on before this one */
 static void look(void) {
   static const char *const never[] = {"Old", "New session", "Reasoning effort", "Model switched", "Interrupting", "Queued for", "Steered into", "Stopped."};
   const char *r = ui.helper.reply, *q = strstr(r, "question ");
-  for (unsigned i = 0; i < sizeof never / sizeof *never; i++) if (strstr(r, never[i])) wrong_shown++;
+  if (r[0] && first_shown < 0) first_shown = now_us - sent_at;
+  for (unsigned i = 0; i < sizeof never / sizeof *never; i++) if (strstr(r, never[i]) || strstr(ui.helper.note, never[i])) wrong_shown++;
   if (q && turn_mode == TRACE && q[9] && atoi(q + 9) != trace->ours) wrong_shown++;
 }
 static bool closed_by_peer, saw_global;
+static int64_t drop_at;   /* the connection breaks then */
 static char order[256], rid_seen[40];
 static struct { int64_t at; char text[256]; } queue[32];
 static int queued;
@@ -131,11 +135,12 @@ int esp_transport_ws_send_raw(esp_transport_handle_t t, int op, const char *b, i
   else if (strstr(m, "\"text\"")) command(m);
   else if (strstr(m, "audio.start")) { strcat(order, "A"); const char *p = strstr(m, "\"id\":\""); snprintf(rid_seen, sizeof rid_seen, "%.32s", p + 6); }
   else if (strstr(m, "audio.end")) {
-    messages++;
+    messages++; sent_at = now_us;
     if (turn_mode == TRACE) {
       if (trace->stop_ms) stop_at = now_us + trace->stop_ms * 1000LL;
       for (int i = 0; i < trace->n; i++) {
         const trace_frame *f = &trace->f[i];
+        if (!f->kind[0]) { drop_at = now_us + f->ms * 1000LL; continue; }
         char id[72] = "", text[160]; size_t o = 0;
         if (f->turn == trace->ours) snprintf(id, sizeof id, "0123456789abcdef0123456789abcdef:%s", rid_seen);
         else if (f->turn < 0) snprintf(id, sizeof id, "0123456789abcdef0123456789abcdef:cancel");
@@ -185,6 +190,7 @@ int esp_transport_read(esp_transport_handle_t t, char *buf, int len, int ms) {
   assert(t && t->open && !lock_depth);
   look();
   if (stop_at && now_us >= stop_at) { stop_at = 0; press_stop(); }
+  if (drop_at && now_us >= drop_at) { drop_at = 0; closed_by_peer = true; }
   if (closed_by_peer) return -1;
   int k = -1;
   for (int i = 0; i < queued; i++) if (k < 0 || queue[i].at < queue[k].at) k = i;
@@ -197,20 +203,112 @@ int esp_transport_read(esp_transport_handle_t t, char *buf, int len, int ms) {
 ws_transport_opcodes_t esp_transport_ws_get_read_opcode(esp_transport_handle_t t) { (void)t; return WS_TRANSPORT_OPCODES_TEXT; }
 int esp_transport_ws_get_read_payload_len(esp_transport_handle_t t) { (void)t; return reading; }
 
+/* Frames no recording has. The last columns: messages given up before; what must be on the screen at the end, when the
+ * first text of it and the end may come at the latest (ms after the message), and how many given-up messages are left. */
+#define T(name, ...) static const trace_frame name[] = {__VA_ARGS__}
+#define START {10, "turn.start", 1, "", ""}
+#define HEARD {700, "transcript", 0, "", "question 1"}
+#define END(ms) {ms, "turn.end", 1, "success", ""}
+#define ANSWER(ms) {ms, "reply", 1, "", "Sunny"}
+#define NAMELESS(ms) {ms, "reply", 0, "", "Sunny"}
+#define BUSY {20, "reply", 1, "", "Interrupting current task"}
+#define NOT_OURS(ms) {ms, "turn.end", 1, "cancelled", ""}
+T(c_plain, START, ANSWER(3000), END(3010));
+T(c_stream, START, {2000, "reply.delta", 1, "", "Sun"}, ANSWER(6000), END(6010));
+T(c_empty, START, HEARD, END(3000));
+T(c_error, START, HEARD, {900, "reply.delta", 1, "", "Sun"}, {3000, "turn.end", 1, "error", ""});
+T(c_cancelled, START, HEARD, NOT_OURS(3000));
+T(c_late_end, START, BUSY, HEARD, NOT_OURS(5000), {20000, "status", 0, "", "Searching"}, NAMELESS(90000), END(90010));
+T(c_late_end_quiet, START, BUSY, NOT_OURS(390), NAMELESS(90000), END(90010));
+T(c_late_end_empty, START, BUSY, NOT_OURS(390), END(3000));
+T(c_two_ends, START, HEARD, NOT_OURS(900), NOT_OURS(3000));
+T(c_slow_end, START, HEARD, ANSWER(3000), END(3600));
+T(c_after_end, START, END(3000), NAMELESS(4000));
+T(c_parts_after_end, START, END(3000), {5000, "reply.delta", 0, "", "Sun"}, {7000, "reply.delta", 0, "", "Sunn"}, NAMELESS(9000));
+T(c_older_named, START, HEARD, {800, "reply", 7, "", "Old answer"}, {900, "reply.delta", 7, "", "Old"}, {950, "turn.end", 7, "success", ""}, ANSWER(3000), END(3010));
+T(c_older_part, START, {300, "reply.delta", 0, "", "Old ans"}, HEARD, ANSWER(3000), END(3010));
+T(c_nameless_end, START, {300, "turn.end", 0, "success", ""}, HEARD, ANSWER(3000), END(3010));
+T(c_older_status, {5, "status", 0, "", "Old search"}, {8, "turn.end", 7, "success", ""}, START, HEARD, ANSWER(3000), END(3010));
+T(c_older_heard, {5, "turn.start", 7, "", ""}, {300, "transcript", 0, "", "Old words"}, {400, "reply", 7, "", "Old answer"}, {500, "turn.end", 7, "success", ""});
+T(c_unknown_older, {5, "reply", 0, "", "Old answer"}, START, {15, "reply", 1, "", "Old answer"}, HEARD, ANSWER(3000), END(3010));
+T(c_said_twice, START, HEARD, {800, "reply.delta", 0, "", "Sun"}, {900, "transcript", 0, "", "question 1"}, {3000, "turn.end", 1, "error", ""});
+T(c_never_ours, {5, "reply", 0, "", "Old answer"}, {300, "turn.end", 7, "success", ""});
+T(c_notice, {10, "notice", 0, "", "Hold a little longer"});
+T(c_refused, {10, "error", 0, "", "no"});
+T(c_refused_late, START, HEARD, {900, "error", 0, "", "no"});
+T(c_dropped, START, HEARD, {3000, "", 0, "", ""});
+T(c_dropped_early, {300, "turn.end", 7, "success", ""}, {3000, "", 0, "", ""});
+T(c_more_after_end, START, END(3000), {4000, "reply", 0, "", "Let me look"}, NAMELESS(5000));
+T(c_old_then_nothing, {5, "reply", 0, "", "Old answer"}, START, END(3000));
+T(c_ours_slow, {300, "turn.end", 7, "success", ""}, {310, "turn.start", 1, "", ""}, ANSWER(40000), END(40010));
+T(c_old_then_older, {5, "reply", 0, "", "Old answer"}, {10, "turn.start", 7, "", ""}, {500, "turn.end", 7, "success", ""});
+T(c_older_slow, {300, "turn.end", 7, "success", ""}, {310, "turn.start", 8, "", ""}, {35000, "turn.end", 8, "success", ""}, {35010, "turn.start", 1, "", ""},
+  {35700, "transcript", 0, "", "question 1"}, ANSWER(37000), END(37010));
+T(c_nameless_first, {5, "turn.end", 0, "success", ""}, START, BUSY, HEARD, ANSWER(3000), END(3010));
+T(c_stopped, START, HEARD, {1200, "reply", 0, "", "Stopped. You can continue"}, NOT_OURS(1400));
+T(c_stop_empty, START, HEARD, END(3000));
+T(c_stop_twice, START, HEARD, {800, "reply.delta", 0, "", "Sun"}, {900, "transcript", 0, "", "question 1"}, END(3000));
+T(c_setting_late, START, {20, "reply", 0, "", "Reasoning effort set"}, HEARD, ANSWER(3000), END(3010));
+static const struct { trace_case t; helper_state state; int shown_ms, done_ms, left, cancels; bool reconnect; } cases[] = {
+#define C(name, stop, want, f, older) {name, 1, stop, want, f, sizeof f / sizeof *f, older}
+  {C("no transcript", 0, "Sunny", c_plain, 0), HV_DONE, 3300, 3400, 0, 0},
+  {C("no transcript, streaming", 0, "Sunny", c_stream, 0), HV_DONE, 2300, 6400, 0, 0},
+  {C("nothing to say", 0, "Done.", c_empty, 0), HV_DONE, 3400, 3400, 0, 0},
+  {C("fails half way", 0, "Sun", c_error, 0), HV_ERROR, 1200, 3400, 0, 0},
+  {C("stopped elsewhere", 0, "", c_cancelled, 0), HV_INTERRUPTED, 0, 3400, 0, 0},
+  {C("older end under our name after the transcript, answer after 90 s", 0, "Sunny", c_late_end, 1), HV_DONE, 90300, 90400, 0, 0},
+  {C("older end under our name, no transcript, answer after 90 s", 0, "Sunny", c_late_end_quiet, 1), HV_DONE, 90300, 90400, 0, 0},
+  {C("older end under our name, nothing to say", 0, "Done.", c_late_end_empty, 1), HV_DONE, 3400, 3400, 0, 0},
+  {C("older end under our name, then stopped elsewhere", 0, "", c_two_ends, 1), HV_INTERRUPTED, 0, 3400, 0, 0},
+  {C("older one unknown to Hermes, no transcript", 0, "Sunny", c_plain, 1), HV_DONE, 6400, 6400, 0, 0},
+  {C("the same, Stop when the answer is complete", 3500, "Sunny", c_plain, 1), HV_DONE, 3900, 3900, 0, 0},
+  {C("Stop between the answer and its end", 3005, "Sunny", c_slow_end, 0), HV_DONE, 3300, 4000, 0, 1},
+  {C("reply after the end", 0, "Sunny", c_after_end, 1), HV_DONE, 4300, 6400, 0, 0},
+  {C("parts after the end", 0, "Sunny", c_parts_after_end, 1), HV_DONE, 5300, 11400, 0, 0},
+  {C("older turn's named frames after our start", 0, "Sunny", c_older_named, 1), HV_DONE, 3300, 3400, 0, 0},
+  {C("the same, none given up", 0, "Sunny", c_older_named, 0), HV_DONE, 3300, 3400, 0, 0},
+  {C("older part before the transcript", 0, "Sunny", c_older_part, 1), HV_DONE, 3300, 3400, 0, 0},
+  {C("nameless end", 0, "Sunny", c_nameless_end, 1), HV_DONE, 3300, 3400, 0, 0},
+  {C("older status", 0, "Sunny", c_older_status, 1), HV_DONE, 3300, 3400, 0, 0},
+  {C("older turn begins here, Stop after it", 5000, "", c_older_heard, 2), HV_INTERRUPTED, 0, 7400, 2, 1},
+  {C("older one the board does not know of", 0, "Sunny", c_unknown_older, 0), HV_DONE, 3300, 3400, 0, 0},
+  {C("our words come twice, then it fails", 0, "", c_said_twice, 0), HV_ERROR, 1200, 3400, 0, 0},
+  {C("ours never begins", 0, "", c_never_ours, 1), HV_DONE, 31000, 31000, 1, 0},
+  {C("two replies after the end", 0, "Sunny", c_more_after_end, 1), HV_DONE, 4300, 7400, 0, 0},
+  {C("older answer, then ours has nothing to say", 0, "Done.", c_old_then_nothing, 1), HV_DONE, 6400, 6400, 0, 0},
+  {C("ours takes 40 s, no transcript", 0, "Sunny", c_ours_slow, 1), HV_DONE, 40300, 40400, 0, 0},
+  {C("older answer, then another older turn, ours never begins", 0, "Done.", c_old_then_older, 2), HV_DONE, 31000, 31000, 2, 0},
+  {C("another older turn takes 35 s", 0, "Sunny", c_older_slow, 2), HV_DONE, 37300, 37400, 0, 0},
+  {C("nameless end first", 0, "Sunny", c_nameless_first, 1), HV_DONE, 3300, 3400, 0, 0},
+  {C("Stop, and what Hermes says about it", 1000, "", c_stopped, 0), HV_INTERRUPTED, 0, 1800, 0, 1},
+  {C("Stop, then a success with nothing to say", 1000, "", c_stop_empty, 0), HV_INTERRUPTED, 0, 3400, 0, 1},
+  {C("our words come twice, Stop, nothing more to say", 1000, "", c_stop_twice, 0), HV_INTERRUPTED, 1200, 3400, 0, 1},
+  {C("a setting is answered after the reconnect", 0, "Sunny", c_setting_late, 0), HV_DONE, 3300, 3400, 0, 0, true},
+  {C("not taken: too short", 0, "", c_notice, 0), HV_ERROR, 0, 400, 0, 0},
+  {C("refused, one given up before", 0, "", c_refused, 1), HV_ERROR, 0, 400, 1, 0},
+  {C("refused after our start", 0, "", c_refused_late, 0), HV_ERROR, 0, 1300, 1, 0},
+  {C("connection lost", 0, "", c_dropped, 0), HV_ERROR, 0, 3700, 1, 0},
+  {C("connection lost again, the older one ended", 0, "", c_dropped_early, 1), HV_ERROR, 0, 3700, 1, 0},
+  {C("connection lost again", 0, "", c_dropped, 1), HV_ERROR, 0, 3700, 2, 0},
+};
+
 /* ---- one spoken message ---- */
 static unsigned char pcm[VOICE_RATE * 2 * 2];
 static double speak(bool cont) {
   queued = connects = commands = messages = session_news = frames = cancels = 0; pcm_bytes = 0; order[0] = 0;
   ui.helper.cont = cont; ui.helper.state = HV_TRANSCRIBING; ui.helper.want_stop = ui.helper.want_record = false;
   memset(ui.helper.reply, 0, sizeof ui.helper.reply);
-  wrong_shown = 0;
+  wrong_shown = 0; first_shown = -1; sent_at = drop_at = 0;
+  gave_up[0] = (uint8_t)older;
   int64_t t0 = now_us;
   send_command_gateway(VOICE_RATE * 2, "test");
   look();
+  if (messages && (ui.helper.state == HV_DONE || ui.helper.state == HV_INTERRUPTED) && turn_mode != TRACE) assert(!gave_up[0]);
   assert(!lock_depth && !links_alive && !ui.helper.net_busy && !saw_global);
   return (double)(now_us - t0) / 1e6;
 }
 int main(void) {
+  for (int i = 0; i < BOTS_MAX; i++) assert(gave_up[i] == 1);   /* just started */
   state = &ui; lock = &lock_word; audio = pcm; now_us = 60000000;
   int bad = 0;
   for (scenario = 0; scenario < SCENARIOS; scenario++) for (int cont = 0; cont < 2; cont++) {
@@ -255,7 +353,8 @@ int main(void) {
   for (turn_mode = NOW; turn_mode < TURNS; turn_mode++) for (int k = 0; k < 3; k++) {
     memset(&ui, 0, sizeof ui); scenario = k == 2 ? SILENT : OK; if (k) ui.helper.pref[0].think = 2;
     if (turn_mode == OLD_ONLY_STOPPED) stop_at = now_us + (k == 2 ? 15000000 : 5000000);
-    s = speak(true); stop_at = 0;
+    older = turn_mode == QUEUED ? 2 : turn_mode != NOW;
+    s = speak(true); stop_at = 0; older = 0;
     const char *want = turn_mode == STEERED ? "Both answered" : "Sunny";
     bool ok = messages == 1 && !wrong_shown;
     if (turn_mode == OLD_ONLY_STOPPED) ok &= ui.helper.state == HV_INTERRUPTED && cancels == 1 && s < 17;
@@ -264,11 +363,25 @@ int main(void) {
     if (!ok) { bad++; printf("LOST "); }
     printf("%s, %s: sent=%d state=%d reply=\"%s\" %.1f s\n", turns[turn_mode], k == 0 ? "no settings" : k == 1 ? "settings" : "settings and a reconnect", messages, (int)ui.helper.state, ui.helper.reply, s);
   }
-  /* The recordings of a real gateway, with and without a setting that made the board reconnect first. */
+  /* Frames no recording has. "ours never begins": the older answer is the only one there will be. */
   turn_mode = TRACE;
+  for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+    trace = &cases[i].t; memset(&ui, 0, sizeof ui); scenario = OK; older = trace->older;
+    if (cases[i].reconnect) { scenario = SILENT; ui.helper.pref[0].think = 2; }
+    speak(true); stop_at = 0; older = 0;
+    double shown = first_shown / 1e3, over = (now_us - sent_at) / 1e3;
+    bool never = trace->f == c_never_ours;
+    bool ok = messages == 1 && (never ? !strcmp(ui.helper.reply, "Old answer") && shown > 30000 : !wrong_shown && !strcmp(ui.helper.reply, trace->want)) &&
+              ui.helper.state == cases[i].state && cancels == cases[i].cancels && over < cases[i].done_ms && gave_up[0] == cases[i].left &&
+              (cases[i].shown_ms ? first_shown >= 0 && shown < cases[i].shown_ms : first_shown < 0);
+    if (!ok) { bad++; printf("LOST "); }
+    printf("case (%s): state=%d wrong=%d reply=\"%s\" note=\"%s\" shown after %.0f ms, over after %.0f ms, given up %d, cancels %d\n", trace->name,
+           (int)ui.helper.state, wrong_shown, ui.helper.reply, ui.helper.note, shown, over, gave_up[0], cancels);
+  }
+  /* The recordings of a real gateway, with and without a setting that made the board reconnect first. */
   for (unsigned i = 0; i < sizeof traces / sizeof *traces; i++) for (int k = 0; k < 2; k++) {
     trace = &traces[i]; memset(&ui, 0, sizeof ui); scenario = k ? SILENT : OK; if (k) ui.helper.pref[0].think = 2;
-    s = speak(true); stop_at = 0;
+    older = trace->older; s = speak(true); stop_at = 0; older = 0;
     char said[24]; snprintf(said, sizeof said, "question %d", trace->ours);
     double end = trace->f[trace->n - 1].ms / 1000.0;
     bool ok = messages == 1 && !wrong_shown;
