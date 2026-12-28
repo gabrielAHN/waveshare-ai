@@ -293,6 +293,12 @@ static void owner(void *arg){
   xSemaphoreTake(input_lock,portMAX_DELAY);screen=ui;xSemaphoreGive(input_lock);screen.live_now_us=start;
   __atomic_store_n(&guard_page,(uint32_t)screen.page,__ATOMIC_RELAXED);
   if(has_painted&&home_visual_equal(&screen,&painted)){
+   /* Still for a moment: get the next Home icon ready, so a swipe never has to paint one. shadows[back] is the
+    * spare frame: the panel already has the newer one, and the next render overwrites this one completely. */
+   if(!screen.down&&start-last_present>=250000){
+    int tile=home_icons_still(&screen,shadows[back]);
+    if(tile>=0){ESP_LOGI(TAG,"HOME_ICON tile=%d paint_us=%lld",tile,(long long)(esp_timer_get_time()-start));continue;}
+   }
    if(screen.page!=SETTINGS&&start-last_health>=1000000){direct_input health=screen.input;
     ESP_LOGI(TAG,"DIRECT_IDLE n=%u stamp_us=%lld page=%d touch_samples=%u touch_stamp_us=%lld touch_max_gap_us=%lld touch_errors=%u heap=%u",presents,(long long)start,screen.page,health.samples,(long long)health.stamp_us,(long long)health.max_interval_us,health.errors,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));last_health=start;
    }
@@ -348,11 +354,12 @@ static void owner(void *arg){
    * the board measures the gesture's frame interval from these rows (blob = the pull's motion kind:
    * 1 held, 2 spring back, 3 drop; 0 otherwise). */
   bool layer_moving=!home_layer_rest(&screen);
+  bool tiles_moving=screen.page==HOME&&screen.drag_offset;  /* a Home tile swipe: every frame is logged too */
 #if WAVESHARE_AI_BLOOD_KERNELS&&defined(HELPER_VOICE_SELFTEST)
   if(screen.page==SPARKLES&&screen.input.scene.style==SP_DEEP&&presents%60==0){int64_t us[2];unsigned bad=sp_deep_kernel_check(us);
    ESP_LOGI(TAG,"KERNEL_CHECK differ=%u light_blood_us=%lld light_c_us=%lld",bad,(long long)us[0],(long long)us[1]);}
 #endif
-  bool log_timing=layer_moving||(screen.page!=SETTINGS&&(presents<=5||presents%15==0||(screen.page==HELPER&&screen.helper.state!=painted_state)));
+  bool log_timing=layer_moving||tiles_moving||(screen.page!=SETTINGS&&(presents<=5||presents%15==0||(screen.page==HELPER&&screen.helper.state!=painted_state)));
   painted_state=screen.helper.state;
   if(log_timing){
    unsigned trail_alive=0;
@@ -367,7 +374,7 @@ static void owner(void *arg){
    presents,(long long)stamp,(long long)(render_end-start),(long long)(sp_stages[1]-sp_stages[0]),(long long)(sp_stages[2]-sp_stages[1]),(long long)(sp_stages[3]-sp_stages[2]),(long long)transfer_us,(long long)(last_present?stamp-last_present:0),(long long)sample_age,latest.samples,(long long)latest.stamp_us,(long long)latest.max_interval_us,latest.errors,latest.edges,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(long long)render_sum,(long long)transfer_sum,sp_direct_water_updates,screen.page,home_live_points(&screen),(int)(screen.input.scene.strength*1000),(int)(screen.input.scene.hold*1000),(int)(screen.input.scene.usage*1000),home_live_density(&screen),home_live_density(&screen)-1,!screen.session_off,screen.page==HELPER?(int)screen.helper.state:-1,screen.helper.level_milli,(long long)(screen.page==HELPER?render_end-start:0),screen.page==HELPER?screen.helper.bot:-1,(unsigned)screen.helper.block,(int)screen.helper.slide,(long long)(stamp-render_end),home_blob_shown(&screen)?(int)screen.slide_kind:0);
   last_present=stamp;
   /* Battery: pace the ambient animation. Never while a page moves; a touch ends the wait (power_save.h). */
-  if(save.frame_ms&&!layer_moving)while(esp_timer_get_time()-start<save.frame_ms*1000LL&&power_save_now().frame_ms)vTaskDelay(pdMS_TO_TICKS(10));
+  if(save.frame_ms&&!layer_moving&&!tiles_moving)while(esp_timer_get_time()-start<save.frame_ms*1000LL&&power_save_now().frame_ms)vTaskDelay(pdMS_TO_TICKS(10));
   /* Yield at least one tick: no bogus 60Hz deadline; measured completions are
    * the presentation rate. Poller can preempt CPU rendering at higher priority. */
   vTaskDelay(1);

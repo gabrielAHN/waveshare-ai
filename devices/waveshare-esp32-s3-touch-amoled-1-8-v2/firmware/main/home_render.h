@@ -1179,6 +1179,15 @@ static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_
  sp.paper=off?HOME_TILE_OFF_PAPER:(theme_dark()?theme_c(TC_HOME_BG):theme_565(theme_tile_paper(theme_accent_now(),i)));
  return sp;
 }
+/* The owner calls this while the picture is still (Home, or Settings where the theme changes): one missing Home
+ * icon is painted on the spare frame `canvas`. Returns its tile, -1 = nothing to do. */
+static inline int home_icons_still(const home_ui*s,uint16_t*canvas){
+ if(s->page!=HOME&&s->page!=SETTINGS)return -1;
+ theme_use(s->theme_mode,s->accent);
+ home_icon_spec specs[HOME_TILES];
+ for(int i=0;i<HOME_TILES;i++){tile_status st=home_tile_status(s,i);specs[i]=home_icon_spec_of(s,i,&st);}
+ return home_icons_idle(canvas,specs,s->tile);
+}
 static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
  if(!s||!p||pixels<SPARKLES_PIXELS)return 0;
  theme_use(s->theme_mode,s->accent);  /* every colour role below follows Settings > Display */

@@ -355,18 +355,22 @@ static inline bool home_icon_ready(int i,const home_icon_spec*sp){
  return home_icon_storage()&&i>=0&&i<HOME_TILES&&home_icon_slot[i].valid&&home_icon_slot[i].key==home_icon_key(sp);
 }
 static inline bool home_icon_visible(int i,int tile,int drag){int x=(i-tile)*368+drag;return x<368&&x+368>0;}
-/* Before a frame is painted: finish the box of every tile in view, and, when that cost nothing, of one
- * more neighbour (previous first), so a swipe finds its neighbour already painted. Returns the boxes painted. */
+/* Before a frame is painted: finish the box of every tile in view. Returns the boxes painted. Never a
+ * neighbour's: painting one takes longer than several frames, and this runs in the middle of a swipe. */
 static inline int home_icons_prepare(uint16_t*frame,const home_icon_spec*sp,int tile,int drag){
  int built=0;
  for(int i=0;i<HOME_TILES;i++)if(home_icon_visible(i,tile,drag)&&!home_icon_ready(i,&sp[i])&&home_icon_build(frame,i,&sp[i]))built++;
- if(built)return built;
- for(int sgn=-1;sgn<=1;sgn+=2){
-  int i=tile+sgn;
+ return built;
+}
+/* While the screen is still: paint one missing box, the nearest tile first, on `canvas` (a frame nobody is
+ * showing or sending). Returns the tile painted, -1 when all are ready. So a swipe only copies rows. */
+static inline int home_icons_idle(uint16_t*canvas,const home_icon_spec*sp,int tile){
+ for(int d=0;d<HOME_TILES;d++)for(int sgn=1;sgn>=-1;sgn-=2){
+  int i=tile+sgn*d;
   if(i<0||i>=HOME_TILES||home_icon_ready(i,&sp[i]))continue;
-  if(home_icon_build(frame,i,&sp[i]))return 1;
+  return home_icon_build(canvas,i,&sp[i])?i:-1;
  }
- return 0;
+ return -1;
 }
 /* The icon of tile `i`, its tile paper at frame column x: from the cache, or painted straight into the frame. */
 static inline void home_icon_put(uint16_t*p,int i,int x,const home_icon_spec*sp){

@@ -37,6 +37,8 @@ static void render(const home_ui *s, uint16_t *out, int off) {
   free(a);
 }
 static uint16_t *own_store;
+static uint16_t spare[N];
+static int still(const home_ui *s) { int n = 0; while (home_icons_still(s, spare) >= 0) n++; return n; }  /* what the owner does while the picture is still */
 static void cache_on(void) { home_icons_set_storage(own_store); }
 static void cache_off(void) { home_icons_set_storage(NULL); }
 static uint16_t fc[N], fd[N], fe[N];
@@ -58,7 +60,7 @@ static void same_pixels(void) {
           cache_on();  render(&s, fc, off);                              /* cold cache: built inside this frame */
           assert(!memcmp(fc, fd, sizeof fc));
           s.drag_offset = 0; render(&s, fe, 0);                          /* rest frames warm the cache ... */
-          render(&s, fe, 0);
+          still(&s);
           s.drag_offset = drags[di]; render(&s, fc, off);                /* ... and the swipe frame copies rows */
           assert(!memcmp(fc, fd, sizeof fc));
           cache_off(); s.drag_offset = 0; render(&s, fe, 0);             /* the rest frame itself, both ways */
@@ -74,19 +76,22 @@ static void cache_rules(void) {
   cache_on();
   unsigned b0 = home_icon_builds;
   render(&s, fc, 0);
-  assert(home_icon_builds > b0);                                         /* the shown tile, then one neighbour */
-  render(&s, fc, 0); render(&s, fc, 0);                                  /* ... and the other neighbour */
+  assert(home_icon_builds == b0 + 1);                                    /* a frame paints the shown tile only */
+  assert(still(&s) == HOME_TILES - 1 && still(&s) == 0);                 /* the others while the picture is still, once */
   unsigned warm = home_icon_builds;
   render(&s, fc, 0); assert(home_icon_builds == warm);                   /* a repeat builds nothing */
   for (int d = -367; d <= 367; d += 61) { s.drag_offset = d; render(&s, fc, 0); }
-  assert(home_icon_builds == warm);                                      /* a swipe either way builds nothing */
+  for (int t = 0; t < HOME_TILES; t++) { s.tile = t; for (int d = -367; d <= 367; d += 61) { s.drag_offset = d; render(&s, fc, 0); } }
+  s.tile = HOME_TILES > 1 ? 1 : 0;
+  assert(home_icon_builds == warm);                                      /* a swipe either way, through every tile, builds nothing */
+  { home_ui a = s; a.page = SPARKLES; a.drag_offset = 0; a.accent = (uint8_t)((a.accent + 1) % THEME_ACCENTS); assert(still(&a) == 0); }  /* not on an animated page */
   s.drag_offset = 0; s.accent = (uint8_t)((s.accent + 1) % THEME_ACCENTS);
   render(&s, fc, 0); assert(home_icon_builds > warm);                    /* a new accent rebuilds */
   warm = home_icon_builds; s.theme_mode = THEME_DARK;
   render(&s, fc, 0); assert(home_icon_builds > warm);                    /* so does a new theme */
   /* No cache memory: nothing is built, the frame is still complete. */
   cache_off(); warm = home_icon_builds; s.drag_offset = -100;
-  render(&s, fc, 0); assert(home_icon_builds == warm);
+  render(&s, fc, 0); assert(home_icon_builds == warm && still(&s) == 0);
   int paint = 0; for (int i = 0; i < N; i++) paint += fc[i] != 0x1234;
   assert(paint == N);
   puts("cache: built once per key, neighbours ahead of a swipe, rebuilt on theme/accent change, none without memory");
