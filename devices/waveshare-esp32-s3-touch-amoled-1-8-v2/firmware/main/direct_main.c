@@ -231,6 +231,11 @@ static void owner(void *arg){
  page_snap.px=heap_caps_malloc(W*H*sizeof(uint16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(page_snap.px)page_snap.home=heap_caps_malloc(W*H*sizeof(uint16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  ESP_LOGI(TAG,"HOME_SNAPSHOT bytes=%u ok=%d home_cache=%d%s",(unsigned)(W*H*sizeof(uint16_t)),page_snap.px!=NULL,page_snap.home!=NULL,page_snap.px?"":" fallback=owner-scratch");
+ /* Home tile icons: one finished 192x192 box per tile (home_icons.h), so a swipe frame only copies rows.
+  * No memory = the same pixels painted straight into the frame, only slower. */
+ uint16_t*icon_store=heap_caps_malloc((size_t)HOME_TILES*HI_PX*sizeof(uint16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ home_icons_set_storage(icon_store);
+ ESP_LOGI(TAG,"HOME_ICONS bytes=%u ok=%d%s",(unsigned)((size_t)HOME_TILES*HI_PX*sizeof(uint16_t)),icon_store!=NULL,icon_store?"":" fallback=direct");
  const uint16_t*last_frame=NULL;int last_page=-1;
  origin=esp_timer_get_time();
  panel_power_init(&power_state,true,BOOT_DEBOUNCE_MS);

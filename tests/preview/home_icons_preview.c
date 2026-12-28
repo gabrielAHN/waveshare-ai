@@ -1,0 +1,68 @@
+/* Home tile icons (home_icons.h): host simulation of the real renderer, NOT photos of the panel.
+ *   cc -O1 -Idevices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware/main -Iplugins/hermes/firmware -Iplugins/home_assistant/firmware \
+ *      tests/preview/home_icons_preview.c devices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware/components/qrcodegen/qrcodegen.c -lm -o build/home_icons_preview
+ *   build/home_icons_preview OUT_DIR
+ * Writes P6 PPMs to OUT_DIR:
+ *   tiles-<light|dark>-<accent>-<tile>.ppm  every tile in each theme (accent 0, and every accent for tile 0 and 2),
+ *   closed-<light|dark>.ppm / loading-<light|dark>.ppm  a closed Sensor tile and a loading Ask tile,
+ *   swipe-<n>.ppm  frames of one swipe from the Sparkles tile to the Ask tile (real touch path, board cache). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "home_render.h"
+static const char*dir;
+static void save(const uint16_t*p,const char*name){
+ char path[512];snprintf(path,sizeof path,"%s/%s.ppm",dir,name);
+ FILE*f=fopen(path,"wb");if(!f){perror(path);exit(1);}
+ fprintf(f,"P6\n368 448\n255\n");
+ for(int i=0;i<SPARKLES_PIXELS;i++){unsigned v=p[i];fputc((v>>11)*255/31,f);fputc(((v>>5)&63)*255/63,f);fputc((v&31)*255/31,f);}
+ fclose(f);puts(path);
+}
+static void working(home_ui*s){
+ memset(s,0,sizeof *s);s->connected=s->saved=true;s->pair.state=PAIR_ENROLLED_UNPAIRED;
+ pair_live_result(&s->pair,200,1);s->phone.st.valid=true;s->phone.st.state=PH_AUTHORIZED;s->phone.st.flags=PHONE_FLAG_REQUIRED;
+#if WAVESHARE_AI_PROVIDER_HOME_ASSISTANT
+ s->phone_ha.st=s->phone.st;
+#endif
+}
+static uint16_t frame[SPARKLES_PIXELS];
+int main(int argc,char**argv){
+ dir=argc>1?argv[1]:".";
+ static home_ui s;
+ for(int mode=0;mode<2;mode++)for(int tile=0;tile<HOME_TILES;tile++){
+  working(&s);s.tile=tile;s.theme_mode=(uint8_t)mode;
+  for(int a=0;a<THEME_ACCENTS;a++){
+   if(a&&tile!=0&&tile!=2)continue;
+   s.accent=(uint8_t)a;assert(home_render(&s,frame,SPARKLES_PIXELS));
+   char n[64];snprintf(n,sizeof n,"tiles-%s-%d-%d",mode?"dark":"light",a,tile);save(frame,n);
+  }
+ }
+ for(int mode=0;mode<2;mode++){
+  working(&s);s.theme_mode=(uint8_t)mode;s.tile=home_tile_index(SENSORS);s.phone.st.state=PH_NONE;  /* closed: sign in */
+#if WAVESHARE_AI_PROVIDER_HOME_ASSISTANT
+  s.phone_ha.st.state=PH_NONE;
+#endif
+ 
+  assert(home_render(&s,frame,SPARKLES_PIXELS));char n[64];snprintf(n,sizeof n,"closed-%s",mode?"dark":"light");save(frame,n);
+  working(&s);s.theme_mode=(uint8_t)mode;s.tile=home_tile_index(HELPER);s.pair.live_http=0;s.pair.live_ok=0;s.input.scene.time=1.7f;
+  s.connected=false;s.saved=true;  /* joining Wi-Fi: loading */
+  assert(home_render(&s,frame,SPARKLES_PIXELS));snprintf(n,sizeof n,"loading-%s",mode?"dark":"light");save(frame,n);
+ }
+ /* One swipe, Sparkles -> Ask, through the touch path and the cache: rest, three frames of the drag
+  * (10 px per 10 ms sample), then the settle after the lift (a frame per 16 ms sample, nothing is
+  * skipped). swipe-0 .. swipe-5. */
+ working(&s);s.theme_mode=THEME_LIGHT;s.accent=1;s.tile=0;
+ int64_t t=1000000;int n=0;
+ home_sample(&s,t,false,0,0);assert(home_render(&s,frame,SPARKLES_PIXELS));save(frame,"swipe-0");n=1;
+ home_sample(&s,t+=10000,true,340,220);
+ for(int k=1;k<=30;k++){
+  home_sample(&s,t+=10000,true,340-k*10,220);
+  if(k==8||k==17||k==28){assert(home_render(&s,frame,SPARKLES_PIXELS));char nm[32];snprintf(nm,sizeof nm,"swipe-%d",n++);save(frame,nm);}
+ }
+ for(int k=1;k<=40;k++){
+  home_sample(&s,t+=16000,false,0,0);
+  if(k==3||k==40){assert(home_render(&s,frame,SPARKLES_PIXELS));char nm[32];snprintf(nm,sizeof nm,"swipe-%d",n++);save(frame,nm);}
+ }
+ assert(n==6);
+ return 0;
+}

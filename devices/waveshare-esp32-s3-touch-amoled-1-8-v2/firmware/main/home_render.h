@@ -3,11 +3,10 @@
 #include "home_ui.h"
 #include "home_font.h"
 #include "tile_art.h"
-#include "material_symbols.h"
-#include "sparkle_image.h"
 #include "bot_art.h"
 #include "battery_estimate.h"
 #include "theme.h"  /* colour roles: Light / Dark + accent (Settings > Display) */
+#include "home_icons.h"  /* the Home tile icons: one glass set, cached per tile (home_icons.h) */
 #define HC_BG 0xe77b
 #define HC_TEXT theme_c(TC_HOME_INK)  /* light: 0x322a */
 #define HC_MUTED 0x5b91
@@ -75,7 +74,7 @@ static inline uint16_t home_live_provider_color(uint8_t provider){
 }
 /* Session glows (user rule 2026-09-29: "dots outside of the sparkle tile ... should only be in the
  * tile, and ... move around per session like the sparkle or glow animation for the provider color").
- * Home: the glows live only inside the Sparkles tile's image (clipped to its rounded-square alpha)
+ * Home: the glows live only inside the Sparkles tile's glass icon (clipped to its rounded-square body)
  * and move with the tile during a swipe. The Sparkles page: the whole screen. Each working session
  * wanders its own smooth path (two sine terms per axis, frequencies and phases from its id), a soft
  * glow in its provider colour whose size follows the RANGE OF USE (the live token level 0..5, bridge
@@ -86,7 +85,7 @@ static inline bool home_live_tile_visible(const home_ui*s){
 }
 static inline void home_live_glow_area(const home_ui*s,int*x0,int*y0,int*w,int*h){
  int tile=home_tile_index(SPARKLES);if(tile<0)tile=0;
- if(s->page==HOME){*x0=home_tile_art_x((tile-s->tile)*368+s->drag_offset)+88;*y0=108;*w=*h=SPARKLE_IMAGE_SIZE;}  /* the art's parallax */
+ if(s->page==HOME){*x0=HI_X+home_icon_x((tile-s->tile)*368+s->drag_offset)+HI_BODY_X;*y0=HI_Y+HI_BODY_Y;*w=*h=HI_BODY;}  /* the glass body, with the icon's parallax */
  else{*x0=0;*y0=0;*w=368;*h=448;}
 }
 typedef struct {float fx,fy,px,py;} home_glow_path;
@@ -118,10 +117,9 @@ static inline void home_live_glow(uint16_t*p,const home_ui*s,int cx,int cy,int R
  if(xa<0)xa=0;
  if(xb>368)xb=368;
  for(int y=ya;y<yb;y++){int dy=y-cy;uint16_t*row=p+y*368;
-  const uint8_t*img=clip?sparkle_image_alpha+(y-y0)*SPARKLE_IMAGE_SIZE-x0:NULL;
   for(int x=xa;x<xb;x++){int dx=x-cx,d2=dx*dx+dy*dy;if(d2>=R2)continue;
    unsigned f=(unsigned)((R2-d2)*255/R2),a=peak*f*f/(255u*255u);
-   if(clip){unsigned ia=img[x];if(!ia)continue;a=a*ia/255;}
+   if(clip&&!home_icon_inside(x,y,x0-HI_BODY_X,y0-HI_BODY_Y))continue;  /* only inside the glass */
    if(!a)continue;
    row[x]=sp_blend565(row[x],col,a>255?255:a);
   }}
@@ -132,7 +130,7 @@ static inline void home_live_star(uint16_t*p,const home_ui*s,int cx,int cy,int l
  for(int k=-len;k<=len;k++){unsigned a=peak*(unsigned)(len-abs(k))/(unsigned)len;if(!a)continue;
   for(int axis=0;axis<2;axis++){int x=axis?cx:cx+k,y=axis?cy+k:cy;
    if(x<x0||x>=x0+w||y<y0||y>=y0+h||x<0||x>=368||y<0||y>=448)continue;
-   if(clip){unsigned ia=sparkle_image_alpha[(y-y0)*SPARKLE_IMAGE_SIZE+(x-x0)];if(!ia)continue;a=a*ia/255;}
+   if(clip&&!home_icon_inside(x,y,x0-HI_BODY_X,y0-HI_BODY_Y))continue;
    p[y*368+x]=sp_blend565(p[y*368+x],col,a);
   }}
 }
@@ -1138,6 +1136,24 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   a->signin_shared==b->signin_shared&&  /* one account tab instead of two (tab dots, its lines) */
   pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery));
 }
+/* What a Home tile's icon looks like now (home_icons.h): its kind, grey or in colour, the flat paper under it,
+ * and for a loading Ask tile the doze step (12 per second, the same in the cache and when painted directly). */
+static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_status*st){
+ const tile_plugin*tp=&home_tiles[i];
+ bool off=st->blocks&&st->state!=TILE_ON;
+ home_icon_spec sp;memset(&sp,0,sizeof sp);
+ sp.kind=(uint8_t)tp->icon;sp.state=off?HI_OFF:HI_ON;
+ if(tp->icon==TILE_ICON_BOTS&&st->state==TILE_LOADING){
+  float t=s->input.scene.time;sp.state=HI_LOADING;  /* Kotaro dozes in colour; only the tile the strip is on follows the clock, */
+  sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*12.f)&0xffffu:0u);  /* so a neighbour's cached box stays valid */
+ }
+ sp.mode=(uint8_t)theme_mode_now();sp.accent=(uint8_t)theme_accent_now();
+ /* Light: each usable tile a different light shade of the accent, in carousel order (theme.h
+  * theme_tile_paper: 16 / 24 / 32 / 40 % toward the accent). Dark: every tile on black (the panel's
+  * pixels stay off); its art and label carry it. */
+ sp.paper=off?HOME_TILE_OFF_PAPER:(theme_dark()?theme_c(TC_HOME_BG):theme_565(theme_tile_paper(theme_accent_now(),i)));
+ return sp;
+}
 static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
  if(!s||!p||pixels<SPARKLES_PIXELS)return 0;
  theme_use(s->theme_mode,s->accent);  /* every colour role below follows Settings > Display */
@@ -1168,10 +1184,18 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
  #endif
  if(home_settings_page(s)){settings_render(s,p);return 1;}
  uint16_t background=theme_c(TC_HOME_BG);
- for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=background;
+ if(s->page!=HOME)for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=background;  /* a page whose plugin is not built */
  if(s->page==HOME){
   /* One edge-to-edge service per 368px page. Only background bleeds into
    * rounded corners; all labels/art controls stay inside the AMOLED safe area. */
+  tile_status sts[HOME_TILES];home_icon_spec specs[HOME_TILES];
+  for(int i=0;i<HOME_TILES;i++){sts[i]=home_tile_status(s,i);specs[i]=home_icon_spec_of(s,i,&sts[i]);}
+  /* The icon boxes come first: a missing one is painted in this frame's own rest-position box, then the
+   * tiles are drawn over it (home_icons.h). A swipe frame then only copies rows. */
+  home_icons_prepare(p,specs,s->tile,s->drag_offset);
+  /* The strip's ends (rubber band): background where no tile covers; every other pixel is a tile's paper. */
+  home_icon_background(p,0,(0-s->tile)*368+s->drag_offset,background);
+  home_icon_background(p,(HOME_TILES-s->tile)*368+s->drag_offset,368,background);
   for(int i=0;i<HOME_TILES;i++){
    int x=(i-s->tile)*368+s->drag_offset;
    if(x>=368||x+368<=0)continue;
@@ -1179,40 +1203,11 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
     * while closed and a tap opens the fix (home_ui.h home_tap); a Hermes-optional tile (Sparkles)
     * keeps its colours and only shows its link state in the pill. */
    const tile_plugin*tp=&home_tiles[i];
-   tile_status st=home_tile_status(s,i);
+   tile_status st=sts[i];
    bool off=st.blocks&&st.state!=TILE_ON;
-   /* Light: each usable tile a different light shade of the accent, in carousel order (theme.h
-    * theme_tile_paper: 16 / 24 / 32 / 40 % toward the accent). Dark: every tile on black (the panel's
-    * pixels stay off); its art and label carry it. */
-   uint16_t paper=off?HOME_TILE_OFF_PAPER:(theme_dark()?theme_c(TC_HOME_BG):theme_565(theme_tile_paper(theme_accent_now(),i)));
    uint16_t ink=off?HOME_TILE_OFF_INK:HC_TEXT;
-   home_rect(p,x,0,368,448,0,paper);
-   if(tp->icon==TILE_ICON_SPARKLES){
-    /* Sparkles: a real frame from this device's sparkle renderer (tools/build_sparkle_image.c),
-     * alpha-blended through its rounded-square mask; same 192px box as the Material icons. */
-    for(int yy=0;yy<SPARKLE_IMAGE_SIZE;yy++)for(int xx=0;xx<SPARKLE_IMAGE_SIZE;xx++){
-     int px=home_tile_art_x(x)+88+xx;if(px<0||px>=368)continue;
-     unsigned a=sparkle_image_alpha[yy*SPARKLE_IMAGE_SIZE+xx];if(!a)continue;
-     uint16_t fg=sparkle_image_rgb[yy*SPARKLE_IMAGE_SIZE+xx],bg=p[(108+yy)*368+px];
-     unsigned r=(((fg>>11)&31)*a+((bg>>11)&31)*(255-a)+127)/255;
-     unsigned g=(((fg>>5)&63)*a+((bg>>5)&63)*(255-a)+127)/255;
-     unsigned b=((fg&31)*a+(bg&31)*(255-a)+127)/255;
-     p[(108+yy)*368+px]=(uint16_t)((r<<11)|(g<<5)|b);
-    }
-   }
-   /* Ask: the bots themselves, in the Ask page's style (no mic icon any more). */
-   if(tp->icon==TILE_ICON_BOTS)home_bots_tile(p,home_tile_art_x(x),st.state==TILE_LOADING?HOME_BOT_TILE_LOADING:(off?HOME_BOT_TILE_OFF:HOME_BOT_TILE_ON),s->input.scene.time);
-   const uint8_t*icon=tp->icon==TILE_ICON_SENSORS?material_sensors:material_settings;
-   /* Actual SVG ink bounds are centered at x+183.5 by the offline converter. */
-   if(tp->icon!=TILE_ICON_SPARKLES&&tp->icon!=TILE_ICON_BOTS)for(int yy=0;yy<MATERIAL_SIZE;yy++)for(int xx=0;xx<MATERIAL_SIZE;xx++){
-    int px=home_tile_art_x(x)+88+xx;if(px<0||px>=368)continue;
-    unsigned a=icon[yy*MATERIAL_SIZE+xx];if(!a)continue;
-    uint16_t bg=p[(108+yy)*368+px];
-    unsigned r=(((ink>>11)&31)*a+((bg>>11)&31)*(255-a)+127)/255;
-    unsigned g=(((ink>>5)&63)*a+((bg>>5)&63)*(255-a)+127)/255;
-    unsigned b=((ink&31)*a+(bg&31)*(255-a)+127)/255;
-    p[(108+yy)*368+px]=(uint16_t)((r<<11)|(g<<5)|b);
-   }
+   home_icon_paper(p,x,specs[i].paper);
+   home_icon_put(p,i,x,&specs[i]);
    home_text(p,x+32,332,tp->name,3,ink);
    if(st.state!=TILE_ON&&st.label[0]){const char*why=st.label;bool loading=st.state==TILE_LOADING;
     /* "No Wi-Fi" / "Set up Hermes" / "Sign in" / "Hermes unavailable"; while loading a small spinner

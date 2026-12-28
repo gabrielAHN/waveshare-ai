@@ -282,7 +282,7 @@ static void home_tile(void) {
   for (int k = 0; k < BOT_LOOK_PLAIN; k++)
     cloth_px += count_color(fr, art, ss_rgb(bot_outfits[k].pal.body)) + count_color(fr, art, ss_rgb(bot_outfits[k].pal.deep));
   printf("Home tile: fur %d px, outfit %d px\n", fur_px, cloth_px);
-  assert(fur_px > 4000 && cloth_px == 0);
+  assert(fur_px > 1500 && cloth_px == 0);  /* Kotaro, scaled to sit in the glass icon */
   /* the same picture whichever bot is selected */
   s.helper.bot = 1; assert(home_render(&s, fr2, SPARKLES_PIXELS));
   assert(changed(fr, fr2, art) == 0);

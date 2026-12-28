@@ -23,12 +23,10 @@ static void confined_to_tile(void){
  unsigned total=0;
  for(unsigned d=0;d<sizeof drags/sizeof*drags;d++)for(int f=0;f<60;f++)for(uint8_t lv=0;lv<LIVE_LEVELS;lv+=5){
   home_ui s=busy(0,drags[d],f*.37f,lv);fill();home_live_overlay(&s,p);
-  int ox=drags[d]*4/5+88,oy=108;  /* the tile's art moves 0.8x of its paper (parallax, home_ui.h) */
+  int ox=HI_X+home_icon_x(drags[d]),oy=HI_Y;  /* the tile's art moves 0.8x of its paper (parallax, home_icons.h) */
   for(int y=0;y<448;y++)for(int x=0;x<368;x++){
    if(p[y*368+x]==SENTINEL)continue;total++;
-   int ix=x-ox,iy=y-oy;
-   assert(ix>=0&&ix<SPARKLE_IMAGE_SIZE&&iy>=0&&iy<SPARKLE_IMAGE_SIZE);
-   assert(sparkle_image_alpha[iy*SPARKLE_IMAGE_SIZE+ix]>0);
+   assert(home_icon_inside(x,y,ox,oy));  /* inside the glass body (3 px in from the rim) */
   }
  }
  assert(total>0);
@@ -50,7 +48,7 @@ static void wanders_per_session(void){
   for(int i=0;i<4;i++){
    lo[i][0]=fminf(lo[i][0],pt[i].x);hi[i][0]=fmaxf(hi[i][0],pt[i].x);
    lo[i][1]=fminf(lo[i][1],pt[i].y);hi[i][1]=fmaxf(hi[i][1],pt[i].y);
-   assert(pt[i].x>=88&&pt[i].x<88+SPARKLE_IMAGE_SIZE&&pt[i].y>=108&&pt[i].y<108+SPARKLE_IMAGE_SIZE);
+   assert(pt[i].x>=HI_X+HI_BODY_X&&pt[i].x<HI_X+HI_BODY_X+HI_BODY&&pt[i].y>=HI_Y+HI_BODY_Y&&pt[i].y<HI_Y+HI_BODY_Y+HI_BODY);
   }
  }
  for(int i=0;i<4;i++){
