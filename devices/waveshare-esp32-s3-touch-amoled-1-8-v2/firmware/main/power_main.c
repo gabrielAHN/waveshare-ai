@@ -2,7 +2,8 @@
  *   POWER_PMU ... (power_pmu.c, boot)          POWER_KEY src= irq= event=      POWER_COUNTDOWN secs=
  *   POWER_SLEEP enter vbus= light= wifi= vbat= pct=                            POWER_SLEEP_WIFI stopped
  *   POWER_WAKE source= slept_ms= cycles= awake_ms=   POWER_OFF held_ms= dry_run=   POWER_OFF_CANCEL held_ms=
- *   POWER_SLEEP_OFF slept_s= pct= off_min=     POWER_SAVE battery= bright= frame_ms= wifi_fast= (on change)
+ *   POWER_SLEEP_OFF slept_s= pct= off_min=     POWER_SAVE battery= low_power= bright= frame_ms= wifi_fast= (on change)
+ *   POWER_LOW_POWER on= on_pct= off_pct= (low power mode changed, low_power.h)
  *   POWER_AUTO_SLEEP idle_s= auto_min=         POWER_STATE ... (WPK1 5) */
 #include "esp_timer.h"  /* before any product header: sparkles.h expands esp_timer_get_time() */
 #include "power_main.h"
@@ -45,6 +46,7 @@ static struct {
   bool test, wifi_off, light_err, off_failed;
 } sl;
 static int vbus_state = -1;  /* power_pmu_vbus(): 1 USB, 0 battery, -1 unknown (other tasks read it atomically) */
+static bool low_flag;        /* low power mode (low_power.h), set by power_main_low_power() from the battery poll task */
 static bool ask_flag;        /* an Ask turn is recording or running, refreshed by this task */
 static bool last_light;
 /* The ESP32-S3 stops the USB-Serial-JTAG pad and clock in light sleep. A Mac that was attached then loses the
@@ -71,8 +73,14 @@ bool power_guard_paused(void) { return LOAD(guard_flag); }
 void power_main_activity(void) { STORE(last_input_us, esp_timer_get_time()); }
 save_out power_save_now(void) {
   int64_t idle = esp_timer_get_time() - LOAD(last_input_us);
-  save_in in = {LOAD(vbus_state) == 0, LOAD(ask_flag), idle <= 0 ? 0u : (idle / 1000 > 3600000 ? 3600000u : (uint32_t)(idle / 1000))};
+  save_in in = {LOAD(vbus_state) == 0, LOAD(ask_flag), idle <= 0 ? 0u : (idle / 1000 > 3600000 ? 3600000u : (uint32_t)(idle / 1000)),
+                LOAD(low_flag)};
   return save_decide(&in);
+}
+void power_main_low_power(bool on) {
+  if (LOAD(low_flag) == on) return;
+  STORE(low_flag, on);
+  ESP_LOGI(TAG, "POWER_LOW_POWER on=%d on_pct=%d off_pct=%d", on, LOW_POWER_ON_PCT, LOW_POWER_OFF_PCT);
 }
 /* The CPU runs at 240 MHz while a task works and at 80 MHz while all of them wait. Automatic light sleep
  * stays off: it would drop the USB console and stall the panel; sleep is handled below. */
@@ -359,7 +367,7 @@ static void power_task(void *arg) {
     sleep_in in = {asleep, vbus_state == 1, vbus_state >= 0, busy, turn,
                    asleep ? (uint32_t)((now - sl.start_us) / 1000) : 0u,
                    idle <= 0 ? 0u : (idle / 1000 > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)(idle / 1000)),
-                   WAVESHARE_AI_AUTO_SLEEP_MIN, asleep && sl.test, boot_down(),
+                   low_power_auto_sleep_min(WAVESHARE_AI_AUTO_SLEEP_MIN, LOAD(low_flag) && vbus_state == 0), asleep && sl.test, boot_down(),
                    !panel_is_on() && LOAD(parked) && home_wifi_is_asleep(), sl.off_failed ? 0 : WAVESHARE_AI_SLEEP_OFF_MIN,
                    asleep ? sl.pct0 : -1};
     sleep_out d = sleep_decide(&in);
@@ -368,7 +376,7 @@ static void power_task(void *arg) {
       usb_reconnect();
     }
     if (!asleep && d.enter) {
-      ESP_LOGI(TAG, "POWER_AUTO_SLEEP idle_s=%lu auto_min=%d", (unsigned long)(in.idle_ms / 1000), WAVESHARE_AI_AUTO_SLEEP_MIN);
+      ESP_LOGI(TAG, "POWER_AUTO_SLEEP idle_s=%lu auto_min=%d low_power=%d", (unsigned long)(in.idle_ms / 1000), in.auto_min, LOAD(low_flag));
       enter_sleep(false);
       continue;
     }
@@ -396,7 +404,7 @@ static void power_task(void *arg) {
       save_out save = power_save_now();
       home_wifi_fast(save.wifi_fast);
       if (save.brightness != saved.brightness || save.frame_ms != saved.frame_ms || save.wifi_fast != saved.wifi_fast)
-        ESP_LOGI(TAG, "POWER_SAVE battery=%d bright=%d frame_ms=%d wifi_fast=%d", vbus_state == 0, save.brightness, save.frame_ms, save.wifi_fast);
+        ESP_LOGI(TAG, "POWER_SAVE battery=%d low_power=%d bright=%d frame_ms=%d wifi_fast=%d", vbus_state == 0, LOAD(low_flag), save.brightness, save.frame_ms, save.wifi_fast);
       saved = save;
     }
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(d.poll_ms));

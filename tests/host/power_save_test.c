@@ -6,7 +6,7 @@
 #include "power_save.h"
 
 static save_out at(bool battery, bool turn, uint32_t idle_ms) {
-  save_in in = {battery, turn, idle_ms};
+  save_in in = {.battery = battery, .ask_turn = turn, .idle_ms = idle_ms};
   return save_decide(&in);
 }
 

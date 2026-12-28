@@ -732,6 +732,7 @@ static inline void battery_page(const home_ui*s,uint16_t*p){
  if(known_voltage(b)){char v[24];snprintf(v,sizeof v,"%d.%02d V",b->vbat_mv/1000,(b->vbat_mv%1000)/10);set_para(p,y,v,1,1,HH_MUTED);}
  set_draw(p,184-(int)strlen(POWER_HINT_TEXT)*9/2,POWER_HINT_Y,POWER_HINT_TEXT,strlen(POWER_HINT_TEXT),1,HH_MUTED,false); /* power_ui.h */
 }
+#include "low_power_ui.h"  /* low power icon: drawn last on every page (home_render, home_compose) */
 static inline void settings_render(const home_ui*s,uint16_t*p){
  {uint16_t bg=PHONE_BG;for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=bg;}
  /* The open provider tab's own sign-in (Hermes or Home Assistant); unused on the core tabs. */
@@ -1101,6 +1102,7 @@ static inline bool home_layer_equal(const home_ui*a,const home_ui*b){
 }
 static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  if(!power_view_equal(&a->power,&b->power))return false;  /* power-off countdown (power_ui.h) */
+ if(!low_power_ui_equal(&a->battery,&b->battery))return false;  /* low power icon (low_power_ui.h): only when its look changes */
  /* Page slides, the Home pull's blob and the carousel settle (home_ui.h): repaint while they move,
   * never at rest (a finger holding the blob still is no repaint). */
  if(home_motion_moving(a)||home_motion_moving(b)||!home_layer_equal(a,b))return false;
@@ -1232,6 +1234,7 @@ static inline void power_ui_draw(const power_view*v,uint16_t*p);
 static inline int home_render(const home_ui*s,uint16_t*p,size_t pixels){
  if(!home_render_page(s,p,pixels))return 0;
  power_ui_draw(&s->power,p);
+ low_power_ui_draw(&s->battery,p);
  return 1;
 }
 /* ---- Page slides and the circular Home reveal ----
@@ -1384,6 +1387,7 @@ static inline int home_compose(home_ui*s,uint16_t*p,size_t pixels,home_snapshot*
   theme_use(s->theme_mode,s->accent);
   home_reveal_draw(p,outgoing,home,&s->blob,theme_c(TA_FILL));
   power_ui_draw(&s->power,p);
+  low_power_ui_draw(&s->battery,p);
   return 1;
  }
  if(!snap||!snap->px)return home_render(s,p,pixels);
@@ -1405,5 +1409,6 @@ static inline int home_compose(home_ui*s,uint16_t*p,size_t pixels,home_snapshot*
  if(snap->valid&&y>0&&y<448)memcpy(p+(size_t)y*368,snap->px,(size_t)(448-y)*368*sizeof *p);
  if(snap->valid&&y<0&&y>-448)memcpy(p,snap->px+(size_t)(-y)*368,(size_t)(448+y)*368*sizeof *p);
  power_ui_draw(&s->power,p);
+ low_power_ui_draw(&s->battery,p);
  return 1;
 }
