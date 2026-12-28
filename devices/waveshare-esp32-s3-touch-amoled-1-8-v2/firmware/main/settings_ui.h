@@ -39,16 +39,17 @@
  * a tap opens that page and each page has a Back. Swiping sideways between the pages stays as a shortcut.
  * Swipe order of the pages: the device core (Wi-Fi; Display, the colour theme (theme.h): Light / Dark and the accent;
  * Sound when a Hermes tile is built; Battery, which shows the charge and, while charging, the time to
- * full), then one tab per provider built (plugins.h), each that provider's own phone sign-in, reachable
+ * full), Bots (which bots the Ask page shows; with Ask built), then one tab per provider built (plugins.h), each that provider's own phone sign-in, reachable
  * once Wi-Fi is up. */
-/* SETTINGS_MENU comes after the page count on purpose: the page numbers (and SETTINGS_TABS) did not move. home_ui.h
+/* SETTINGS_MENU comes after the page count on purpose: it is not one of the swiped pages. home_ui.h
  * resets the open page to the menu whenever Settings is not on screen. */
-typedef enum {SETTINGS_WIFI,SETTINGS_DISPLAY,SETTINGS_SOUND,SETTINGS_BATTERY,SETTINGS_HERMES,SETTINGS_HOME_ASSISTANT,SETTINGS_TABS,SETTINGS_MENU=SETTINGS_TABS} settings_page;
+typedef enum {SETTINGS_WIFI,SETTINGS_DISPLAY,SETTINGS_SOUND,SETTINGS_BATTERY,SETTINGS_BOTS,SETTINGS_HERMES,SETTINGS_HOME_ASSISTANT,SETTINGS_TABS,SETTINGS_MENU=SETTINGS_TABS} settings_page;
 typedef enum {SS_NO_WIFI,SS_JOINING,SS_FIND,SS_CODE,SS_QR,SS_STATUS,SS_SIGNOUT,SS_MENU} settings_screen;
 typedef enum {SA_NONE,SA_SCAN,SA_PICK0,SA_PICK1,SA_CANCEL,SA_RETRY,SA_BACK,SA_SIGNIN,
  SA_SIGNOUT_ASK,SA_SIGNOUT_YES,SA_SIGNOUT_NO,SA_SOUND,SA_SPARKLE,SA_THEME,SA_ACCENT,
  SA_MENU,   /* Back: from a page to the menu */
- SA_OPEN    /* a menu row: open its page (target.page) */} settings_action;
+ SA_OPEN,   /* a menu row: open its page (target.page) */
+ SA_BOT0,SA_BOT1,SA_BOT2 /* Bots page: show or hide that bot */} settings_action;
 /* What a row draws in the switch slot instead of a switch (Settings > Display). */
 typedef enum {SET_SWATCH_NONE,SET_SWATCH_THEME,SET_SWATCH_ACCENT} settings_swatch;
 
@@ -76,5 +77,5 @@ static inline bool set_safe_px(int x,int y){
 }
 /* Tab names; a provider tab's name is also its X-Provider header value on the bridge's sign-in routes. */
 static inline const char*settings_tab_name(int p){
- static const char*n[]={"wifi","display","sound","battery","hermes","home_assistant"};return p>=SETTINGS_WIFI&&p<SETTINGS_TABS?n[p]:(p==SETTINGS_MENU?"menu":"?");
+ static const char*n[]={"wifi","display","sound","battery","bots","hermes","home_assistant"};return p>=SETTINGS_WIFI&&p<SETTINGS_TABS?n[p]:(p==SETTINGS_MENU?"menu":"?");
 }

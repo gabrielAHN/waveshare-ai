@@ -78,14 +78,14 @@ int main(void) {
     int pages[SET_MENU_MAX], n = pages_listed(&l, pages);
     assert(home_settings_screen(&s) == SS_MENU && s.settings_tab == SETTINGS_MENU && SETTINGS_MENU == SETTINGS_TABS);
     assert(l.it[0].head && !strcmp(l.it[0].name, "Device"));
-    assert(n == 4 + (WAVESHARE_AI_PROVIDER_HERMES ? 1 : 0) + (WAVESHARE_AI_PROVIDER_HOME_ASSISTANT ? 1 : 0));
-    assert(pages[0] == SETTINGS_WIFI && pages[1] == SETTINGS_DISPLAY && pages[2] == SETTINGS_SOUND && pages[3] == SETTINGS_BATTERY);
+    assert(n == 4 + WAVESHARE_AI_PLUGIN_AI + (WAVESHARE_AI_PROVIDER_HERMES ? 1 : 0) + (WAVESHARE_AI_PROVIDER_HOME_ASSISTANT ? 1 : 0));
+    assert(pages[0] == SETTINGS_WIFI && pages[1] == SETTINGS_DISPLAY && pages[2] == SETTINGS_SOUND && pages[3] == SETTINGS_BATTERY && (!WAVESHARE_AI_PLUGIN_AI || pages[4] == SETTINGS_BOTS));
     /* the group header before the account rows */
     int heads = 0;
     for (int i = 0; i < l.n; i++) heads += l.it[i].head;
-    assert(heads == 2 && l.it[l.n - 1].page >= SETTINGS_HERMES);
+    assert(heads == 2 + WAVESHARE_AI_PLUGIN_AI && l.it[l.n - 1].page >= SETTINGS_HERMES);
     for (int i = 0; i < l.n; i++)
-      if (l.it[i].head) assert(!strcmp(l.it[i].name, i == 0 ? "Device" : "Accounts"));
+      if (l.it[i].head) assert(!strcmp(l.it[i].name, i == 0 ? "Device" : (l.it[i + 1].page == SETTINGS_BOTS ? "Ask page" : "Accounts")));
     /* values: plain words, the way the brief shows them */
     assert(!strcmp(value_of(&l, SETTINGS_WIFI), "Home-Wi-Fi 5GHz Upstairs"));       /* the network name */
     assert(!strcmp(value_of(&l, SETTINGS_DISPLAY), "Light, Orange"));
@@ -137,13 +137,13 @@ int main(void) {
     settings_list l;
     home_menu_items(&o, &l);
     int pages[SET_MENU_MAX], n = pages_listed(&l, pages);
-    assert(n == 4 && !value_of(&l, SETTINGS_HERMES) && !value_of(&l, SETTINGS_HOME_ASSISTANT));
+    assert(n == 4 + WAVESHARE_AI_PLUGIN_AI && !value_of(&l, SETTINGS_HERMES) && !value_of(&l, SETTINGS_HOME_ASSISTANT));
     for (int i = 0; i < l.n; i++) assert(strcmp(l.it[i].name, "Accounts"));  /* no empty group */
     home_ui sh;
     settings_state(58, &sh);  /* shared sign-in, dark */
     home_menu_items(&sh, &l);
     n = pages_listed(&l, pages);
-    assert(n == 4 + (WAVESHARE_AI_PROVIDER_HERMES ? 1 : 0) && !value_of(&l, SETTINGS_HOME_ASSISTANT));
+    assert(n == 4 + WAVESHARE_AI_PLUGIN_AI + (WAVESHARE_AI_PROVIDER_HERMES ? 1 : 0) && !value_of(&l, SETTINGS_HOME_ASSISTANT));
     if (WAVESHARE_AI_PROVIDER_HERMES && WAVESHARE_AI_PROVIDER_HOME_ASSISTANT) assert(strstr(value_of(&l, SETTINGS_HERMES), "both"));
     /* a tap on a provider row without Wi-Fi opens nothing (and there is no such row to tap) */
     assert(find_row(&o, SETTINGS_HERMES) < 0 && !home_settings_open(&o, SETTINGS_HERMES) && o.settings_tab == SETTINGS_MENU);

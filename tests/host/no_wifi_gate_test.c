@@ -31,22 +31,23 @@ static void tiles_need_wifi(void){
  tap_tile(&off,HELPER);
  assert(off.page==SETTINGS&&off.settings_tab==SETTINGS_WIFI&&!off.phone.want_start&&!off.phone.showing);
 }
-/* Settings without Wi-Fi: only the Wi-Fi, Display, Sound and Battery tabs; the provider (Hermes, Home
+/* Settings without Wi-Fi: only the Wi-Fi, Display, Sound, Battery and Bots tabs; the provider (Hermes, Home
  * Assistant) tabs are gone and a stale provider tab / QR request moves to Wi-Fi. */
 static void settings_hide_hermes(void){
  home_ui s=signed_in(false);s.page=SETTINGS;s.settings_tab=SETTINGS_HERMES;s.phone.showing=true;
- assert(home_settings_tabs(&s)==4);
+ assert(home_settings_tabs(&s)==5);
  home_settings_tick(&s);
  assert(s.settings_tab==SETTINGS_WIFI&&!s.phone.showing);
  /* Swiping never reaches a provider tab. */
- for(int k=0;k<4;k++){int next=home_settings_next_tab(&s,-1);assert(next!=SETTINGS_HERMES&&next!=SETTINGS_HOME_ASSISTANT);s.settings_tab=(settings_page)next;}
- assert(s.settings_tab==SETTINGS_BATTERY);  /* Display, Sound, then straight on to Battery */
+ for(int k=0;k<5;k++){int next=home_settings_next_tab(&s,-1);assert(next!=SETTINGS_HERMES&&next!=SETTINGS_HOME_ASSISTANT);s.settings_tab=(settings_page)next;}
+ assert(s.settings_tab==SETTINGS_BOTS);  /* Display, Sound, Battery, then Bots */
  /* The sign-in route cannot open without Wi-Fi. */
  s.page=HOME;home_open_signin(&s);assert(s.settings_tab!=SETTINGS_HERMES&&!s.phone.want_start);
  s.tile=tile_of(SENSORS);home_open_signin(&s);assert(s.settings_tab==SETTINGS_WIFI&&!s.phone_ha.want_start);
- /* With Wi-Fi all six tabs are back: Battery swipes on to Hermes, then Home Assistant. */
- home_ui w=signed_in(true);assert(home_settings_tabs(&w)==6);
- w.settings_tab=SETTINGS_BATTERY;assert(home_settings_next_tab(&w,-1)==SETTINGS_HERMES);
+ /* With Wi-Fi all seven tabs are back: Bots swipes on to Hermes, then Home Assistant. */
+ home_ui w=signed_in(true);assert(home_settings_tabs(&w)==7);
+ w.settings_tab=SETTINGS_BATTERY;assert(home_settings_next_tab(&w,-1)==SETTINGS_BOTS);
+ w.settings_tab=SETTINGS_BOTS;assert(home_settings_next_tab(&w,-1)==SETTINGS_HERMES);
  w.settings_tab=SETTINGS_HERMES;assert(home_settings_next_tab(&w,-1)==SETTINGS_HOME_ASSISTANT);
 }
 /* Nothing saved (no home Wi-Fi, no hotspot): opening Settings goes straight to the Wi-Fi tab, which only

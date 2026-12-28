@@ -320,7 +320,7 @@ static void models_service(bool connected){
  if(!connected||time(NULL)<1700000000)return;
  int64_t now=esp_timer_get_time();
  xSemaphoreTake(state_lock,portMAX_DELAY);
- bool due=!state->bots_busy&&!home_bots_paused(state)&&ask_models_due(&state->helper.mpoll,home_bots_surface(state),false,now);
+ bool due=!state->bots_busy&&!home_bots_paused(state)&&ask_models_due(&state->helper.mpoll,state->page==HELPER,false,now);
  if(due)state->bots_busy=true;
  xSemaphoreGive(state_lock);
  if(!due)return;

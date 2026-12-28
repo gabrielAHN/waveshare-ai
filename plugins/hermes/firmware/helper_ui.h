@@ -159,6 +159,7 @@ typedef struct {
   /* Bots: selected index, how many exist, why the selected bot's mic is disabled (bots_reason,
    * refreshed by the page owner; 0 = enabled), per-bot memory, and bot_save = persist selection. */
   int bot, nbots;
+  unsigned char shown;   /* bit i = bot i shows on this page (Settings > Bots, bots_shown.h); 0 = every bot */
   unsigned char block;
   bool bot_save;
   helper_memo memo[HELPER_BOTS];
@@ -325,6 +326,12 @@ static inline void helper_leave(helper_view *h) {
 }
 
 static inline int helper_nbots(const helper_view *h) { return h->nbots >= 1 && h->nbots <= HELPER_BOTS ? h->nbots : HELPER_BOTS; }
+static inline bool helper_bot_shown(const helper_view *h, int i) { return i >= 0 && i < helper_nbots(h) && (!h->shown || (h->shown >> i & 1)); }
+/* The next bot that shows from the selected one in direction dir (+1 / -1), or -1. */
+static inline int helper_next_bot(const helper_view *h, int dir) {
+  for (int i = h->bot + dir; i >= 0 && i < helper_nbots(h); i += dir) if (helper_bot_shown(h, i)) return i;
+  return -1;
+}
 /* Switching bots only between commands: never while listening, sending, running or stopping. */
 static inline bool helper_can_switch(const helper_view *h) {
   return helper_can_record(h) && !h->holding && !h->net_busy && !h->want_record && !h->want_send;
@@ -371,6 +378,13 @@ static inline bool helper_select(helper_view *h, int index, float slide) {
   h->bot_save = true;
   return true;
 }
+/* The selected bot was hidden in Settings: go to the nearest one that shows (once its command has ended). */
+static inline void helper_leave_hidden(helper_view *h) {
+  if (helper_bot_shown(h, h->bot)) return;
+  int to = helper_next_bot(h, -1);
+  if (to < 0) to = helper_next_bot(h, 1);
+  if (to >= 0) helper_select(h, to, 0);
+}
 /* Restore at boot (NVS): no animation, nothing to persist. */
 static inline void helper_restore_bot(helper_view *h, int index) {
   h->bot = index >= 0 && index < HELPER_BOTS ? index : 0;
@@ -379,15 +393,15 @@ static inline void helper_restore_bot(helper_view *h, int index) {
 /* One step left (next bot) or right (previous bot); at the ends only a rubber-band nudge. */
 static inline bool helper_swipe(helper_view *h, unsigned dir, float from) {
   if (dir != HELPER_SWIPE_NEXT && dir != HELPER_SWIPE_PREV) return false;
-  int to = h->bot + (dir == HELPER_SWIPE_NEXT ? 1 : -1);
+  int to = helper_next_bot(h, dir == HELPER_SWIPE_NEXT ? 1 : -1);
   if (!helper_can_switch(h)) { h->slide = 0; return false; }
-  if (to < 0 || to >= helper_nbots(h)) { h->slide = dir == HELPER_SWIPE_NEXT ? -HELPER_NUDGE_PX / 2 : HELPER_NUDGE_PX / 2; return false; }
+  if (to < 0) { h->slide = dir == HELPER_SWIPE_NEXT ? -HELPER_NUDGE_PX / 2 : HELPER_NUDGE_PX / 2; return false; }
   /* Next bot enters from the right (content moves left), previous from the left. */
   return helper_select(h, to, dir == HELPER_SWIPE_NEXT ? 368 + from : -368 + from);
 }
 /* Finger offset -> content offset: 1:1 towards a neighbour, rubber band (1/3, capped) at an end. */
 static inline float helper_drag(const helper_view *h, int dx) {
-  bool end = (dx < 0 && h->bot >= helper_nbots(h) - 1) || (dx > 0 && h->bot <= 0);
+  bool end = (dx < 0 && helper_next_bot(h, 1) < 0) || (dx > 0 && helper_next_bot(h, -1) < 0);
   if (!end) return (float)(dx > 368 ? 368 : (dx < -368 ? -368 : dx));
   float r = dx / 3.f;
   return r > HELPER_NUDGE_PX ? HELPER_NUDGE_PX : (r < -HELPER_NUDGE_PX ? -HELPER_NUDGE_PX : r);

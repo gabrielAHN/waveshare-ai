@@ -475,14 +475,16 @@ static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,
  }
  ask_draw_card(p,h,line,ink);
 }
-/* Bot name pill + one dot per bot at the top (fixed: it does not slide with the page). */
+/* Bot name pill + one dot per bot that shows (Settings > Bots) at the top (fixed: it does not slide with the page). */
 static inline void helper_bot_header(uint16_t*p,const helper_view*h,const char*name){
  int w=(int)strlen(name)*9+32,x=184-w/2;
  helper_glass(p,x,HELPER_PILL_Y,w,HELPER_PILL_H,HELPER_PILL_H/2,HH_BOT);
  home_rect(p,x+12,HELPER_PILL_Y+11,6,6,3,h->block&&h->block!=BR_LOADING?HH_OFF_INK:HH_WARM);
  home_text(p,x+22,HELPER_PILL_Y+5,name,1,HH_TEXT);
- int n=helper_nbots(h),total=n*8+(n-1)*8+8,dx=184-total/2;
- for(int i=0;i<n;i++){
+ int n=0;for(int i=0;i<helper_nbots(h);i++)n+=helper_bot_shown(h,i);
+ int total=n*8+(n-1)*8+8,dx=184-total/2;
+ for(int i=0;i<helper_nbots(h);i++){
+  if(!helper_bot_shown(h,i))continue;
   bool on=i==h->bot;int dw=on?16:8;
   home_rect(p,dx,HELPER_DOTS_Y,dw,8,4,on?HH_ORANGE:theme_c(TC_BOT_DOT));
   dx+=dw+8;
@@ -794,7 +796,7 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
  }else{
   settings_page shown=s->settings_tab;
   if(m==SS_NO_WIFI||m==SS_JOINING)shown=SETTINGS_WIFI;
-  set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":home_provider_label(shown))));
+  set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":(shown==SETTINGS_BOTS?"Bots":home_provider_label(shown)))));
   switch(m){
    case SS_NO_WIFI:{
     int y=set_para(p,76,"No Wi-Fi yet",2,1,HH_TEXT)+12;
@@ -850,6 +852,15 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
      set_para(p,SET_NOTE_Y,"Dark is easier at night and saves battery.",1,2,HH_MUTED);
     }else if(s->settings_tab==SETTINGS_SOUND){
      set_para(p,SET_NOTE_Y,s->connected?"A soft click when a reply is done.":"A soft click when a reply is done. Sparkles need Wi-Fi.",1,2,HH_MUTED);
+    }else if(s->settings_tab==SETTINGS_BOTS){
+     int n=home_bots_rows(s),on=bots_shown_count(bots_shown_mask(&s->bots_off,&s->bots));
+     for(int i=0;i<n;i++)if(home_bots_locked(s,i)){settings_target t;home_bots_row(s,i,&t);set_target(p,&t,NULL);}
+     if(!n){
+      bool wait=s->connected?enrolled&&s->bots.fails<BOTS_GIVE_UP_FAILS:s->saved||s->hotspot_saved;
+      int y=set_para(p,76,wait?"Checking...":(s->connected&&enrolled?"No answer":"No bots yet"),2,1,HH_TEXT)+12;
+      set_para(p,y,wait?"Asking your computer which bots it has.":(!s->connected?"The list of bots needs Wi-Fi.":(!enrolled?"Connect to your computer first: open Hermes in Settings.":
+       "Your computer did not send its bots. The board keeps trying.")),1,3,HH_MUTED);
+     }else if(n<3)set_para(p,SET_NOTE_Y,n==1?"More bots are added on your computer.":(on==1?"One bot always stays on.":"Swipe sideways on Ask to change bots."),1,2,HH_MUTED);
     }else if(ph->absent){
      /* The bridge answered 404 for this provider: it is not set up there (no buttons). */
      char where[64];snprintf(where,sizeof where,"Not set up on %s",s->pair.bridge[0]?s->pair.bridge:"your computer");
@@ -1121,6 +1132,12 @@ static inline bool home_layer_equal(const home_ui*a,const home_ui*b){
  if(ba!=bb||home_page_offset(a)!=home_page_offset(b))return false;
  return !ba||!memcmp(&a->blob,&b->blob,sizeof a->blob);
 }
+/* What Settings draws of the bots: the menu row's names, the Bots page's switches and its waiting text. */
+static inline bool bots_settings_equal(const home_ui*a,const home_ui*b){
+ if(memcmp(&a->bots_off,&b->bots_off,sizeof a->bots_off)||home_bots_rows(a)!=home_bots_rows(b))return false;
+ for(int i=0;i<home_bots_rows(a);i++)if(strcmp(a->bots.data.b[i].id,b->bots.data.b[i].id)||strcmp(a->bots.data.b[i].name,b->bots.data.b[i].name))return false;
+ return (a->bots.fails<BOTS_GIVE_UP_FAILS)==(b->bots.fails<BOTS_GIVE_UP_FAILS);
+}
 static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  if(!power_view_equal(&a->power,&b->power))return false;  /* power-off countdown (power_ui.h) */
  if(!low_power_ui_equal(&a->battery,&b->battery))return false;  /* low power icon (low_power_ui.h): only when its look changes */
@@ -1159,7 +1176,7 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   a->saved==b->saved&&a->connected==b->connected&&!strcmp(a->credentials.ssid,b->credentials.ssid)&&
   a->hotspot_saved==b->hotspot_saved&&a->on_hotspot==b->on_hotspot&&!strcmp(a->hotspot_ssid,b->hotspot_ssid)&&!memcmp(a->status,b->status,sizeof a->status)&&
   a->signin_shared==b->signin_shared&&a->menu_top==b->menu_top&&  /* one account row/tab instead of two; the menu's scroll position */
-  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
+  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((a->settings_tab!=SETTINGS_MENU&&a->settings_tab!=SETTINGS_BOTS)||bots_settings_equal(a,b))&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
 }
 /* What a Home tile's icon looks like now (home_icons.h): its kind, grey or in colour, the flat paper under it,
  * and for a loading Ask tile the doze step (HI_DOZE_HZ: each step repaints the whole icon). */

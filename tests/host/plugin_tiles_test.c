@@ -88,11 +88,11 @@ int main(void){
  }
 
  /* 7. Settings swipes visit only enabled pages; Wi-Fi first, then Display (core), Sound, Battery (core),
-  *    then one tab per provider built (Hermes, Home Assistant). */
+  *    Bots (Ask), then one tab per provider built (Hermes, Home Assistant). */
  {
   home_ui u=ready();u.page=SETTINGS;u.settings_tab=SETTINGS_WIFI;
-  int visited=1,expect=1+1+(A||S)+1+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT;
-  for(int k=0;k<5;k++){
+  int visited=1,expect=1+1+(A||S)+1+A+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT;
+  for(int k=0;k<6;k++){
    settings_page before=u.settings_tab;
    for(int j=0;j<=8;j++)home_sample(&u,t+=10000,true,300-24*j,200);
    home_sample(&u,t+=10000,false,108,200);
@@ -123,7 +123,7 @@ int main(void){
   home_ui u=ready();u.page=SETTINGS;u.phone_ha.st.flags|=PHONE_FLAG_SHARED;
   bool fold=A&&H;
   assert(home_signin_shared(&u)==fold&&home_settings_tab_reachable(&u,SETTINGS_HOME_ASSISTANT)==!fold);
-  assert(home_settings_tabs(&u)==1+1+(A||S)+1+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT-(fold?1:0));
+  assert(home_settings_tabs(&u)==1+1+(A||S)+1+A+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT-(fold?1:0));
   u.settings_tab=SETTINGS_HOME_ASSISTANT;home_sample(&u,t+=10000,false,0,0);
   assert(u.settings_tab==(fold?SETTINGS_HERMES:SETTINGS_HOME_ASSISTANT));
  }

@@ -124,6 +124,18 @@ static bool save_ask(const ask_pref in[BOTS_MAX]){
  unsigned char blob[ASK_STORE_SIZE],back[ASK_STORE_SIZE];size_t n=sizeof back;ask_store_encode(in,blob);
  return nvs_set_blob(nvs,ASK_NVS_KEY,blob,sizeof blob)==ESP_OK&&nvs_commit(nvs)==ESP_OK&&nvs_get_blob(nvs,ASK_NVS_KEY,back,&n)==ESP_OK&&n==sizeof blob&&!memcmp(back,blob,sizeof blob);
 }
+/* Bots hidden from the Ask page (Settings > Bots, bots_shown.h): one checked NVS blob. Absent or corrupt => none.
+ * Commit then read back. */
+static bool load_bots_hidden(bots_hidden*out){
+ unsigned char blob[BOTS_HIDDEN_SIZE];size_t n=sizeof blob;
+ if(!storage_ready||nvs_get_blob(nvs,BOTS_HIDDEN_KEY,blob,&n)!=ESP_OK)return bots_hidden_decode(out,NULL,0);
+ return bots_hidden_decode(out,blob,n);
+}
+static bool save_bots_hidden(const bots_hidden*in){
+ if(!storage_ready)return false;
+ unsigned char blob[BOTS_HIDDEN_SIZE],back[BOTS_HIDDEN_SIZE];size_t n=sizeof back;bots_hidden_encode(in,blob);
+ return nvs_set_blob(nvs,BOTS_HIDDEN_KEY,blob,sizeof blob)==ESP_OK&&nvs_commit(nvs)==ESP_OK&&nvs_get_blob(nvs,BOTS_HIDDEN_KEY,back,&n)==ESP_OK&&n==sizeof blob&&!memcmp(back,blob,sizeof blob);
+}
 /* The Sparkles swipe style is not stored: the page always opens on Sea. */
 /* Colour theme (Settings > Display, theme.h): one u8 NVS key ("theme" = mode | accent << 4). Returns the
  * stored byte, -2 absent, -1 read error; the caller decodes it (invalid -> light + accent 0). Commit then
@@ -306,6 +318,7 @@ static void wifi_worker(void*arg){
  int sound_stored=load_sound_toggle();
  int bot_stored=load_bot();
  ask_pref ask_loaded[BOTS_MAX];load_ask(ask_loaded);
+ bots_hidden bots_off;bool bots_off_ok=load_bots_hidden(&bots_off);
  int theme_stored=load_theme();
  uint8_t theme_mode=THEME_LIGHT,theme_accent=0;
  bool theme_ok=theme_stored>=0&&theme_nvs_decode((uint8_t)theme_stored,&theme_mode,&theme_accent);
@@ -316,11 +329,12 @@ static void wifi_worker(void*arg){
  /* Loaded before Wi-Fi starts, so the live worker (which waits for a link)
   * never polls ahead of a persisted OFF. */
  xSemaphoreTake(lock,portMAX_DELAY);if(wanted){ui->credentials=saved;}ui->saved=wanted;
- ui->hotspot_saved=hotspot;if(hotspot)memcpy(ui->hotspot_ssid,hs.ssid,sizeof ui->hotspot_ssid);if(session_stored==0){ui->session_off=true;memset(&ui->live,0,sizeof ui->live);}if(sound_stored==0)ui->sound_off=true;helper_restore_bot(&ui->helper,bots_restore(bot_stored));memcpy(ui->helper.pref,ask_loaded,sizeof ui->helper.pref);
+ ui->hotspot_saved=hotspot;if(hotspot)memcpy(ui->hotspot_ssid,hs.ssid,sizeof ui->hotspot_ssid);if(session_stored==0){ui->session_off=true;memset(&ui->live,0,sizeof ui->live);}if(sound_stored==0)ui->sound_off=true;helper_restore_bot(&ui->helper,bots_restore(bot_stored));memcpy(ui->helper.pref,ask_loaded,sizeof ui->helper.pref);ui->bots_off=bots_off;
  ui->theme_mode=theme_mode;ui->accent=theme_accent;xSemaphoreGive(lock);
  ESP_LOGI("home_wifi","THEME_LOADED mode=%u accent=%u stored=%s",(unsigned)theme_mode,(unsigned)theme_accent,
   theme_stored==-2?"absent-default-light":(theme_stored<0?"read-error-default-light":(theme_ok?"present":"invalid-default-light")));
  ESP_LOGI("home_wifi","BOT_LOADED index=%d stored=%s",bots_restore(bot_stored),bot_stored==-2?"absent-default-helper":(bot_stored<0||bot_stored>=BOTS_MAX?"read-error-default-helper":"present"));
+ {int hidden=0;for(int k=0;k<BOTS_MAX;k++)hidden+=bots_off.id[k][0]!=0;ESP_LOGI("home_wifi","BOTS_HIDDEN_LOADED count=%d stored=%d",hidden,bots_off_ok);}
  ESP_LOGI("home_wifi","SESSION_TOGGLE_LOADED on=%d stored=%s",session_stored!=0,session_stored==2?"absent-default-on":(session_stored<0?"read-error-default-on":"present"));
  ESP_LOGI("home_wifi","SOUND_TOGGLE_LOADED on=%d stored=%s",sound_stored!=0,sound_stored==2?"absent-default-on":(sound_stored<0?"read-error-default-on":"present"));
  esp_log_level_set("wifi",ESP_LOG_WARN);
@@ -395,14 +409,16 @@ static void wifi_worker(void*arg){
    }
    if(asleep_now){vTaskDelay(pdMS_TO_TICKS(50));continue;}}
   wifi_ps_apply();
-  home_action action;home_credentials request={0};bool session_save,session_on,sound_save,sound_on,bot_save,theme_save,ask_save;int bot_index;uint8_t theme_v;ask_pref ask_now[BOTS_MAX];
+  home_action action;home_credentials request={0};bool session_save,session_on,sound_save,sound_on,bot_save,theme_save,ask_save,bots_save;bots_hidden bots_now;int bot_index;uint8_t theme_v;ask_pref ask_now[BOTS_MAX];
   xSemaphoreTake(lock,portMAX_DELAY);action=ui->action;ui->action=HOME_NONE;if(action==HOME_SAVE)request=ui->credentials;
   session_save=ui->session_save;ui->session_save=false;session_on=!ui->session_off;
   sound_save=ui->sound_save;ui->sound_save=false;sound_on=!ui->sound_off;
+  bots_save=ui->bots_save;ui->bots_save=false;bots_now=ui->bots_off;
   bot_save=ui->helper.bot_save;ui->helper.bot_save=false;bot_index=ui->helper.bot;
   ask_save=ui->helper.pref_save;ui->helper.pref_save=false;memcpy(ask_now,ui->helper.pref,sizeof ask_now);
   theme_save=ui->theme_save;ui->theme_save=false;theme_v=theme_nvs_encode(ui->theme_mode,ui->accent);xSemaphoreGive(lock);
   if(theme_save){bool ok=save_theme(theme_v);ESP_LOGI("home_wifi","THEME_SAVED mode=%u accent=%u ok=%d",(unsigned)(theme_v&0x0fu),(unsigned)(theme_v>>4),ok);}
+  if(bots_save){bool ok=save_bots_hidden(&bots_now);ESP_LOGI("home_wifi","BOTS_HIDDEN_SAVED ok=%d",ok);}
   if(ask_save){bool ok=save_ask(ask_now);ESP_LOGI("home_wifi","ASK_PREF_SAVED ok=%d",ok);}
   if(bot_save){bool ok=save_bot(bot_index);ESP_LOGI("home_wifi","BOT_SAVED index=%d ok=%d",bot_index,ok);}
   if(session_save){bool ok=save_session_toggle(session_on);ESP_LOGI("home_wifi","SESSION_TOGGLE_SAVED on=%d ok=%d",session_on,ok);}

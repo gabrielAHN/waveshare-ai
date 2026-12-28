@@ -119,12 +119,12 @@ int main(void){
    assert(!memcmp(t.pair.base,before.pair.base,sizeof t.pair.base));
    int hit=home_settings_hit(&b,x,y);
    if(hit<0)assert(t.pair.want_scan==before.pair.want_scan&&!t.pair.enroll_requested&&!t.pair.want_cancel&&t.session_off==before.session_off&&!t.phone.want_forget&&t.phone.want_start==before.phone.want_start&&t.phone.showing==before.phone.showing&&
-    t.theme_mode==before.theme_mode&&t.accent==before.accent&&!t.theme_save&&
+    t.theme_mode==before.theme_mode&&t.accent==before.accent&&!t.theme_save&&!t.bots_save&&!memcmp(&t.bots_off,&before.bots_off,sizeof t.bots_off)&&
     !t.phone_ha.want_forget&&t.phone_ha.want_start==before.phone_ha.want_start&&t.phone_ha.showing==before.phone_ha.showing);
   }
   for(int k=0;k<b.count;k++){home_ui t;settings_state(i,&t);home_ui before=t;tap_button(&t,k);
    bool changed=t.settings_tab!=before.settings_tab||t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||t.session_off!=before.session_off||t.phone.want_forget||
-    t.theme_mode!=before.theme_mode||t.accent!=before.accent||
+    t.theme_mode!=before.theme_mode||t.accent!=before.accent||(t.bots_save&&memcmp(&t.bots_off,&before.bots_off,sizeof t.bots_off))||
     t.phone.want_start!=before.phone.want_start||t.phone.showing!=before.phone.showing||t.phone.confirm_signout!=before.phone.confirm_signout||
     t.phone_ha.want_forget||t.phone_ha.want_start!=before.phone_ha.want_start||t.phone_ha.showing!=before.phone_ha.showing||t.phone_ha.confirm_signout!=before.phone_ha.confirm_signout;
    /* a sign-in target acts on the open tab's own provider only */
@@ -199,7 +199,7 @@ int main(void){
   drag(&s,x,y,x-96,y+4);assert(s.settings_tab==SETTINGS_BATTERY&&!s.sound_off&&!s.sound_save);
   s.settings_tab=SETTINGS_SOUND;drag(&s,x,y,x+18,y+42);assert(s.settings_tab==SETTINGS_SOUND&&!s.sound_off);
   drag(&s,SET_EDGE,SET_EDGE,SET_EDGE+100,SET_EDGE+2);assert(s.settings_tab==SETTINGS_SOUND);}
- /* 14. Page order Wi-Fi, Display, Sound, Battery, then the providers: Hermes (WAVESHARE_AI_HERMES_ACCOUNT_NAME), Home
+ /* 14. Page order Wi-Fi, Display, Sound, Battery, Bots, then the providers: Hermes (WAVESHARE_AI_HERMES_ACCOUNT_NAME), Home
   *     Assistant (WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME); boundaries clamp, reverse swipes work, and the Wi-Fi page
   *     remains USB/no-keyboard. */
  {home_ui s;settings_state(12,&s);s.settings_tab=SETTINGS_WIFI;
@@ -209,10 +209,12 @@ int main(void){
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_DISPLAY);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_SOUND);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_BATTERY);
+  drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_BOTS);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_HERMES);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_HOME_ASSISTANT);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_HOME_ASSISTANT);
   drag(&s,70,220,180,222);assert(s.settings_tab==SETTINGS_HERMES);
+  drag(&s,70,220,180,222);assert(s.settings_tab==SETTINGS_BOTS);
   drag(&s,70,220,180,222);assert(s.settings_tab==SETTINGS_BATTERY);
   drag(&s,70,220,180,222);assert(s.settings_tab==SETTINGS_SOUND);
   drag(&s,70,220,180,222);assert(s.settings_tab==SETTINGS_DISPLAY);
@@ -234,13 +236,13 @@ int main(void){
  /* ... and the ONE account tab of a shared sign-in (SPEC3 Contract S): the Hermes label, the Hermes captions,
   *     the shared sign-out warning. */
  check_label(SETTINGS_HERMES,WAVESHARE_AI_HERMES_ACCOUNT_NAME,WAVESHARE_AI_HERMES_SIGNED_IN,WAVESHARE_AI_HERMES_SIGNED_OUT,WAVESHARE_AI_SHARED_SIGNOUT_NOTE,34,49,35);
- /* Flag 8 (shared sign-in): one tab (5 dots, the Home Assistant tab unreachable) that covers both providers and
+ /* Flag 8 (shared sign-in): one tab (6 pages, the Home Assistant tab unreachable) that covers both providers and
   * says each one's state; its sign-out confirmation says it signs out both. (Before SPEC3 each of the two tabs
   * said "Shared with ... sign-in".) */
  {char joined[192];
   for(int i=0;i<SETTINGS_STATES;i++){home_ui s;settings_state(i,&s);
    bool shared=(phone_shared(&s.phone)||phone_shared(&s.phone_ha))&&s.connected;
-   if(shared)assert((s.settings_tab==SETTINGS_HERMES||s.settings_tab==SETTINGS_MENU)&&home_settings_tabs(&s)==5&&!home_settings_tab_reachable(&s,SETTINGS_HOME_ASSISTANT));}
+   if(shared)assert((s.settings_tab==SETTINGS_HERMES||s.settings_tab==SETTINGS_MENU)&&home_settings_tabs(&s)==6&&!home_settings_tab_reachable(&s,SETTINGS_HOME_ASSISTANT));}
   joined_texts(38,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Hermes: ready")&&!strstr(joined,"Shared with"));
   joined_texts(34,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Hermes: ready")&&strstr(joined,"Home Assistant: ready"));
   joined_texts(41,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Home Assistant: not for this account"));
@@ -284,7 +286,7 @@ int main(void){
   *     colour's name + a swatch, tap steps to the next one, wrapping), titled "Display", part of the device
   *     core (reachable without Wi-Fi); taps change only the theme and ask the NVS worker to save it. */
  {assert(!strcmp(settings_tab_name(SETTINGS_DISPLAY),"display")&&SETTINGS_DISPLAY==SETTINGS_WIFI+1&&SETTINGS_SOUND==SETTINGS_DISPLAY+1);
-  assert(!strcmp(settings_action_name(SA_THEME),"theme")&&!strcmp(settings_action_name(SA_ACCENT),"accent")&&!strcmp(settings_action_name(SA_OPEN),"open")&&!strcmp(settings_action_name(SA_OPEN+1),"?"));
+  assert(!strcmp(settings_action_name(SA_THEME),"theme")&&!strcmp(settings_action_name(SA_ACCENT),"accent")&&!strcmp(settings_action_name(SA_OPEN),"open")&&!strcmp(settings_action_name(SA_BOT0),"bot0")&&!strcmp(settings_action_name(SA_BOT2),"bot2")&&!strcmp(settings_action_name(SA_BOT2+1),"?"));
   home_ui s;settings_state(44,&s);settings_buttons b=home_settings_buttons(&s,s.live_now_us);
   assert(home_settings_screen(&s)==SS_STATUS&&b.count==3&&b.t[2].action==SA_MENU);
   assert(b.t[0].action==SA_THEME&&!strcmp(b.t[0].caption,SET_THEME_CAPTION)&&!strcmp(b.t[0].label,"Light")&&b.t[0].swatch==SET_SWATCH_THEME&&!b.t[0].primary&&!b.t[0].toggle);

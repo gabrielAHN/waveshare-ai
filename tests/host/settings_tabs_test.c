@@ -30,21 +30,23 @@ static int menu_pages(const home_ui *s) {
 }
 int main(void) {
   /* Order and names. */
-  assert(SETTINGS_TABS == 6 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_HERMES == 4 &&
-         SETTINGS_HOME_ASSISTANT == 5);
-  static const char *names[SETTINGS_TABS] = {"wifi", "display", "sound", "battery", "hermes", "home_assistant"};
+  assert(SETTINGS_TABS == 7 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_BOTS == 4 &&
+         SETTINGS_HERMES == 5 && SETTINGS_HOME_ASSISTANT == 6);
+  static const char *names[SETTINGS_TABS] = {"wifi", "display", "sound", "battery", "bots", "hermes", "home_assistant"};
   for (int k = 0; k < SETTINGS_TABS; k++) assert(!strcmp(settings_tab_name(k), names[k]));
   assert(!strcmp(settings_tab_name(SETTINGS_MENU), "menu") && SETTINGS_MENU == SETTINGS_TABS && !strcmp(settings_tab_name(SETTINGS_MENU + 1), "?"));
   assert(home_settings_tab_enabled(SETTINGS_BATTERY) && home_settings_tab_enabled(SETTINGS_WIFI) && home_settings_tab_enabled(SETTINGS_DISPLAY));
-  /* With Wi-Fi: 6 pages, swiped in order, clamped at both ends. */
+  /* With Wi-Fi: 7 pages, swiped in order, clamped at both ends. */
   home_ui s = board(true);
-  assert(home_settings_tabs(&s) == 6);
+  assert(home_settings_tabs(&s) == 7);
   settings_page seen[8]; int n = 0;
   seen[n++] = s.settings_tab;
   for (int k = 0; k < 7; k++) { swipe(&s, 1); seen[n++] = s.settings_tab; }
-  assert(seen[0] == SETTINGS_WIFI && seen[1] == SETTINGS_DISPLAY && seen[2] == SETTINGS_SOUND && seen[3] == SETTINGS_BATTERY && seen[4] == SETTINGS_HERMES &&
-         seen[5] == SETTINGS_HOME_ASSISTANT && seen[6] == SETTINGS_HOME_ASSISTANT && seen[7] == SETTINGS_HOME_ASSISTANT);
+  assert(seen[0] == SETTINGS_WIFI && seen[1] == SETTINGS_DISPLAY && seen[2] == SETTINGS_SOUND && seen[3] == SETTINGS_BATTERY && seen[4] == SETTINGS_BOTS &&
+         seen[5] == SETTINGS_HERMES && seen[6] == SETTINGS_HOME_ASSISTANT && seen[7] == SETTINGS_HOME_ASSISTANT);
   swipe(&s, -1); assert(s.settings_tab == SETTINGS_HERMES);
+  s.bots.refresh = false;
+  swipe(&s, -1); assert(s.settings_tab == SETTINGS_BOTS && s.bots.refresh);  /* a swipe asks for a fresh list too */
   swipe(&s, -1); assert(s.settings_tab == SETTINGS_BATTERY);
   /* The sign-in QR keeps the sign-in page: a swipe there never lands on Battery (or Sound). */
   home_ui q = board(true); q.settings_tab = SETTINGS_HERMES; q.phone.showing = true; q.phone.st.state = PH_PENDING;
@@ -73,15 +75,18 @@ int main(void) {
   e.tile = home_tile_index(SENSORS); assert(e.tile >= 0 && home_tile_disabled(&e, e.tile));
   home_open_signin(&e);
   assert(e.page == SETTINGS && e.settings_tab == SETTINGS_HOME_ASSISTANT && e.phone_ha.showing && !e.phone.showing);
-  /* Without Wi-Fi: no sign-in page; Display, then Sound, then straight on to Battery. */
+  /* Without Wi-Fi: no sign-in page; Display, Sound, Battery, then Bots. */
   home_ui o = board(false);
-  assert(home_settings_tabs(&o) == 4 && home_settings_tab_reachable(&o, SETTINGS_BATTERY) && home_settings_tab_reachable(&o, SETTINGS_DISPLAY) &&
+  assert(home_settings_tabs(&o) == 5 && home_settings_tab_reachable(&o, SETTINGS_BATTERY) && home_settings_tab_reachable(&o, SETTINGS_DISPLAY) &&
          !home_settings_tab_reachable(&o, SETTINGS_HERMES));
   swipe(&o, 1); assert(o.settings_tab == SETTINGS_DISPLAY);
   swipe(&o, 1); assert(o.settings_tab == SETTINGS_SOUND);
   swipe(&o, 1); assert(o.settings_tab == SETTINGS_BATTERY);
+  swipe(&o, 1); assert(o.settings_tab == SETTINGS_BOTS);
+  swipe(&o, 1); assert(o.settings_tab == SETTINGS_BOTS);
+  swipe(&o, -1); assert(o.settings_tab == SETTINGS_BATTERY);
   swipe(&o, -1); assert(o.settings_tab == SETTINGS_SOUND);
-  /* Battery page: status only (just its Back), a tap elsewhere does nothing, the menu lists one row per reachable page (6). */
+  /* Battery page: status only (just its Back), a tap elsewhere does nothing, the menu lists one row per reachable page (7). */
   s = board(true); s.settings_tab = SETTINGS_BATTERY;
   s.battery = (battery_view){.known = true, .ok = true, .present = true, .vbus = true, .charging = true, .percent = 58, .vbat_mv = 3924, .eta_min = 80};
   assert(home_settings_screen(&s) == SS_STATUS && home_settings_buttons(&s, t).count == 1 && home_settings_buttons(&s, t).t[0].action == SA_MENU);  /* Back only */
@@ -99,14 +104,14 @@ int main(void) {
   }
   assert(title && pct && line && detail);
   int dots = menu_pages(&s);  /* the menu lists one row per reachable page (there are no tab dots any more) */
-  assert(dots == home_settings_tabs(&s) && dots == 6);
+  assert(dots == home_settings_tabs(&s) && dots == 7);
   /* A shared sign-in (flag 8 from either provider, SPEC3 Contract S) folds the two account tabs into one:
-   * 5 pages, 5 dots, and the last swipe ends on the shared (Hermes) tab. */
+   * 6 pages, 6 dots, and the last swipe ends on the shared (Hermes) tab. */
   {home_ui sh = s; sh.phone_ha.st.flags |= PHONE_FLAG_SHARED;
-   assert(home_settings_tabs(&sh) == 5 && !home_settings_tab_reachable(&sh, SETTINGS_HOME_ASSISTANT) && home_render(&sh, b, SPARKLES_PIXELS));
-   assert(menu_pages(&sh) == 5);  /* one account row when the sign-in is shared */
-   swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES); swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES);
-   swipe(&sh, -1); assert(sh.settings_tab == SETTINGS_BATTERY);}
+   assert(home_settings_tabs(&sh) == 6 && !home_settings_tab_reachable(&sh, SETTINGS_HOME_ASSISTANT) && home_render(&sh, b, SPARKLES_PIXELS));
+   assert(menu_pages(&sh) == 6);  /* one account row when the sign-in is shared */
+   swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_BOTS); swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES); swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES);
+   swipe(&sh, -1); assert(sh.settings_tab == SETTINGS_BOTS);}
   /* Repaints when the reading changes on the Battery page, never because of it elsewhere. */
   home_ui c = s; assert(home_visual_equal(&s, &c));
   c.battery.percent = 59; assert(!home_visual_equal(&s, &c));

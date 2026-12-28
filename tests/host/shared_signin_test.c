@@ -86,44 +86,44 @@ static int dots(const home_ui *s) {
 /* 1. Separate until a status with flag 8 has been received (no guessing); then one tab, kept for the boot. */
 static void latch(void) {
   home_ui s = board();
-  assert(home_settings_tabs(&s) == 6 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  assert(home_settings_tabs(&s) == 7 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
   answer(&s, SETTINGS_HERMES, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");  /* not shared */
   answer(&s, SETTINGS_HOME_ASSISTANT, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");
-  assert(home_settings_tabs(&s) == 6 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
-  s.settings_tab = SETTINGS_HOME_ASSISTANT; assert(dots(&s) == 6);
+  assert(home_settings_tabs(&s) == 7 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  s.settings_tab = SETTINGS_HOME_ASSISTANT; assert(dots(&s) == 7);
   /* The Home Assistant status arrives with flag 8 (the real board: flags=9): one account tab. */
   answer(&s, SETTINGS_HOME_ASSISTANT, PH_AUTHORIZED, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, "sam");
-  assert(home_settings_tabs(&s) == 5 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT) &&
+  assert(home_settings_tabs(&s) == 6 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT) &&
          home_settings_tab_reachable(&s, SETTINGS_HERMES));
   /* The open Home Assistant tab folds into the shared tab at the next sample (no dot for a hidden tab). */
-  tick(&s); assert(s.settings_tab == SETTINGS_HERMES && dots(&s) == 5);
+  tick(&s); assert(s.settings_tab == SETTINGS_HERMES && dots(&s) == 6);
   /* Kept in RAM for the boot: a later answer without flag 8, or a 404, does not split the tabs again. */
   answer(&s, SETTINGS_HOME_ASSISTANT, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");
   answer(&s, SETTINGS_HERMES, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");
-  assert(home_settings_tabs(&s) == 5 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
-  phone_absent(&s.phone_ha); assert(home_settings_tabs(&s) == 5);
+  assert(home_settings_tabs(&s) == 6 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  phone_absent(&s.phone_ha); assert(home_settings_tabs(&s) == 6);
   /* Hermes' answer alone carries flag 8 (flags=13): shared too. */
   home_ui h = board();
   answer(&h, SETTINGS_HERMES, PH_NONE, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, "");
-  assert(home_settings_tabs(&h) == 5);
+  assert(home_settings_tabs(&h) == 6);
   /* No Wi-Fi: no account tab at all. */
-  home_ui o = shared_board(PH_AUTHORIZED); o.connected = false; assert(home_settings_tabs(&o) == 4);
+  home_ui o = shared_board(PH_AUTHORIZED); o.connected = false; assert(home_settings_tabs(&o) == 5);
 }
-/* 2. Tab count, order, swipes and dots: Wi-Fi, Display, Sound, Battery, the shared tab; the end clamps. */
+/* 2. Tab count, order, swipes and dots: Wi-Fi, Display, Sound, Battery, Bots, the shared tab; the end clamps. */
 static void tabs(void) {
   home_ui s = shared_board(PH_AUTHORIZED);
   settings_page seen[8]; int n = 0; seen[n++] = s.settings_tab;
   for (int k = 0; k < 6; k++) { swipe(&s, 1); seen[n++] = s.settings_tab; }
   assert(seen[0] == SETTINGS_WIFI && seen[1] == SETTINGS_DISPLAY && seen[2] == SETTINGS_SOUND && seen[3] == SETTINGS_BATTERY &&
-         seen[4] == SETTINGS_HERMES && seen[5] == SETTINGS_HERMES && seen[6] == SETTINGS_HERMES);
-  assert(home_settings_next_tab(&s, -1) == SETTINGS_HERMES && home_settings_next_tab(&s, 1) == SETTINGS_BATTERY);
-  swipe(&s, -1); assert(s.settings_tab == SETTINGS_BATTERY);
-  for (int k = 0; k < SETTINGS_TABS; k++) { s.settings_tab = (settings_page)k; if (home_settings_tab_reachable(&s, k)) assert(dots(&s) == 5); }
+         seen[4] == SETTINGS_BOTS && seen[5] == SETTINGS_HERMES && seen[6] == SETTINGS_HERMES);
+  assert(home_settings_next_tab(&s, -1) == SETTINGS_HERMES && home_settings_next_tab(&s, 1) == SETTINGS_BOTS);
+  swipe(&s, -1); assert(s.settings_tab == SETTINGS_BOTS);
+  for (int k = 0; k < SETTINGS_TABS; k++) { s.settings_tab = (settings_page)k; if (home_settings_tab_reachable(&s, k)) assert(dots(&s) == 6); }
   s.settings_tab = SETTINGS_HERMES;
-  /* The menu: five page rows, the last one the shared account (the Hermes label, \"both\" in its value). */
+  /* The menu: six page rows, the last one the shared account (the Hermes label, \"both\" in its value). */
   {settings_list l; home_menu_items(&s, &l);
    int rows = 0; for (int i = 0; i < l.n; i++) rows += !l.it[i].head;
-   assert(rows == 5 && !l.it[l.n - 1].head && l.it[l.n - 1].page == SETTINGS_HERMES && strstr(l.it[l.n - 1].value, "both"));}
+   assert(rows == 6 && !l.it[l.n - 1].head && l.it[l.n - 1].page == SETTINGS_HERMES && strstr(l.it[l.n - 1].value, "both"));}
 }
 /* 3. What the shared tab says: the Hermes account label as its title, who is signed in, one line that it
  *    covers Hermes and Home Assistant, each provider's own state; the sign-out warning says both. */
@@ -251,7 +251,7 @@ static void not_shared(void) {
   s.page = HOME; s.tile = home_tile_index(SENSORS);
   t += 20000; home_sample(&s, t, true, 184, 224); t += 40000; home_sample(&s, t, false, 184, 224);
   assert(s.page == SETTINGS && s.settings_tab == SETTINGS_HOME_ASSISTANT && s.phone_ha.want_start && !s.phone.want_start);
-  assert(home_settings_tabs(&s) == 6 && dots(&s) == 6);
+  assert(home_settings_tabs(&s) == 7 && dots(&s) == 7);
   char all[600], title[48]; s.phone_ha.showing = false; screen_text(&s, all, sizeof all, title, sizeof title);
   assert(!strcmp(title, WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME) && !strstr(all, "Covers"));
 }
@@ -259,7 +259,7 @@ static void not_shared(void) {
 int main(void) {
   assert(WAVESHARE_AI_PROVIDER_HERMES && WAVESHARE_AI_PROVIDER_HOME_ASSISTANT && WAVESHARE_AI_PLUGIN_AI && WAVESHARE_AI_PLUGIN_HOME_ASSISTANT);
   latch(); tabs(); text(); act_on_both(); polling(); routes(); not_shared();
-  puts("shared_signin: flag 8 -> one account tab (5 tabs, dots, swipes), Hermes title + covers line, one QR / one sign-out "
+  puts("shared_signin: flag 8 -> one account tab (6 tabs, dots, swipes), Hermes title + covers line, one QR / one sign-out "
        "for both (both re-polled), both polled on it, separate until flag 8, kept for the boot, every route to it: PASS");
   return 0;
 }

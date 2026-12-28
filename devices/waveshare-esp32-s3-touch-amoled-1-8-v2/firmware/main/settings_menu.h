@@ -2,14 +2,15 @@
 /* Settings menu: the first Settings screen. Grouped rows, each with an icon, a name and the current value:
  *
  *   Device     Wi-Fi  <network>      Display  <Light, Orange>     Sound  <Click on>     Battery  <64%>
+ *   Ask page   Bots  <Helper, Coding>   (with Ask built)
  *   Accounts   Hermes  <Signed in>   Home Assistant  <Not signed in>   (ONE row when the sign-in is shared)
  *
  * Pure (built from home_ui, no drawing): home_ui.h includes it, home_render.h draws it, tests/host/settings_menu_test.c
- * checks it. Rows are SET_MENU_ROW_H (72) px tall, whole rows only: when they do not all fit (the list has up to 8
+ * checks it. Rows are SET_MENU_ROW_H (72) px tall, whole rows only: when they do not all fit (the list has up to 10
  * items) a vertical drag scrolls it one item per SET_MENU_STEP px of finger travel, and nothing is ever drawn cut.
  * The menu stays inside set_safe_px and above the bottom SET_HOME_BAND px, so the swipe-up Home gesture is untouched.
  *
- * ADDING A ROW (the lead's 'Helper' row): see HELPER_ROW_HERE in home_menu_items() below, plus settings_icon and
+ * ADDING A ROW: a line in home_menu_items() below, plus settings_icon and
  * home_menu_value_*; its page needs a settings_page id (settings_ui.h), home_settings_tab_enabled(), a title and a
  * render branch in settings_render() (home_render.h). Nothing else in this file changes. */
 #define SET_MENU_X 24
@@ -26,7 +27,7 @@
 #define SET_MENU_TEXT_X 70    /* name / value start, from the row's left edge */
 #define SET_MENU_CHEV_W 38    /* room for the ">" at the right (18 px wide, 14 px from the edge, 6 px clear of the text) */
 #define SET_MENU_TEXT_W (SET_MENU_W-SET_MENU_TEXT_X-SET_MENU_CHEV_W)  /* 204 px: 11 big / 22 small characters */
-typedef enum {SET_ICON_NONE,SET_ICON_WIFI,SET_ICON_DISPLAY,SET_ICON_SOUND,SET_ICON_BATTERY,SET_ICON_HERMES,SET_ICON_HOME,SET_ICON_ACCOUNT} settings_icon;
+typedef enum {SET_ICON_NONE,SET_ICON_WIFI,SET_ICON_DISPLAY,SET_ICON_SOUND,SET_ICON_BATTERY,SET_ICON_BOTS,SET_ICON_HERMES,SET_ICON_HOME,SET_ICON_ACCOUNT} settings_icon;
 typedef struct {bool head;signed char page;unsigned char icon;const char*name;char value[SET_VALUE_LEN];} settings_item;  /* name: a constant; the list lives on small task stacks */
 typedef struct {int n;settings_item it[SET_MENU_MAX];} settings_list;
 
@@ -61,6 +62,16 @@ static inline void home_menu_value_battery(const home_ui*s,char*o,size_t n){
   else snprintf(o,n,"%d%%",pct);
  }
 }
+/* The bots that show on the Ask page, by name (what the page is for until the bridge has sent its list). */
+static inline void home_menu_value_bots(const home_ui*s,char*o,size_t n){
+ unsigned m=bots_shown_mask(&s->bots_off,&s->bots);size_t used=0;
+ snprintf(o,n,"Who is on Ask");
+ for(int i=0;m&&i<s->bots.data.count;i++)if(m>>i&1u){
+  int w=snprintf(o+used,n-used,"%s%s",used?", ":"",s->bots.data.b[i].name);
+  if(w<0||(size_t)w>=n-used)return;
+  used+=(size_t)w;
+ }
+}
 static inline void home_menu_value_account(const home_ui*s,int tab,char*o,size_t n){
  const phone_view*v=home_tab_phone_c(s,tab);
  if(!v||v->absent)snprintf(o,n,"Not set up");
@@ -80,8 +91,10 @@ static inline void home_menu_items(const home_ui*s,settings_list*l){
  home_menu_value_display(s,v,sizeof v);if(home_settings_tab_enabled(SETTINGS_DISPLAY))home_menu_add(l,false,SETTINGS_DISPLAY,SET_ICON_DISPLAY,"Display",v);
  home_menu_value_sound(s,v,sizeof v);if(home_settings_tab_enabled(SETTINGS_SOUND))home_menu_add(l,false,SETTINGS_SOUND,SET_ICON_SOUND,"Sound",v);
  home_menu_value_battery(s,v,sizeof v);if(home_settings_tab_enabled(SETTINGS_BATTERY))home_menu_add(l,false,SETTINGS_BATTERY,SET_ICON_BATTERY,"Battery",v);
- /* HELPER_ROW_HERE: the Device group's 'Helper' row goes right here, e.g.
-  *   home_menu_add(l,false,SETTINGS_HELPER,SET_ICON_HELPER,"Helper",value); */
+ if(home_settings_tab_enabled(SETTINGS_BOTS)){
+  home_menu_add(l,true,-1,SET_ICON_NONE,"Ask page","");
+  home_menu_value_bots(s,v,sizeof v);home_menu_add(l,false,SETTINGS_BOTS,SET_ICON_BOTS,"Bots",v);
+ }
  bool accounts=false;
  for(int k=SETTINGS_HERMES;k<=SETTINGS_HOME_ASSISTANT;k++){
   if(!home_settings_tab_reachable(s,k))continue;

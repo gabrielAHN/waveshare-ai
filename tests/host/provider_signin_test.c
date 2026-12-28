@@ -59,15 +59,16 @@ static void build(void) {
   assert(home_provider_signin(SETTINGS_HERMES) == H && home_provider_signin(SETTINGS_HOME_ASSISTANT) == HA);
   assert(!strcmp(home_provider_label(SETTINGS_HERMES), WAVESHARE_AI_HERMES_ACCOUNT_NAME) &&
          !strcmp(home_provider_label(SETTINGS_HOME_ASSISTANT), WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME));
-  /* Tab reachability: Wi-Fi, Display and Battery always, Sound with a Hermes tile, each built provider's
+  /* Tab reachability: Wi-Fi, Display and Battery always, Sound with a Hermes tile, Bots with Ask, each built provider's
    * tab once Wi-Fi is up. */
-  assert(home_settings_tab_enabled(SETTINGS_SOUND) == H && home_settings_tab_enabled(SETTINGS_DISPLAY) && home_settings_tabs(&s) == 3 + H + H + HA);
+  assert(home_settings_tab_enabled(SETTINGS_SOUND) == H && home_settings_tab_enabled(SETTINGS_DISPLAY) && home_settings_tabs(&s) == 3 + H + WAVESHARE_AI_PLUGIN_AI + H + HA);
   s.connected = false;
-  assert(home_settings_tabs(&s) == 3 + H && !home_settings_tab_reachable(&s, SETTINGS_HERMES) && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
-  /* Swipes from Battery reach the provider tabs in order, then stop. */
-  s.connected = true; s.page = SETTINGS; s.settings_tab = SETTINGS_BATTERY;
+  assert(home_settings_tabs(&s) == 3 + H + WAVESHARE_AI_PLUGIN_AI && !home_settings_tab_reachable(&s, SETTINGS_HERMES) && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  /* Swipes from the last device page (Bots, or Battery without Ask) reach the provider tabs in order, then stop. */
+  settings_page last = WAVESHARE_AI_PLUGIN_AI ? SETTINGS_BOTS : SETTINGS_BATTERY;
+  s.connected = true; s.page = SETTINGS; s.settings_tab = last;
   int next = home_settings_next_tab(&s, -1);
-  assert(next == (H ? SETTINGS_HERMES : HA ? SETTINGS_HOME_ASSISTANT : SETTINGS_BATTERY));
+  assert(next == (H ? SETTINGS_HERMES : HA ? SETTINGS_HOME_ASSISTANT : (int)last));
   if (H) { s.settings_tab = SETTINGS_HERMES; assert(home_settings_next_tab(&s, -1) == (HA ? SETTINGS_HOME_ASSISTANT : SETTINGS_HERMES)); }
   /* A provider tab that is not built is never kept. */
   s.settings_tab = H ? SETTINGS_HOME_ASSISTANT : SETTINGS_HERMES;
@@ -271,7 +272,7 @@ static void hermes_only(void) {
   char text[400]; screen_text(&s, text, sizeof text);
   assert(strstr(text, WAVESHARE_AI_HERMES_ACCOUNT_NAME) && strstr(text, "Hermes: sign in to use Ask") && strstr(text, WAVESHARE_AI_HERMES_SHARED));
   /* Flag 8 with one provider built: today's tab, no folding (SPEC3 Contract S). */
-  assert(home_settings_tabs(&s) == 5 && home_settings_tab_reachable(&s, SETTINGS_HERMES) && !strstr(text, WAVESHARE_AI_SHARED_COVERS));
+  assert(home_settings_tabs(&s) == 6 && home_settings_tab_reachable(&s, SETTINGS_HERMES) && !strstr(text, WAVESHARE_AI_SHARED_COVERS));
   assert(home_ha_off(&s) && !home_ha_absent(&s));
   s.page = HOME; s.tile = tile_of(HELPER); assert(home_tile_disabled(&s, s.tile));
   home_tap(&s, 184, 224); assert(s.page == SETTINGS && s.settings_tab == SETTINGS_HERMES && s.phone.want_start);

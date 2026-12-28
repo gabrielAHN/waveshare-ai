@@ -62,6 +62,9 @@ Keep the bridge bot list, SDK profile map and dashboard `command_profiles` align
 must bind only `127.0.0.1`; do not add a second voice listener. Restart the selected profile gateways
 and bridge after reviewing changes, then run `waveshare-bridge run` or the generated service.
 
+The board shows every bot of the bridge's list (up to three). **Settings > Bots** on the board hides the ones
+you do not want on the Ask page; at least one always stays. The choice is stored on the board, by bot id.
+
 ## Authorization and enrollment
 
 Set `providers.hermes.sign_in.groups` to the groups allowed to use Hermes. Phone approval uses the

@@ -31,6 +31,10 @@ static inline void set_icon(uint16_t*p,int icon,int x,int y){
    home_rect(p,ix-12,iy-7,24,14,3,ink);home_rect(p,ix+12,iy-3,3,6,1,ink);
    home_rect(p,ix-10,iy-5,20,10,2,tile);home_rect(p,ix-8,iy-3,11,6,1,ink);
    break;
+  case SET_ICON_BOTS:     /* a bot's head: antenna, two eyes */
+   ss_disc(p,cx,cy-11.f,2.6f,ink,255,1.f);home_rect(p,ix-1,iy-10,2,5,0,ink);
+   home_rect(p,ix-12,iy-6,24,17,6,ink);home_rect(p,ix-7,iy-1,4,6,2,tile);home_rect(p,ix+3,iy-1,4,6,2,tile);
+   break;
   case SET_ICON_HERMES:   /* a speech bubble with three dots */
    home_rect(p,ix-12,iy-10,24,16,6,ink);ss_tri(p,cx-7.f,cy+5.f,cx-3.f,cy+5.f,cx-8.f,cy+11.f,ink,255);
    for(int k=-1;k<=1;k++)home_rect(p,ix+k*6-1,iy-4,3,3,1,tile);
