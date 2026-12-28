@@ -1162,7 +1162,7 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
 }
 /* What a Home tile's icon looks like now (home_icons.h): its kind, grey or in colour, the flat paper under it,
- * and for a loading Ask tile the doze step (12 per second, the same in the cache and when painted directly). */
+ * and for a loading Ask tile the doze step (HI_DOZE_HZ: each step repaints the whole icon). */
 static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_status*st){
  const tile_plugin*tp=&home_tiles[i];
  bool off=st->blocks&&st->state!=TILE_ON;
@@ -1170,7 +1170,7 @@ static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_
  sp.kind=(uint8_t)tp->icon;sp.state=off?HI_OFF:HI_ON;
  if(tp->icon==TILE_ICON_BOTS&&st->state==TILE_LOADING){
   float t=s->input.scene.time;sp.state=HI_LOADING;  /* Kotaro dozes in colour; only the tile the strip is on follows the clock, */
-  sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*12.f)&0xffffu:0u);  /* so a neighbour's cached box stays valid */
+  sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*HI_DOZE_HZ)&0xffffu:0u);  /* so a neighbour's cached box stays valid */
  }
  sp.mode=(uint8_t)theme_mode_now();sp.accent=(uint8_t)theme_accent_now();
  /* Light: each usable tile a different light shade of the accent, in carousel order (theme.h

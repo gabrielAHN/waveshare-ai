@@ -27,14 +27,14 @@
 #define SET_MENU_CHEV_W 38    /* room for the ">" at the right (18 px wide, 14 px from the edge, 6 px clear of the text) */
 #define SET_MENU_TEXT_W (SET_MENU_W-SET_MENU_TEXT_X-SET_MENU_CHEV_W)  /* 204 px: 11 big / 22 small characters */
 typedef enum {SET_ICON_NONE,SET_ICON_WIFI,SET_ICON_DISPLAY,SET_ICON_SOUND,SET_ICON_BATTERY,SET_ICON_HERMES,SET_ICON_HOME,SET_ICON_ACCOUNT} settings_icon;
-typedef struct {bool head;signed char page;unsigned char icon;char name[SET_LABEL_LEN];char value[SET_VALUE_LEN];} settings_item;
+typedef struct {bool head;signed char page;unsigned char icon;const char*name;char value[SET_VALUE_LEN];} settings_item;  /* name: a constant; the list lives on small task stacks */
 typedef struct {int n;settings_item it[SET_MENU_MAX];} settings_list;
 
 static inline void home_menu_add(settings_list*l,bool head,int page,int icon,const char*name,const char*value){
  if(l->n>=SET_MENU_MAX)return;
  settings_item*i=&l->it[l->n++];memset(i,0,sizeof *i);
- i->head=head;i->page=(signed char)page;i->icon=(unsigned char)icon;
- snprintf(i->name,sizeof i->name,"%s",name);snprintf(i->value,sizeof i->value,"%s",value?value:"");
+ i->head=head;i->page=(signed char)page;i->icon=(unsigned char)icon;i->name=name;
+ snprintf(i->value,sizeof i->value,"%s",value?value:"");
 }
 /* ---- the value of each row (plain words; the full text is on the row's own page) ---- */
 static inline void home_menu_value_wifi(const home_ui*s,char*o,size_t n){

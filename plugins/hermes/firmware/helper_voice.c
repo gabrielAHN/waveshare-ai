@@ -147,20 +147,29 @@ static int gw_recv(esp_transport_handle_t ws, int timeout_ms) {
   return got;
 }
 
+static bool gw_stop_asked(void) {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  bool stop = state->helper.want_stop;
+  xSemaphoreGive(lock);
+  return stop;
+}
+
 /* One Thinking / Model command, typed to Hermes just before the spoken message on the SAME connection
  * (ask_prefs.h: never --global; a refusal is recorded and shown on the settings sheet, never as a chat
- * reply). false = stop here: `why` says what (the connection is dropped, so nothing of the command can
- * arrive later and be mistaken for the answer to the message). */
-static bool gw_apply_pref(esp_transport_handle_t ws, int bot, const ask_pref *pref, const ask_cmd *cmd, const char **why) {
+ * reply). `from` = when the first command was sent: all of them share one ASK_ACK_TIMEOUT_US.
+ * false = no clean end (no answer in time, a question, an error, the link went down): the caller drops this
+ * connection and sends the message on a new one, without the settings. The message itself is never given up. */
+static bool gw_apply_pref(esp_transport_handle_t ws, int bot, const ask_pref *pref, const ask_cmd *cmd, int64_t from) {
   static unsigned serial;
   char out[ASK_ARG + 96], kind[24], text[ASK_ACK_TEXT], prompt_id[40], note[ASK_NOTE];
   ask_ack ack;
-  if (!ask_text_json(++serial, cmd->text, out, sizeof out) || !gw_send_text(ws, out)) { *why = "Hermes connection lost"; return false; }
+  if (!ask_text_json(++serial, cmd->text, out, sizeof out) || !gw_send_text(ws, out)) return false;
   ask_ack_begin(&ack, esp_timer_get_time());
+  ack.start_us = from;
   while (!ask_ack_done(&ack, esp_timer_get_time())) {
-    if (!gw_keepalive(ws)) { *why = "Hermes connection lost"; return false; }
+    if (gw_stop_asked() || !gw_keepalive(ws)) return false;
     int n = gw_recv(ws, 200);
-    if (n == -1) { *why = "Hermes connection lost"; return false; }
+    if (n == -1) return false;
     if (n <= 0 || !gw_json_string(gw_msg, (size_t)n, "type", kind, sizeof kind)) continue;
     if (!strcmp(kind, "ping")) {
       if (gw_pong_json(gw_msg, (size_t)n, out, sizeof out)) gw_send_text(ws, out);
@@ -181,9 +190,7 @@ static bool gw_apply_pref(esp_transport_handle_t ws, int bot, const ask_pref *pr
   ask_sess_record(&state->helper.sess[bot], pref, cmd->kind, ok, note);
   xSemaphoreGive(lock);
   ESP_LOGI(TAG, "ASK_PREF kind=%d ok=%d answered=%d", cmd->kind, ok, ack.got);
-  if (ask_ack_clean(&ack)) return true;
-  *why = ack.prompt ? "Needs an OK on the host" : (ack.got ? "Hermes did not finish the settings" : "Hermes did not answer the settings");
-  return false;
+  return ask_ack_clean(&ack);
 }
 
 /* Ask: the stock Gadget SDK protocol to the selected bot's `gadget` platform in the Hermes gateway,
@@ -220,12 +227,40 @@ static bool gw_handshake(esp_transport_handle_t ws, const gw_identity *id, const
   return false;
 }
 
+/* One connection to the bot's gateway: TLS with the pinned certificate, WebSocket, handshake. */
+typedef struct { esp_transport_handle_t ssl, ws; } gw_link;
+static void gw_close(gw_link *l) {
+  if (l->ws) { esp_transport_close(l->ws); esp_transport_destroy(l->ws); }
+  if (l->ssl) esp_transport_destroy(l->ssl);
+  l->ws = l->ssl = NULL;
+}
+static bool gw_open(gw_link *l, const char *host, const char *path, const char *bearer, const gw_identity *id, const char **why) {
+  int64_t start = esp_timer_get_time();
+  l->ssl = esp_transport_ssl_init();
+  l->ws = l->ssl ? esp_transport_ws_init(l->ssl) : NULL;
+  if (!l->ws) { *why = "Out of memory"; return false; }
+  esp_transport_ssl_crt_bundle_attach(l->ssl, pair_tls_attach_voice);
+  esp_transport_ssl_skip_common_name_check(l->ssl);  /* the pin is the trust anchor; host is an IP */
+  esp_transport_ws_set_path(l->ws, path);
+  esp_transport_ws_set_subprotocol(l->ws, GW_SUBPROTOCOL);
+  esp_transport_ws_set_headers(l->ws, bearer);
+  if (esp_transport_connect(l->ws, host, CONFIG_WAVESHARE_AI_GATEWAY_PORT, 12000) < 0) {
+    int http = esp_transport_ws_get_upgrade_request_status(l->ws);
+    *why = http == 401 || http == 403 ? "Sign in on the board again"
+           : (http == 404 ? "Bot unavailable" : (http == 503 ? "Hermes gateway offline" : "Hermes unreachable"));
+    ESP_LOGW(TAG, "GADGET_CONNECT ok=0 http=%d", http);
+    return false;
+  }
+  ESP_LOGI(TAG, "GADGET_CONNECT ok=1 transport=gateway connect_us=%lld", (long long)(esp_timer_get_time() - start));
+  return gw_handshake(l->ws, id, why);
+}
+
 static void send_command_gateway(size_t samples, const char *source) {
   static pair_record record;
   static EXT_RAM_BSS_ATTR voice_command command;
   static char notice[48];
   unsigned char token[32];
-  char host[100], bearer[96], out[512], kind[24], rid[33], outcome[16], prompt_id[40];
+  char host[100], bearer[96], out[512], kind[24], rid[33], outcome[16], prompt_id[40], turn[112];  /* turn = "<session>:<our id>" */
   gw_identity id;
   if (!home_pair_load(&record, token)) { fail("Connect to Hermes in Settings"); return; }
   if (!gw_host_from_base(record.base, host, sizeof host)) { provision_wipe(token, sizeof token); fail("Connect to Hermes in Settings"); return; }
@@ -241,10 +276,12 @@ static void send_command_gateway(size_t samples, const char *source) {
     if (!polling) break;
     vTaskDelay(pdMS_TO_TICKS(100));
   }
-  bool cont;
+  bool cont, resent = false;
+  int bi;
   char bot[BOTS_TEXT], path[48];
   xSemaphoreTake(lock, portMAX_DELAY);
   cont = state->helper.cont;
+  bi = state->helper.bot >= 0 && state->helper.bot < HELPER_BOTS ? state->helper.bot : 0;
   snprintf(bot, sizeof bot, "%s", bots_id(&state->bots, state->helper.bot));
   xSemaphoreGive(lock);
   uint64_t counter = 0;
@@ -253,25 +290,12 @@ static void send_command_gateway(size_t samples, const char *source) {
   const char *why = NULL;
   memset(&command, 0, sizeof command);
   if (!gw_gateway_path(bot, path, sizeof path)) { provision_wipe(bearer, sizeof bearer); set_busy(false); fail("Bot unavailable"); return; }
-  esp_transport_handle_t ssl = esp_transport_ssl_init(), ws = ssl ? esp_transport_ws_init(ssl) : NULL;
-  if (!ws) { why = "Out of memory"; goto done; }
-  esp_transport_ssl_crt_bundle_attach(ssl, pair_tls_attach_voice);
-  esp_transport_ssl_skip_common_name_check(ssl);  /* the pin is the trust anchor; host is an IP */
-  esp_transport_ws_set_path(ws, path);
-  esp_transport_ws_set_subprotocol(ws, GW_SUBPROTOCOL);
-  esp_transport_ws_set_headers(ws, bearer);
+  gw_link link = {0};
+  esp_transport_handle_t ws = NULL;
   if (!gw_next_counter(&counter)) { why = "Storage error"; goto done; }
   gw_request_id(&id, counter, rid);
-  if (esp_transport_connect(ws, host, CONFIG_WAVESHARE_AI_GATEWAY_PORT, 12000) < 0) {
-    int http = esp_transport_ws_get_upgrade_request_status(ws);
-    why = http == 401 || http == 403 ? "Sign in on the board again"
-          : (http == 404 ? "Bot unavailable" : (http == 503 ? "Hermes gateway offline" : "Hermes unreachable"));
-    ESP_LOGW(TAG, "GADGET_CONNECT ok=0 http=%d", http);
-    goto done;
-  }
-  provision_wipe(bearer, sizeof bearer);
-  ESP_LOGI(TAG, "GADGET_CONNECT ok=1 transport=gateway connect_us=%lld", (long long)(esp_timer_get_time() - start));
-  if (!gw_handshake(ws, &id, &why)) goto done;
+  if (!gw_open(&link, host, path, bearer, &id, &why)) goto done;
+  ws = link.ws;
   if (!cont) {  /* a new chat (top pull or pull-up): Hermes /new first (the adapter confirms a device-asked /new) */
     if (!gw_send_text(ws, "{\"type\":\"session.new\"}")) { why = "Hermes connection lost"; goto done; }
     bool ended = false;
@@ -296,26 +320,47 @@ static void send_command_gateway(size_t samples, const char *source) {
     ESP_LOGI(TAG, "GADGET_NEW_SESSION done_us=%lld", (long long)(esp_timer_get_time() - start));
   }
   /* This bot's Thinking / Model choice, applied now (one typed command each) when Hermes' chat does not
-   * have it yet; a new chat starts fresh in Hermes, so it is sent again after session.new. */
+   * have it yet; a new chat starts fresh in Hermes, so it is sent again after session.new. A setting that
+   * does not end cleanly never costs the message: it goes out on a new connection (a late answer to the
+   * setting is told apart by ask_stale_frame), and the settings sheet says what happened. */
   {
     ask_pref pref;
     ask_plan plan;
-    int bi;
     xSemaphoreTake(lock, portMAX_DELAY);
-    bi = state->helper.bot >= 0 && state->helper.bot < HELPER_BOTS ? state->helper.bot : 0;
     if (!cont) ask_sess_fresh(&state->helper.sess[bi]);
     pref = state->helper.pref[bi];
     plan = ask_plan_for(&pref, &state->helper.sess[bi]);
-    if (plan.n) helper_note(&state->helper, "Applying settings...");
+    if (plan.n) {
+      helper_note(&state->helper, "Applying settings...");
+      memcpy(state->helper.id, rid, sizeof state->helper.id);  /* from here on Stop is offered (helper_stop_visible) */
+    }
     xSemaphoreGive(lock);
-    for (int k = 0; k < plan.n; k++)
-      if (!gw_apply_pref(ws, bi, &pref, &plan.c[k], &why)) goto done;
+    int64_t from = esp_timer_get_time();
+    for (int k = 0; k < plan.n && !resent; k++) resent = !gw_apply_pref(ws, bi, &pref, &plan.c[k], from);
     if (plan.n) {
       xSemaphoreTake(lock, portMAX_DELAY);
       helper_note(&state->helper, "");
       xSemaphoreGive(lock);
     }
+    if (gw_stop_asked()) {  /* Stop before anything was sent: nothing is */
+      xSemaphoreTake(lock, portMAX_DELAY);
+      state->helper.want_stop = false;
+      xSemaphoreGive(lock);
+      memcpy(command.id, rid, sizeof command.id);
+      command.status = last = VOICE_INTERRUPTED;
+      apply(&command);
+      ESP_LOGI(TAG, "VOICE_STOP transport=gateway before_send=1");
+      goto done;
+    }
+    if (resent) {
+      ESP_LOGW(TAG, "ASK_PREF unfinished=1 message=resent-without-settings");
+      gw_close(&link);
+      ws = NULL;
+      if (!gw_open(&link, host, path, bearer, &id, &why)) goto done;
+      ws = link.ws;
+    }
   }
+  provision_wipe(bearer, sizeof bearer);
   /* Upload: audio.start, PCM frames, audio.end. */
   if (!gw_gateway_audio_start_json(rid, out, sizeof out) || !gw_send_text(ws, out)) { why = "Hermes connection lost"; goto done; }
   const unsigned char *pcm = audio;
@@ -363,6 +408,8 @@ static void send_command_gateway(size_t samples, const char *source) {
     int n = gw_recv(ws, POLL_SLICE_MS * 3);
     if (n == -1) { why = "Hermes connection lost"; break; }
     if (n <= 0 || !gw_json_string(gw_msg, (size_t)n, "type", kind, sizeof kind)) continue;
+    if (!gw_json_string(gw_msg, (size_t)n, "turn", turn, sizeof turn)) turn[0] = 0;
+    if (ask_stale_frame(kind, turn, resent && !started)) continue;
     bool stopping = command.status == VOICE_STOPPING;
     if (!strcmp(kind, "ping")) {
       if (gw_pong_json(gw_msg, (size_t)n, out, sizeof out)) {
@@ -421,11 +468,7 @@ static void send_command_gateway(size_t samples, const char *source) {
   if (!why && esp_timer_get_time() - start >= COMMAND_DEADLINE_US) why = "Timed out";
 done:
   provision_wipe(bearer, sizeof bearer);
-  if (ws) {
-    esp_transport_close(ws);
-    esp_transport_destroy(ws);
-  }
-  if (ssl) esp_transport_destroy(ssl);
+  gw_close(&link);
   set_busy(false);
   if (why) fail(why);
   ESP_LOGI(TAG, "VOICE_DONE transport=gateway status=%u updates=%u stops=%u elapsed_us=%lld voice_stack_free=%u internal_free=%u internal_min=%u psram_free=%u",

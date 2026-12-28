@@ -89,6 +89,17 @@ static void cache_rules(void) {
   render(&s, fc, 0); assert(home_icon_builds > warm);                    /* a new accent rebuilds */
   warm = home_icon_builds; s.theme_mode = THEME_DARK;
   render(&s, fc, 0); assert(home_icon_builds > warm);                    /* so does a new theme */
+  /* A loading Ask tile dozes at HI_DOZE_HZ, not at the frame rate, and never repaints in the middle of a swipe. */
+  for (int t = 0; t < HOME_TILES; t++) {
+    home_ui l; setup(&l, S_LOADING); l.tile = t;
+    render(&l, fc, 0); still(&l);
+    unsigned d0 = home_icon_builds;
+    for (int k = 0; k < 120; k++) { l.input.scene.time += 1.f / 30.f; render(&l, fc, 0); still(&l); }   /* 4 s at 30 fps */
+    assert(home_icon_builds - d0 <= 5);
+    d0 = home_icon_builds;
+    for (int k = 0; k < 120; k++) { l.input.scene.time += 1.f / 30.f; l.drag_offset = 40 + k; render(&l, fc, 0); }
+    assert(home_icon_builds == d0);
+  }
   /* No cache memory: nothing is built, the frame is still complete. */
   cache_off(); warm = home_icon_builds; s.drag_offset = -100;
   render(&s, fc, 0); assert(home_icon_builds == warm && still(&s) == 0);

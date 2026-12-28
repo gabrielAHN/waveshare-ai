@@ -29,12 +29,15 @@
 #include "power_main.h"
 #include "sleep_policy.h"
 #include "esp_system.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #define W SPARKLES_W
 #define H SPARKLES_H
 #define WAVESHARE_AI_BOOT_GPIO GPIO_NUM_0
 #define WAVESHARE_AI_BOOT_ACTIVE_LEVEL 0
 #define BOOT_DEBOUNCE_MS 40u
 static const char *TAG="ws_direct";
+static TaskHandle_t touch_task;  /* for its stack high-water mark in the BATTERY line */
 static SemaphoreHandle_t done,input_lock;
 /* ~25 KB each with the chat history: kept in PSRAM (.ext_ram.bss), never in scarce internal RAM. */
 static EXT_RAM_BSS_ATTR home_ui ui;
@@ -77,19 +80,32 @@ static bool transfer_done(esp_lcd_panel_io_handle_t io,esp_lcd_panel_io_event_da
 /* Settings > Battery: read the AXP2101 every BATTERY_POLL_US on this small low-priority task (a few
  * short I2C reads on the shared bus), never on the render path; the view lands in `ui` under the
  * state lock and the time-to-full estimate lives here (battery_estimate.h). One log line per change. */
+/* The low power latch across restarts: one u8 in the shared namespace, written only when it changes. */
+static bool low_power_load(void){
+ nvs_handle_t h;uint8_t v=0;
+ if(nvs_flash_init()!=ESP_OK||nvs_open("home_wifi",NVS_READONLY,&h)!=ESP_OK)return false;  /* safe to call twice; never erases */
+ bool on=nvs_get_u8(h,LOW_POWER_NVS_KEY,&v)==ESP_OK&&v==1;nvs_close(h);return on;
+}
+static bool low_power_save(bool on){
+ nvs_handle_t h;if(nvs_open("home_wifi",NVS_READWRITE,&h)!=ESP_OK)return false;
+ bool ok=nvs_set_u8(h,LOW_POWER_NVS_KEY,on?1:0)==ESP_OK&&nvs_commit(h)==ESP_OK;nvs_close(h);return ok;
+}
 static void battery_poll(void *arg){
  (void)arg;static battery_estimator est;battery_estimate_reset(&est);
  static low_power_state low;  /* the low power latch (low_power.h): ON at 10 % or less on battery, OFF at 20 % or more on USB */
+ low.on=low_power_load();bool low_saved=low.on;
  int logged_state=-1,logged_pct=-2,logged_eta=-2,logged_low=-1;
  for(;;){
   if(power_sleeping()){vTaskDelay(pdMS_TO_TICKS(1000));continue;}  /* asleep: no I2C here (light sleep) */
   pmu_sample m=pmu_read();int64_t now=esp_timer_get_time();
   battery_view v=battery_update(&est,&m,now);
   battery_low_feed(&low,&v);power_main_low_power(v.low);  /* a reading that is not valid leaves the latch as it was */
+  if(low.on!=low_saved){bool ok=low_power_save(low.on);low_saved=low.on;ESP_LOGI(TAG,"LOW_POWER_SAVED on=%d ok=%d",low.on,ok);}  /* one try per change */
   xSemaphoreTake(input_lock,portMAX_DELAY);ui.battery=v;xSemaphoreGive(input_lock);
   battery_state st=battery_state_of(&v);
   if((int)st!=logged_state||v.percent!=logged_pct||v.eta_min!=logged_eta||(int)v.low!=logged_low){
-   ESP_LOGI(TAG,"BATTERY state=%s pct=%d vbus=%d chg=%d vbat_mv=%d eta_min=%d low_power=%d",battery_state_name(st),v.percent,v.vbus,v.charging,v.vbat_mv,v.eta_min,v.low);
+   ESP_LOGI(TAG,"BATTERY state=%s pct=%d vbus=%d chg=%d vbat_mv=%d eta_min=%d low_power=%d stack_free=%u touch_stack_free=%u internal_free=%u",battery_state_name(st),v.percent,v.vbus,v.charging,v.vbat_mv,v.eta_min,v.low,
+    (unsigned)uxTaskGetStackHighWaterMark(NULL),touch_task?(unsigned)uxTaskGetStackHighWaterMark(touch_task):0u,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
    logged_state=(int)st;logged_pct=v.percent;logged_eta=v.eta_min;logged_low=v.low;
   }
   vTaskDelay(pdMS_TO_TICKS(BATTERY_POLL_US/1000));
@@ -204,7 +220,7 @@ static void owner(void *arg){
  esp_lcd_panel_io_callbacks_t callbacks={.on_color_trans_done=transfer_done};
  ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io,&callbacks,NULL));
  /* CPU0, lowest priority: the PMU poll for Settings > Battery (needs input_lock; the PMU is set up above). */
- assert(xTaskCreatePinnedToCore(battery_poll,"battery",4096,NULL,1,NULL,0)==pdPASS);
+ assert(xTaskCreatePinnedToCore(battery_poll,"battery",5120,NULL,1,NULL,0)==pdPASS);
  ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel,true));ESP_ERROR_CHECK(bsp_display_brightness_set(SAVE_BRIGHT_USB));
  /* Internal pull-up as well: a floating BOOT line must never toggle the screen off by itself. */
  gpio_config_t boot_cfg={.pin_bit_mask=1ULL<<WAVESHARE_AI_BOOT_GPIO,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE,
@@ -243,7 +259,7 @@ static void owner(void *arg){
  panel_power_init(&power_state,true,BOOT_DEBOUNCE_MS);
  direct_set_usage(&ui.input,SP_USAGE_DEFAULT); /* calm mid default; ambient-density scalar, RAM only */
  ESP_LOGI(TAG,"USAGE_DEFAULT usage_milli=%d note=ambient-density-only-RAM",(int)(SP_USAGE_DEFAULT*1000));
- assert(xTaskCreatePinnedToCore(touch_poll,"direct_touch",6144,touch,6,NULL,1)==pdPASS); /* 4 KB left ~2.5 KB free */
+ assert(xTaskCreatePinnedToCore(touch_poll,"direct_touch",8192,touch,6,&touch_task,1)==pdPASS); /* builds the Settings rows under a tap: about 3 KB of its own */
  /* Power key + sleep/wake/off (power_main.c): AXP2101 PWRON IRQ poll, BOOT presses, light sleep. */
  {power_ctx pc={&ui,input_lock,&power_state,&owner_beat,&touch_beat,&panel_hw_on,WAVESHARE_AI_BOOT_GPIO};power_main_start(&pc);}
  home_wifi_start(&ui,input_lock);

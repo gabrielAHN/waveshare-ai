@@ -37,6 +37,7 @@ class ArgumentTests(unittest.TestCase):
     def test_flags_that_change_defaults_or_reset_are_refused(self):
         for arg in ('', 'x --global', 'x --session', 'x --once', '--provider p', 'reset', 'RESET', 'x  y',
                     ' x', 'x ', 'a b c d e', 'x;y', 'x"y', 'x\\y', 'x\ny', '-x', 'x --provider p --global',
+                    'x --provider', 'x --provider --provider', 'x --provider --provider p', 'x --provider p --provider',
                     'x' * 48, 'mödel', 'x --Provider p', 'x $(y)', 'x\u202ey'):
             self.assertFalse(bots.valid_model_arg(arg), repr(arg))
 

@@ -9,7 +9,7 @@
 static void arguments(void) {
   const char *good[] = {"model-a", "vendor/model:1.5", "m --provider acme", "a@b+c=d", "x1 --provider y.z"};
   const char *bad[] = {"", "x --global", "x --session", "x --once", "--provider p", "reset", "Reset", "x  y", " x", "x ", "a b c d e",
-                       "x;y", "x\"y", "x\\y", "x\ny", "-x", "x --provider p --global", "x --Global", "x $(y)", "x`y`", "x|y", "x&y"};
+                       "x;y", "x\"y", "x\\y", "x\ny", "-x", "x --provider p --global", "x --provider", "x --provider --provider", "x --provider --provider p", "x --provider p --provider", "x --Global", "x $(y)", "x`y`", "x|y", "x&y"};
   for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) assert(ask_arg_ok(good[i]));
   for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) if (ask_arg_ok(bad[i])) { fprintf(stderr, "accepted [%s]\n", bad[i]); exit(1); }
   char long_arg[80];

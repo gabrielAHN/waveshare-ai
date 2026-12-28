@@ -1,0 +1,167 @@
+/* The real helper_voice.c against a scripted Hermes gateway (tests/host/voice_settings_test.py builds it with the
+ * stand-in ESP headers in tests/host/esp_stubs). Rule under test: whatever Hermes does with a Thinking / Model
+ * command, the spoken message is delivered exactly once and the reply on screen is the reply to the message. */
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#define CONFIG_WAVESHARE_AI_GATEWAY_PORT 8443
+#include "helper_voice.c"
+
+enum { OK, SILENT, PROMPT, NO_END, ERROR_FRAME, DROP, REFUSED, LATE, LATE_NO_TURN, SECOND_SILENT, LATE_NOTICE, SCENARIOS };
+static const char *const names[] = {"ok", "never answers", "asks for a confirmation", "turn.end lost", "error frame",
+  "connection dropped", "refused", "late answer after the reconnect", "late answer without a turn", "second command never answered", "question expired after the reconnect"};
+
+/* ---- time, tasks, storage ---- */
+static int64_t now_us;
+static int lock_word, lock_depth;
+int64_t esp_timer_get_time(void) { return now_us; }
+void vTaskDelay(unsigned ticks) { now_us += (int64_t)ticks * 1000; }
+void xSemaphoreTake(SemaphoreHandle_t s, unsigned ticks) { (void)s; (void)ticks; assert(!lock_depth); lock_depth++; }
+void xSemaphoreGive(SemaphoreHandle_t s) { (void)s; assert(lock_depth == 1); lock_depth--; }
+void stub_log(const char *tag, const char *fmt, ...) { char b[512]; va_list a; (void)tag; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); }
+static uint64_t counter_store;
+esp_err_t nvs_open(const char *ns, int mode, nvs_handle_t *h) { (void)ns; (void)mode; *h = 1; return ESP_OK; }
+esp_err_t nvs_get_u64(nvs_handle_t h, const char *k, uint64_t *v) { (void)h; (void)k; *v = counter_store; return ESP_OK; }
+esp_err_t nvs_set_u64(nvs_handle_t h, const char *k, uint64_t v) { (void)h; (void)k; counter_store = v; return ESP_OK; }
+esp_err_t nvs_commit(nvs_handle_t h) { (void)h; return ESP_OK; }
+void nvs_close(nvs_handle_t h) { (void)h; }
+
+/* ---- the rest of the board ---- */
+bool power_sleeping(void) { return false; }
+static pair_pin_ctx pin;
+pair_pin_ctx *pair_tls_ctx(pair_tls_slot slot) { (void)slot; return &pin; }
+esp_err_t pair_tls_attach_voice(void *c) { (void)c; return ESP_OK; }
+bool home_pair_load(pair_record *r, unsigned char token[32]) {
+  memset(r, 0, sizeof *r); snprintf(r->base, sizeof r->base, "https://bridge.example.com:8443"); memset(token, 7, 32); return true;
+}
+esp_codec_dev_handle_t bsp_audio_codec_microphone_init(void) { return NULL; }
+esp_codec_dev_handle_t bsp_audio_codec_speaker_init(void) { return NULL; }
+int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *f) { (void)d; (void)f; return 1; }
+int esp_codec_dev_close(esp_codec_dev_handle_t d) { (void)d; return 0; }
+int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n) { (void)d; (void)p; (void)n; return 1; }
+int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n) { (void)d; (void)p; (void)n; return 1; }
+int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float g) { (void)d; (void)g; return 0; }
+int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v) { (void)d; (void)v; return 0; }
+
+/* ---- the gateway ---- */
+struct stub_link { bool ws, open; };
+static int scenario, links_alive, connects, commands, messages, session_news, reading;
+static size_t pcm_bytes;
+static int64_t stop_at;   /* the user presses Stop then */
+static home_ui ui;
+static bool closed_by_peer, saw_global;
+static char order[256], rid_seen[40];
+static struct { int64_t at; char text[256]; } queue[32];
+static int queued;
+static void say(int ms, const char *fmt, ...) {
+  va_list a; va_start(a, fmt); assert(queued < 32);
+  queue[queued].at = now_us + ms * 1000LL; vsnprintf(queue[queued].text, sizeof queue[0].text, fmt, a); queued++; va_end(a);
+}
+esp_transport_handle_t esp_transport_ssl_init(void) { links_alive++; return calloc(1, sizeof(struct stub_link)); }
+esp_transport_handle_t esp_transport_ws_init(esp_transport_handle_t p) { (void)p; links_alive++; esp_transport_handle_t t = calloc(1, sizeof *t); t->ws = true; return t; }
+void esp_transport_ssl_crt_bundle_attach(esp_transport_handle_t t, esp_err_t (*a)(void *)) { (void)t; (void)a; }
+void esp_transport_ssl_skip_common_name_check(esp_transport_handle_t t) { (void)t; }
+void esp_transport_ws_set_path(esp_transport_handle_t t, const char *p) { (void)t; assert(p[0]); }
+esp_err_t esp_transport_ws_set_subprotocol(esp_transport_handle_t t, const char *p) { (void)t; (void)p; return ESP_OK; }
+esp_err_t esp_transport_ws_set_headers(esp_transport_handle_t t, const char *h) { (void)t; assert(strlen(h) > 40); return ESP_OK; }  /* the bearer: still there for the second connection */
+int esp_transport_ws_get_upgrade_request_status(esp_transport_handle_t t) { (void)t; return 101; }
+int esp_transport_connect(esp_transport_handle_t t, const char *h, int port, int ms) {
+  (void)ms; assert(t && t->ws && !strcmp(h, "bridge.example.com") && port == 8443);
+  /* what Hermes still had to say reaches the new connection, except the frames of a dead one */
+  if (scenario != LATE && scenario != LATE_NO_TURN && scenario != LATE_NOTICE) queued = 0;
+  t->open = true; closed_by_peer = false; connects++; now_us += 300000; return 0;
+}
+int esp_transport_close(esp_transport_handle_t t) { t->open = false; return 0; }
+int esp_transport_destroy(esp_transport_handle_t t) { links_alive--; free(t); return 0; }
+static void command(const char *text) {
+  char id[24] = ""; const char *p = strstr(text, "\"ask-"); int c = ++commands;
+  assert(p); snprintf(id, sizeof id, "%.*s", (int)strcspn(p + 1, "\""), p + 1);
+  if (strstr(text, "global")) saw_global = true;
+  strcat(order, strstr(text, "/model") ? "M" : "T");
+  const char *yes = strstr(text, "/model") ? "Model switched to deep" : "Reasoning effort set to high";
+  if (scenario == SECOND_SILENT && c == 2) return;
+  switch (scenario) {
+    case SILENT: return;
+    case PROMPT: say(200, "{\"type\":\"turn.start\",\"turn\":\"s1:%s\"}", id); say(400, "{\"type\":\"prompt\",\"id\":\"q1\",\"text\":\"Costly model. Switch?\"}"); return;
+    case LATE_NOTICE: say(400, "{\"type\":\"prompt\",\"id\":\"q1\",\"text\":\"Costly model. Switch?\"}"); say(1100, "{\"type\":\"notice\",\"text\":\"That question has expired\"}"); return;
+    case NO_END: say(200, "{\"type\":\"turn.start\",\"turn\":\"s1:%s\"}", id); say(400, "{\"type\":\"reply\",\"turn\":\"s1:%s\",\"text\":\"%s\"}", id, yes); return;
+    case ERROR_FRAME: say(200, "{\"type\":\"error\",\"code\":\"busy\"}"); return;
+    case DROP: closed_by_peer = true; return;
+    case REFUSED: yes = "Unknown reasoning effort"; break;
+    case LATE:   /* the answer comes 0.6 s after the board gave up: after the new handshake, while the message runs */
+      say(11300, "{\"type\":\"turn.start\",\"turn\":\"s1:%s\"}", id); say(11400, "{\"type\":\"reply\",\"turn\":\"s1:%s\",\"text\":\"%s\"}", id, yes);
+      say(11500, "{\"type\":\"turn.end\",\"turn\":\"s1:%s\",\"outcome\":\"success\"}", id); return;
+    case LATE_NO_TURN: say(10700, "{\"type\":\"reply\",\"text\":\"%s\"}", yes); say(10750, "{\"type\":\"turn.end\",\"turn\":\"\",\"outcome\":\"success\"}"); return;
+    default: break;
+  }
+  say(200, "{\"type\":\"turn.start\",\"turn\":\"s1:%s\"}", id); say(500, "{\"type\":\"reply\",\"turn\":\"s1:%s\",\"text\":\"%s\"}", id, yes);
+  say(600, "{\"type\":\"turn.end\",\"turn\":\"s1:%s\",\"outcome\":\"success\"}", id);
+}
+int esp_transport_ws_send_raw(esp_transport_handle_t t, int op, const char *b, int n, int ms) {
+  (void)ms; assert(t && t->open && !lock_depth);
+  if (closed_by_peer) return -1;
+  if (op & WS_TRANSPORT_OPCODES_BINARY) { pcm_bytes += (size_t)n - 4; return n; }
+  char m[1025]; assert(n < 1025); memcpy(m, b, (size_t)n); m[n] = 0;
+  if (strstr(m, "\"hello\"")) say(50, "{\"type\":\"challenge\",\"nonce\":\"0123456789abcdef0123456789abcdef\",\"enrolled\":true}");
+  else if (strstr(m, "\"auth\"")) say(50, "{\"type\":\"welcome\",\"paired\":true}");
+  else if (strstr(m, "session.new")) { session_news++; strcat(order, "N"); say(100, "{\"type\":\"turn.end\",\"turn\":\"s1:new\",\"outcome\":\"success\"}"); say(150, "{\"type\":\"reply\",\"text\":\"New session started\"}"); }
+  else if (strstr(m, "\"text\"")) command(m);
+  else if (strstr(m, "audio.start")) { strcat(order, "A"); const char *p = strstr(m, "\"id\":\""); snprintf(rid_seen, sizeof rid_seen, "%.32s", p + 6); }
+  else if (strstr(m, "audio.end")) {
+    messages++;
+    say(900, "{\"type\":\"turn.start\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\"}", rid_seen);
+    say(1000, "{\"type\":\"transcript\",\"text\":\"what is the weather\"}");
+    say(1500, "{\"type\":\"reply\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\",\"text\":\"Sunny\"}", rid_seen);
+    say(1600, "{\"type\":\"turn.end\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\",\"outcome\":\"success\"}", rid_seen);
+  }
+  return n;
+}
+int esp_transport_read(esp_transport_handle_t t, char *buf, int len, int ms) {
+  assert(t && t->open && !lock_depth);
+  if (stop_at && now_us >= stop_at) { stop_at = 0; assert(helper_stop_visible(&ui.helper)); helper_stop(&ui.helper); }
+  if (closed_by_peer) return -1;
+  int k = -1;
+  for (int i = 0; i < queued; i++) if (k < 0 || queue[i].at < queue[k].at) k = i;
+  if (k < 0 || queue[k].at > now_us + ms * 1000LL) { now_us += ms * 1000LL; return 0; }
+  if (queue[k].at > now_us) now_us = queue[k].at;
+  reading = (int)strlen(queue[k].text); assert(reading <= len); memcpy(buf, queue[k].text, (size_t)reading);
+  queue[k] = queue[--queued]; return reading;
+}
+ws_transport_opcodes_t esp_transport_ws_get_read_opcode(esp_transport_handle_t t) { (void)t; return WS_TRANSPORT_OPCODES_TEXT; }
+int esp_transport_ws_get_read_payload_len(esp_transport_handle_t t) { (void)t; return reading; }
+
+/* ---- one spoken message ---- */
+static unsigned char pcm[VOICE_RATE * 2 * 2];
+static double speak(bool cont) {
+  queued = connects = commands = messages = session_news = 0; pcm_bytes = 0; order[0] = 0;
+  ui.helper.cont = cont; ui.helper.state = HV_TRANSCRIBING; ui.helper.want_stop = ui.helper.want_record = false;
+  memset(ui.helper.reply, 0, sizeof ui.helper.reply);
+  int64_t t0 = now_us;
+  send_command_gateway(VOICE_RATE * 2, "test");
+  assert(!lock_depth && !links_alive && !ui.helper.net_busy && !saw_global);
+  return (double)(now_us - t0) / 1e6;
+}
+int main(void) {
+  state = &ui; lock = &lock_word; audio = pcm; now_us = 60000000;
+  int bad = 0;
+  for (scenario = 0; scenario < SCENARIOS; scenario++) for (int cont = 0; cont < 2; cont++) {
+    memset(&ui, 0, sizeof ui);
+    ui.helper.pref[0].think = 2;                                   /* Thinking and a model chosen on the sheet */
+    snprintf(ui.helper.pref[0].model, sizeof ui.helper.pref[0].model, "deep --provider acme");
+    double s = speak(cont);
+    bool ok = messages == 1 && pcm_bytes == sizeof pcm && ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, "Sunny") &&
+              !strcmp(ui.helper.transcript, "what is the weather") && s < 25;
+    if (!ok) bad++;
+    printf("%s %-34s %s: delivered=%d connections=%d order=%s state=%d reply=\"%s\" note=\"%s\" %.1f s\n", ok ? "ok  " : "LOST",
+           names[scenario], cont ? "same chat" : "new chat ", messages, connects, order, (int)ui.helper.state, ui.helper.reply, ui.helper.note, s);
+    /* The settings were tried: what follows in this chat is not held up again (a command never sent gets one try). */
+    double a = speak(true), b = speak(true);
+    if (messages != 1 || a > 13 || b > 13 || (a > 4 && b > 4)) { bad++; printf("LOST ... later messages: %.1f s, %.1f s\n", a, b); }
+  }
+  /* Stop while Hermes keeps the board waiting on a setting: at once, and nothing is sent. */
+  scenario = SILENT; memset(&ui, 0, sizeof ui); ui.helper.pref[0].think = 2; stop_at = now_us + 3000000;
+  double s = speak(true);
+  if (messages || connects != 1 || ui.helper.state != HV_INTERRUPTED || s > 4) { bad++; printf("LOST "); }
+  printf("stop during the settings: sent=%d state=%d %.1f s\n", messages, (int)ui.helper.state, s);
+  return bad != 0;
+}

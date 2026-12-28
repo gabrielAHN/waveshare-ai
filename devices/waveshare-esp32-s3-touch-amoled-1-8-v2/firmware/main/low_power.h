@@ -7,7 +7,8 @@
  *      charge from 8 % is still low power. The 20 % counts with or without USB: a board that is charged
  *      while it sleeps and is unplugged before it wakes gives its first reading on battery.
  * A reading that is missing, not valid or not from a battery never turns it on or off by itself.
- * It is not saved: a restart at 10 % or less on battery turns it on again from the first valid reading.
+ * It is saved (NVS key LOW_POWER_NVS_KEY, one write per change, direct_main.c): after a restart, or the power-off
+ * of a long sleep, a board at 15 % that was not charged is still in low power.
  *
  * While it is on and the board is on battery, power_save.h spends less (dimmer screen, lower frame
  * rate, auto sleep after low_power_auto_sleep_min() minutes). On USB nothing is slowed down.
@@ -18,6 +19,7 @@
 
 #define LOW_POWER_ON_PCT 10
 #define LOW_POWER_OFF_PCT 20
+#define LOW_POWER_NVS_KEY "low_power"
 #define LOW_POWER_AUTO_SLEEP_MIN 1  /* automatic sleep on battery while low (the normal default is 2) */
 
 typedef struct {

@@ -49,11 +49,13 @@ static inline bool ask_tok_char(char c, bool first) {
   return !first && (c == '.' || c == '_' || c == ':' || c == '/' || c == '@' || c == '+' || c == '=' || c == '-');
 }
 /* A model argument is up to four words of plain characters; the only flag allowed is --provider
- * (never --global, --session, --once ...: the board adds --session itself). Not "reset". */
+ * (never --global, --session, --once ...: the board adds --session itself), once and with its value: an
+ * empty one would swallow the board's --session. Not "reset". */
 static inline bool ask_arg_ok(const char *a) {
   size_t n = a ? strlen(a) : 0;
   if (!n || n >= ASK_ARG) return false;
   int words = 0;
+  bool provider = false, value_due = false;
   size_t i = 0;
   while (i < n) {
     size_t s = i;
@@ -61,8 +63,10 @@ static inline bool ask_arg_ok(const char *a) {
     size_t len = i - s;
     if (!len) return false;                         /* double or edge spaces */
     if (len == 10 && !memcmp(a + s, "--provider", 10)) {
-      if (!words) return false;                     /* the model comes first */
+      if (!words || provider) return false;         /* the model comes first */
+      provider = value_due = true;
     } else {
+      value_due = false;
       for (size_t k = 0; k < len; k++) if (!ask_tok_char(a[s + k], k == 0)) return false;
       if (!words && len == 5 && !strncasecmp(a + s, "reset", 5) && i == n) return false;
     }
@@ -70,7 +74,7 @@ static inline bool ask_arg_ok(const char *a) {
     if (words > 4) return false;
     if (i < n) { i++; if (i == n) return false; }   /* a trailing space */
   }
-  return true;
+  return !value_due;
 }
 static inline bool ask_name_ok(const char *s) {
   size_t n = s ? strlen(s) : 0;
@@ -246,8 +250,7 @@ static inline bool ask_ack_done(const ask_ack *a, int64_t now) {
   if (a->got && !a->started && now - a->last_us >= ASK_ACK_GRACE_US) return true;
   return now - a->start_us >= ASK_ACK_TIMEOUT_US;
 }
-/* The command got no usable answer in time: the connection is dropped (a late reply must never land
- * in the chat as the answer to the spoken message). */
+/* The command got no usable answer in time: the connection is dropped and the message goes out on a new one. */
 static inline bool ask_ack_timed_out(const ask_ack *a, int64_t now) {
   return !a->got && !a->prompt && !a->error && now - a->start_us >= ASK_ACK_TIMEOUT_US;
 }
@@ -272,6 +275,16 @@ static inline int ask_frame_kind(const char *type, bool interim) {
 /* Safe to carry on with the spoken message: Hermes answered and its turn (if it opened one) is over, so
  * nothing of the command can still arrive later and be taken for the reply. */
 static inline bool ask_ack_clean(const ask_ack *a) { return a->got && !a->prompt && !a->error && (!a->started || a->ended); }
+/* While the spoken message runs: is this frame a late answer to a settings command? Hermes sends answers to
+ * whichever connection the board has now, so one can still arrive after the reconnect. Its turn is named after
+ * the command's id ("<session>:ask-N", ask_text_json); `waiting` = after a reconnect, our own turn has not started yet, so
+ * a reply, a notice ("That question has expired") or a turn's end (some carry no turn) cannot be ours: the only
+ * notice about a message itself is a too short one, and voice_samples_ok stops those before the send. */
+static inline bool ask_stale_frame(const char *type, const char *turn, bool waiting) {
+  const char *id = strrchr(turn, ':');
+  if (!strncmp(id ? id + 1 : turn, "ask-", 4)) return true;
+  return waiting && (!strcmp(type, "reply") || !strcmp(type, "reply.delta") || !strcmp(type, "notice") || !strcmp(type, "turn.end"));
+}
 static inline bool ask_has(const char *hay, const char *needle) {
   size_t n = strlen(needle);
   for (; *hay; hay++) if (!strncasecmp(hay, needle, n)) return true;

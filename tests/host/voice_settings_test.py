@@ -1,0 +1,28 @@
+"""A Thinking / Model setting never costs the spoken message: the real helper_voice.c against a scripted Hermes
+gateway (voice_settings_harness.c) that answers, refuses, stays silent, asks back, drops the line or answers late."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+FIRMWARE = ROOT / "devices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware"
+
+
+class VoiceSettings(unittest.TestCase):
+    def test_the_message_is_always_delivered_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "voice"
+            subprocess.run(["cc", "-std=gnu11", "-O1", "-g", "-w", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=undefined", f"-I{ROOT / 'tests/host/esp_stubs'}",
+                            f"-I{FIRMWARE / 'main'}", f"-I{ROOT / 'plugins/hermes/firmware'}",
+                            f"-I{ROOT / 'plugins/home_assistant/firmware'}", f"-I{FIRMWARE / 'components/qrcodegen'}",
+                            str(ROOT / "tests/host/voice_settings_harness.c"),
+                            str(FIRMWARE / "components/qrcodegen/qrcodegen.c"), "-lm", "-o", str(binary)], check=True)
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(sum(line.startswith("ok ") for line in run.stdout.splitlines()), 22, run.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

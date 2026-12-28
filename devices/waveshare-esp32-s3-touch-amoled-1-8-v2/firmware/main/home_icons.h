@@ -43,6 +43,9 @@
 #define HI_BODY_Y 12
 #define HI_FADE_MAX 14      /* of 32, a tile one page away */
 enum {HI_ON,HI_LOADING,HI_OFF};
+/* Steps per second of Kotaro's doze while the Ask tile loads. A step repaints the whole icon (80 to 150 ms on the
+ * board) and "Joining Wi-Fi" can last for as long as the network is away, so this stays low. */
+#define HI_DOZE_HZ 1.f
 typedef struct {uint8_t kind,state,mode,accent;uint16_t step,paper;} home_icon_spec;
 typedef struct {float r,g,b;} hi_rgb;
 typedef struct {
@@ -252,7 +255,7 @@ static inline void hi_pass(uint16_t*p,int bx,const hi_ctx*k,int stage){
 }
 static inline void hi_kotaro(uint16_t*p,int bx,const hi_ctx*k,int state){
  bot_pose b;memset(&b,0,sizeof b);
- float t=state==HI_LOADING?(float)k->step*(1.f/12.f):.6f;
+ float t=state==HI_LOADING?(float)k->step*(1.f/HI_DOZE_HZ):.6f;
  b.t=t;b.mood_t=t;b.shadow=true;b.grey=state==HI_OFF;
  b.mood=state==HI_OFF?BOT_SLEEP:(state==HI_LOADING?BOT_LOADING:BOT_IDLE);
  b.look=BOT_LOOK_PLAIN;b.u=.86f;b.cx=(float)bx+HI_CX;b.cy=(float)HI_Y+102.f;b.gaze=0;
@@ -354,12 +357,16 @@ static inline bool home_icon_build(uint16_t*frame,int i,const home_icon_spec*sp)
 static inline bool home_icon_ready(int i,const home_icon_spec*sp){
  return home_icon_storage()&&i>=0&&i<HOME_TILES&&home_icon_slot[i].valid&&home_icon_slot[i].key==home_icon_key(sp);
 }
+/* Good enough while the strip moves: the box is right but for the doze step (a step waits for the strip to rest). */
+static inline bool home_icon_usable(int i,const home_icon_spec*sp,bool moving){
+ return home_icon_ready(i,sp)||(moving&&home_icon_storage()&&i>=0&&i<HOME_TILES&&home_icon_slot[i].valid&&(uint32_t)home_icon_slot[i].key==(uint32_t)home_icon_key(sp));
+}
 static inline bool home_icon_visible(int i,int tile,int drag){int x=(i-tile)*368+drag;return x<368&&x+368>0;}
 /* Before a frame is painted: finish the box of every tile in view. Returns the boxes painted. Never a
  * neighbour's: painting one takes longer than several frames, and this runs in the middle of a swipe. */
 static inline int home_icons_prepare(uint16_t*frame,const home_icon_spec*sp,int tile,int drag){
  int built=0;
- for(int i=0;i<HOME_TILES;i++)if(home_icon_visible(i,tile,drag)&&!home_icon_ready(i,&sp[i])&&home_icon_build(frame,i,&sp[i]))built++;
+ for(int i=0;i<HOME_TILES;i++)if(home_icon_visible(i,tile,drag)&&!home_icon_usable(i,&sp[i],drag!=0)&&home_icon_build(frame,i,&sp[i]))built++;
  return built;
 }
 /* While the screen is still: paint one missing box, the nearest tile first, on `canvas` (a frame nobody is
@@ -367,7 +374,7 @@ static inline int home_icons_prepare(uint16_t*frame,const home_icon_spec*sp,int 
 static inline int home_icons_idle(uint16_t*canvas,const home_icon_spec*sp,int tile){
  for(int d=0;d<HOME_TILES;d++)for(int sgn=1;sgn>=-1;sgn-=2){
   int i=tile+sgn*d;
-  if(i<0||i>=HOME_TILES||home_icon_ready(i,&sp[i]))continue;
+  if(i<0||i>=HOME_TILES||home_icon_usable(i,&sp[i],i==tile))continue;  /* the shown tile's doze is the frame's job */
   return home_icon_build(canvas,i,&sp[i])?i:-1;
  }
  return -1;
@@ -378,7 +385,7 @@ static inline void home_icon_put(uint16_t*p,int i,int x,const home_icon_spec*sp)
  int x0=bx<0?0:bx,x1=bx+HI_BOX>368?368:bx+HI_BOX;
  if(x0>=x1)return;
  uint32_t paper=hi_spread(sp->paper);
- if(!home_icon_ready(i,sp)){
+ if(!home_icon_usable(i,sp,x!=0)){
   home_icon_draw(p,bx,sp);
   if(fade)for(int y=0;y<HI_BOX;y++){
    uint16_t*row=p+(HI_Y+y)*368+x0;

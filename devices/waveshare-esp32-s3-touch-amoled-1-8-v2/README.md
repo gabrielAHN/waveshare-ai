@@ -89,7 +89,7 @@ Battery auto-sleep does not interrupt Ask recording/work.
 At 10 % or less on battery the board switches to low power and shows a small battery icon with the
 percentage at the top right of every page (not over a sign-in QR code). It stays on until the battery has been charged: plugging in
 USB turns the icon into a charging one, and low power ends only once the battery is back at 20 %, so
-unplugging at 12 % is still low power. A restart at 10 % or less on battery turns it on again. While
+unplugging at 12 % is still low power. The board remembers it across a restart. While
 it is on and the board is on battery:
 
 | Idle | Board |

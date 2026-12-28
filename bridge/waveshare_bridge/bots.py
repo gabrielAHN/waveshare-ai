@@ -234,7 +234,7 @@ def valid_model_name(name):
 
 
 def valid_model_arg(arg):
-    """Up to four plain words; the only flag is ``--provider``; never ``reset``."""
+    """Up to four plain words; the only flag is ``--provider``, once and with its value; never ``reset``."""
     if type(arg) is not str or not 1 <= len(arg) <= MODEL_ARG - 1 or not arg.isascii():
         return False
     words = arg.split(' ')
@@ -242,7 +242,7 @@ def valid_model_arg(arg):
         return False
     for i, w in enumerate(words):
         if w == '--provider':
-            if i == 0:
+            if i == 0 or i == len(words) - 1 or '--provider' in words[:i]:
                 return False
         elif not _ARG_WORD.fullmatch(w):
             return False
