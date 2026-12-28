@@ -152,8 +152,10 @@ static int wifi_ps=-1;      /* worker only: 1 always on, 0 dozing, -1 radio stop
 void home_wifi_fast(bool fast){__atomic_store_n(&wifi_fast_req,fast,__ATOMIC_RELEASE);}
 static void wifi_ps_apply(void){
  int fast=__atomic_load_n(&wifi_fast_req,__ATOMIC_ACQUIRE);if(!wifi_started||wifi_ps<0||wifi_ps==fast)return;
- esp_err_t e=esp_wifi_set_ps(fast?WIFI_PS_NONE:WIFI_PS_MIN_MODEM);wifi_ps=fast;
- ESP_LOGI("home_wifi","WIFI_PS %s code=%d",fast?"none":"min_modem",e);
+ static esp_err_t last=ESP_OK;  /* a failure is retried on the next pass and logged once */
+ esp_err_t e=esp_wifi_set_ps(fast?WIFI_PS_NONE:WIFI_PS_MIN_MODEM);if(e==ESP_OK)wifi_ps=fast;
+ if(e==ESP_OK||e!=last)ESP_LOGI("home_wifi","WIFI_PS %s code=%d",fast?"none":"min_modem",e);
+ last=e;
 }
 /* WGS1: gestures replayed as touch samples (bots_command.h, gesture_replay.h). */
 static gesture_cmd_parser gesture_parser;
@@ -228,7 +230,7 @@ static void status(const char*text,bool connected){
 }
 static bool connect_saved(const home_credentials*c){
  /* RAM-only driver config prevents a second hidden persistent password. */
- esp_wifi_disconnect();esp_wifi_stop();if(esp_wifi_set_mode(WIFI_MODE_STA)!=ESP_OK)return false;int discarded;while(xQueueReceive(events,&discarded,0)==pdTRUE){}
+ esp_wifi_disconnect();esp_wifi_stop();wifi_ps=-1;if(esp_wifi_set_mode(WIFI_MODE_STA)!=ESP_OK)return false;int discarded;while(xQueueReceive(events,&discarded,0)==pdTRUE){}
  wifi_config_t config={0};memcpy(config.sta.ssid,c->ssid,strlen(c->ssid));memcpy(config.sta.password,c->password,strlen(c->password));
  config.sta.pmf_cfg.capable=true;config.sta.sae_pwe_h2e=WPA3_SAE_PWE_BOTH;
  esp_err_t e=esp_wifi_set_config(WIFI_IF_STA,&config);wipe(&config,sizeof config);

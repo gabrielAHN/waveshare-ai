@@ -387,6 +387,36 @@ def test_a_restarting_gateway_keeps_its_sessions_for_a_while():
     assert roster.rows() is None
 
 
+def test_the_first_request_after_a_long_pause_waits_for_the_gateways():
+    now, count = [100.0], [0]
+
+    async def fetch(home):
+        count[0] += 1
+        await asyncio.sleep(0.1)
+        return [{"id": f"s{count[0]}", "status": "working"}]
+    roster = core.GatewayRoster(fetch=fetch, homes=lambda: ["a"], clock=lambda: now[0])
+    assert roster.rows()[0]["id"] == "s1"
+    _settle(roster)
+    now[0] += core.ROSTER_KEEP_SECONDS * 10
+    assert roster.rows()[0]["id"] == "s2"
+
+
+def test_a_failed_thread_start_is_retried(monkeypatch):
+    now = [100.0]
+
+    async def fetch(home):
+        return [{"id": "s1", "status": "working"}]
+    roster = core.GatewayRoster(fetch=fetch, homes=lambda: ["a"], clock=lambda: now[0])
+    with monkeypatch.context() as patch:
+        def refuse(self):
+            raise RuntimeError("can't start new thread")
+        patch.setattr(core.threading.Thread, "start", refuse)
+        started = time.monotonic()
+        assert roster.rows() is None and time.monotonic() - started < 0.5
+    now[0] += core.ROSTER_TTL_SECONDS
+    assert len(roster.rows()) == 1
+
+
 @pytest.mark.parametrize("state,supervisor,dialled", [
     ("ready", "launchd", True), ("ready", "none", False), ("absent", None, False)])
 def test_only_a_supervised_gateway_is_dialled(monkeypatch, tmp_path, state, supervisor, dialled):

@@ -416,7 +416,7 @@ def session_hash(sid: str) -> str:
 # background thread asks the gateways, and a request only ever reads what that thread last found.
 ROSTER_TTL_SECONDS = 4.0    # pause between two rounds of asking
 ROSTER_HOME_SECONDS = 6.0   # budget for one gateway
-ROSTER_WAIT_SECONDS = 2.0   # only requests before the first round is done wait, at most this long
+ROSTER_WAIT_SECONDS = 2.0   # a request waits for a running round only when nothing recent is known
 ROSTER_KEEP_SECONDS = 20.0  # a gateway that restarts or times out keeps its sessions this long
 
 
@@ -456,7 +456,7 @@ class GatewayRoster:
     def __init__(self, *, fetch=None, homes=None, clock=time.monotonic):
         self._fetch, self._homes, self._clock = fetch or _gateway_sessions, homes or _profile_homes, clock
         self._lock = threading.Lock()
-        self._first = threading.Event()
+        self._round = threading.Event()  # set when the latest round is over
         self._busy = False
         self._done_at: Optional[float] = None
         self._known: Dict[Any, tuple] = {}  # home -> (time of the answer, rows)
@@ -465,14 +465,28 @@ class GatewayRoster:
         """Sessions of all gateways that answered lately; None when none did."""
         with self._lock:
             due = not self._busy and (self._done_at is None or self._clock() - self._done_at >= ROSTER_TTL_SECONDS)
-            self._busy = self._busy or due
+            if due:
+                self._busy, self._round = True, threading.Event()
+            running, known = self._round, bool(self._fresh())
         if due:
-            threading.Thread(target=self._refresh, name="waveshare-roster", daemon=True).start()
-        self._first.wait(ROSTER_WAIT_SECONDS)
+            try:
+                threading.Thread(target=self._refresh, name="waveshare-roster", daemon=True).start()
+            except RuntimeError:  # no thread to be had: try again after the usual pause
+                self._end_round()
+        if not known:
+            running.wait(ROSTER_WAIT_SECONDS)
         with self._lock:
-            now = self._clock()
-            fresh = [rows for at, rows in self._known.values() if now - at < ROSTER_KEEP_SECONDS]
+            fresh = self._fresh()
         return [row for rows in fresh for row in rows] if fresh else None
+
+    def _fresh(self) -> list:
+        now = self._clock()
+        return [rows for at, rows in self._known.values() if now - at < ROSTER_KEEP_SECONDS]
+
+    def _end_round(self) -> None:
+        with self._lock:
+            self._busy, self._done_at = False, self._clock()
+            self._round.set()
 
     def _refresh(self) -> None:
         import asyncio
@@ -481,9 +495,7 @@ class GatewayRoster:
         except Exception as exc:  # noqa: BLE001 — a Hermes without this client keeps the in-process roster
             logger.debug("gateway roster unavailable: %s", type(exc).__name__)
         finally:
-            with self._lock:
-                self._busy, self._done_at = False, self._clock()
-            self._first.set()
+            self._end_round()
 
     async def _ask_all(self) -> None:
         import asyncio

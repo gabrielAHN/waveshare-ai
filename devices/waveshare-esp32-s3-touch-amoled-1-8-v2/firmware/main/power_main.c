@@ -41,7 +41,7 @@ static struct {
   int64_t start_us, light_us, test_until_us;
   uint32_t cycles;
   int vbat0, pct0;
-  bool test, wifi_off, light_err, off_failed, boot_wake;
+  bool test, wifi_off, light_err, off_failed;
 } sl;
 static int vbus_state = -1;  /* power_pmu_vbus(): 1 USB, 0 battery, -1 unknown (other tasks read it atomically) */
 static bool ask_flag;        /* an Ask turn is recording or running, refreshed by this task */
@@ -226,7 +226,6 @@ static void light_cycle(int ms) {
     sl.light_us += t1 - t0;
     sl.cycles++;
     usb_dirty = true;
-    sl.boot_wake = esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_GPIO);
     return;
   }
   if (!sl.light_err) ESP_LOGW(TAG, "POWER_LIGHT_SLEEP err=%s", esp_err_to_name(e));
@@ -354,12 +353,10 @@ static void power_task(void *arg) {
     ask_state(&busy, &turn);
     STORE(ask_flag, turn);
     int64_t idle = now - LOAD(last_input_us);
-    bool boot = boot_down() || (asleep && sl.boot_wake);  /* a tap shorter than one pass is still a press */
-    sl.boot_wake = false;
     sleep_in in = {asleep, vbus_state == 1, vbus_state >= 0, busy, turn,
                    asleep ? (uint32_t)((now - sl.start_us) / 1000) : 0u,
                    idle <= 0 ? 0u : (idle / 1000 > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)(idle / 1000)),
-                   WAVESHARE_AI_AUTO_SLEEP_MIN, asleep && sl.test, boot,
+                   WAVESHARE_AI_AUTO_SLEEP_MIN, asleep && sl.test, boot_down(),
                    !panel_is_on() && LOAD(parked) && home_wifi_is_asleep(), sl.off_failed ? 0 : WAVESHARE_AI_SLEEP_OFF_MIN,
                    asleep ? sl.pct0 : -1};
     sleep_out d = sleep_decide(&in);
