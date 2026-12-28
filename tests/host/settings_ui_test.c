@@ -41,7 +41,8 @@ static void check_label(int tab,const char*name,const char*signed_in,const char*
  settings_record rec;memset(&rec,0,sizeof rec);set_rec=&rec;assert(home_render(&s,px,SPARKLES_PIXELS));set_rec=NULL;
  bool title=false,caption=false;
  for(int j=0;j<rec.count;j++){
-  if(!strcmp(rec.t[j].text,name)&&rec.t[j].y<56&&rec.t[j].scale==2)title=true;  /* the big font: every provider name fits left of the low power icon */
+  /* Drawn whole, left of the low power icon: in the big font up to 14 characters ("Home Assistant"), else in the small one. */
+  if(!strcmp(rec.t[j].text,name)&&rec.t[j].y<56&&rec.t[j].scale==(n<=14?2:1))title=true;
   if(!strcmp(rec.t[j].text,signed_in))caption=true;
  }
  assert(title&&caption);

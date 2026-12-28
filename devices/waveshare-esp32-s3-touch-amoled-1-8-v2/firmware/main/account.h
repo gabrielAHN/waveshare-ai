@@ -11,7 +11,8 @@
  * (tests/run_host_tests.sh). Missing = "Hermes" / "Home Assistant".
  *
  * Printable ASCII (the 9 px font draws nothing else), 1..WAVESHARE_AI_ACCOUNT_NAME_MAX characters: a
- * 16-glyph title is the widest that fits the rounded top edge at the big text size. Up to
+ * title of up to 14 characters is drawn in the big text size, a longer one in the small size, so that it
+ * stays left of the low power icon (set_title in home_render.h). Up to
  * WAVESHARE_AI_ACCOUNT_CAPTION_MAX characters the signed-in row reads "<label>: signed in as" next to its
  * "Sign out" hint; a longer label drops out of that one caption ("Signed in as") so nothing overlaps. */
 #include "plugins.h"
