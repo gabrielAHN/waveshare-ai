@@ -275,28 +275,6 @@ static inline int ask_frame_kind(const char *type, bool interim) {
 /* Safe to carry on with the spoken message: Hermes answered and its turn (if it opened one) is over, so
  * nothing of the command can still arrive later and be taken for the reply. */
 static inline bool ask_ack_clean(const ask_ack *a) { return a->got && !a->prompt && !a->error && (!a->started || a->ended); }
-/* While the spoken message runs: is this frame a late answer to a settings command? Hermes sends answers to
- * whichever connection the board has now, so one can still arrive after the reconnect. Its turn is named after
- * the command's id ("<session>:ask-N", ask_text_json); `waiting` = after a reconnect, our own turn has not started yet, so
- * a reply, a notice ("That question has expired") or a turn's end (some carry no turn) cannot be ours: the only
- * notice about a message itself is a too short one, and voice_samples_ok stops those before the send. */
-static inline bool ask_stale_frame(const char *type, const char *turn, bool waiting) {
-  const char *id = strrchr(turn, ':');
-  if (!strncmp(id ? id + 1 : turn, "ask-", 4)) return true;
-  return waiting && (!strcmp(type, "reply") || !strcmp(type, "reply.delta") || !strcmp(type, "notice") || !strcmp(type, "turn.end"));
-}
-/* A frame of an OLDER spoken message (one the board gave up on: its connection dropped, say) that Hermes still finished:
- * its turn is named after another request id of this board (gw_request_id: 32 hex digits). `joined` = the turn that began
- * on this connection after our message went out: Hermes puts messages that wait together into one turn, named after the
- * first of them, so that one answers ours too. Turns named otherwise ("new", "cancel", none) are never held back. */
-static inline bool ask_old_frame(const char *turn, const char *rid, const char *joined) {
-  const char *id = strrchr(turn, ':');
-  id = id ? id + 1 : turn;
-  return strlen(id) == 32 && strspn(id, "0123456789abcdef") == 32 && strcmp(id, rid) && strcmp(id, joined);
-}
-/* The older turn is over and ours never began (Hermes can also hand a message to the running turn: its "steer" mode):
- * after this long its answer is the only one there will be, and it is shown. */
-#define ASK_OLD_GRACE_US (30LL * 1000 * 1000)
 static inline bool ask_has(const char *hay, const char *needle) {
   size_t n = strlen(needle);
   for (; *hay; hay++) if (!strncasecmp(hay, needle, n)) return true;

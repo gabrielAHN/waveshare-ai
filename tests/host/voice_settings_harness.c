@@ -1,12 +1,14 @@
 /* The real helper_voice.c against a scripted Hermes gateway (tests/host/voice_settings_test.py builds it with the
  * stand-in ESP headers in tests/host/esp_stubs). Rule under test: whatever Hermes does with a Thinking / Model
  * command, the spoken message is delivered exactly once and the reply on screen is the reply to the message; Stop before
- * the message is handed over sends nothing; an older message's late answer is not shown as this one's. */
+ * the message is handed over sends nothing; an older message's late answer is never on the screen, not even for a moment
+ * (gateway_traces.h: replayed recordings of a real Hermes). */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #define CONFIG_WAVESHARE_AI_GATEWAY_PORT 8443
 #include "helper_voice.c"
+#include "gateway_traces.h"
 
 enum { OK, SILENT, PROMPT, NO_END, ERROR_FRAME, DROP, REFUSED, LATE, LATE_NO_TURN, SECOND_SILENT, LATE_NOTICE, SCENARIOS };
 static const char *const names[] = {"ok", "never answers", "asks for a confirmation", "turn.end lost", "error frame",
@@ -50,13 +52,21 @@ static home_ui ui;
 static int scenario, links_alive, connects, commands, messages, session_news, reading;
 static size_t pcm_bytes;
 static int64_t stop_at;   /* the user presses Stop then */
-static int stop_on_connect, fail_on_connect, stop_on_frame, frames, cancels;   /* ... or during that connection / PCM frame */
+static int stop_on_connect, fail_on_connect, fail_from, stop_on_frame, frames, cancels;   /* ... or during that connection / PCM frame */
 static void press_stop(void) { assert(helper_stop_visible(&ui.helper)); helper_stop(&ui.helper); }
 /* What Hermes does with the message itself: its own turn at once, or an older message's turn is still running there. */
-enum { NOW, OLD_ENDS, OLD_LAST, MERGED, STEERED, OLD_ONLY_STOPPED, TURNS };
-static const char *const turns[] = {"own turn", "older turn ends first", "older turn ends after ours", "merged into an older waiting message", "handed to the running turn", "stopped with the older turn"};
+enum { NOW, OLD_ENDS, OLD_LAST, QUEUED, STEERED, OLD_ONLY_STOPPED, OURS_FAILS, TURNS, TRACE };
+static const char *const turns[] = {"own turn", "older turn ends first", "older turn ends after ours", "an older waiting message runs first", "handed to the running turn", "stopped with the older turn", "older turn ends, ours fails"};
 static int turn_mode;
 #define OLD_ID "0123456789abcdef00000000000000aa"
+static const trace_case *trace;
+static int wrong_shown;   /* text that is not the answer to this message was on the screen */
+static void look(void) {
+  static const char *const never[] = {"Old", "New session", "Reasoning effort", "Model switched", "Interrupting", "Queued for", "Steered into", "Stopped."};
+  const char *r = ui.helper.reply, *q = strstr(r, "question ");
+  for (unsigned i = 0; i < sizeof never / sizeof *never; i++) if (strstr(r, never[i])) wrong_shown++;
+  if (q && turn_mode == TRACE && q[9] && atoi(q + 9) != trace->ours) wrong_shown++;
+}
 static bool closed_by_peer, saw_global;
 static char order[256], rid_seen[40];
 static struct { int64_t at; char text[256]; } queue[32];
@@ -79,7 +89,7 @@ int esp_transport_connect(esp_transport_handle_t t, const char *h, int port, int
   if (scenario != LATE && scenario != LATE_NO_TURN && scenario != LATE_NOTICE) queued = 0;
   t->open = true; closed_by_peer = false; connects++; now_us += 300000;
   if (connects == stop_on_connect) press_stop();
-  if (connects == fail_on_connect) return -1;
+  if (connects == fail_on_connect || (fail_from && connects >= fail_from)) return -1;
   return 0;
 }
 int esp_transport_close(esp_transport_handle_t t) { t->open = false; return 0; }
@@ -116,19 +126,54 @@ int esp_transport_ws_send_raw(esp_transport_handle_t t, int op, const char *b, i
   if (strstr(m, "\"hello\"")) say(50, "{\"type\":\"challenge\",\"nonce\":\"0123456789abcdef0123456789abcdef\",\"enrolled\":true}");
   else if (strstr(m, "\"auth\"")) say(50, "{\"type\":\"welcome\",\"paired\":true}");
   else if (strstr(m, "session.new")) { session_news++; strcat(order, "N"); say(100, "{\"type\":\"turn.end\",\"turn\":\"s1:new\",\"outcome\":\"success\"}"); say(150, "{\"type\":\"reply\",\"text\":\"New session started\"}"); }
+  else if (strstr(m, "\"cancel\"") && turn_mode == TRACE) cancels++;   /* its effect is in the recording */
   else if (strstr(m, "\"cancel\"")) { cancels++; queued = 0; say(100, "{\"type\":\"turn.end\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\",\"outcome\":\"cancelled\"}", turn_mode == OLD_ONLY_STOPPED ? OLD_ID : rid_seen); }
   else if (strstr(m, "\"text\"")) command(m);
   else if (strstr(m, "audio.start")) { strcat(order, "A"); const char *p = strstr(m, "\"id\":\""); snprintf(rid_seen, sizeof rid_seen, "%.32s", p + 6); }
   else if (strstr(m, "audio.end")) {
     messages++;
+    if (turn_mode == TRACE) {
+      if (trace->stop_ms) stop_at = now_us + trace->stop_ms * 1000LL;
+      for (int i = 0; i < trace->n; i++) {
+        const trace_frame *f = &trace->f[i];
+        char id[72] = "", text[160]; size_t o = 0;
+        if (f->turn == trace->ours) snprintf(id, sizeof id, "0123456789abcdef0123456789abcdef:%s", rid_seen);
+        else if (f->turn < 0) snprintf(id, sizeof id, "0123456789abcdef0123456789abcdef:cancel");
+        else if (f->turn) snprintf(id, sizeof id, "0123456789abcdef0123456789abcdef:0123456789abcdef%016x", f->turn);
+        for (const char *p = f->text; *p; p++) { if (*p == '"') text[o++] = '\\'; text[o++] = *p; }
+        text[o] = 0;
+        say(f->ms, "{\"type\":\"%s\"%s%s%s%s%s%s,\"text\":\"%s\"}", f->kind, id[0] ? ",\"turn\":\"" : "", id, id[0] ? "\"" : "",
+            f->outcome[0] ? ",\"outcome\":\"" : "", f->outcome, f->outcome[0] ? "\"" : "", text);
+      }
+      return n;
+    }
+    /* The board came back on a new connection: the older turn's replies carry no turn any more, its end still does. */
     const char *old = "0123456789abcdef0123456789abcdef:" OLD_ID;
-    if (turn_mode == OLD_ENDS || turn_mode == OLD_LAST || turn_mode == STEERED) {
-      say(100, "{\"type\":\"reply.delta\",\"turn\":\"%s\",\"text\":\"Old ans\"}", old);
-      say(200, "{\"type\":\"reply\",\"turn\":\"%s\",\"text\":\"Old answer\"}", old);
+    if (turn_mode == OLD_ENDS || turn_mode == OLD_LAST || turn_mode == QUEUED || turn_mode == OURS_FAILS) {
+      say(100, "{\"type\":\"reply.delta\",\"text\":\"Old ans\"}");
+      say(200, "{\"type\":\"reply\",\"text\":\"Old answer\"}");
       say(turn_mode == OLD_LAST ? 1550 : 300, "{\"type\":\"turn.end\",\"turn\":\"%s\",\"outcome\":\"success\"}", old);
     }
+    if (turn_mode == QUEUED) {   /* one more given-up message was waiting before ours: a whole turn of its own */
+      say(400, "{\"type\":\"turn.start\",\"turn\":\"%.63sbb\"}", old);
+      say(500, "{\"type\":\"transcript\",\"text\":\"tell me a joke\"}");
+      say(600, "{\"type\":\"reply\",\"turn\":\"%.63sbb\",\"text\":\"Older answer\"}", old);
+      say(700, "{\"type\":\"turn.end\",\"turn\":\"%.63sbb\",\"outcome\":\"success\"}", old);
+    }
+    if (turn_mode == STEERED) {
+      say(500, "{\"type\":\"transcript\",\"text\":\"what is the weather\"}");
+      say(510, "{\"type\":\"reply\",\"text\":\"Steered into current run\"}");
+      say(4000, "{\"type\":\"reply\",\"text\":\"Old answer\"}");
+      say(9000, "{\"type\":\"reply\",\"text\":\"Both answered\"}");
+      say(9100, "{\"type\":\"turn.end\",\"turn\":\"%s\",\"outcome\":\"success\"}", old);
+    }
     if (turn_mode == STEERED || turn_mode == OLD_ONLY_STOPPED) return n;
-    if (turn_mode == MERGED) snprintf(rid_seen, sizeof rid_seen, OLD_ID);
+    if (turn_mode == OURS_FAILS) {
+      say(900, "{\"type\":\"turn.start\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\"}", rid_seen);
+      say(1000, "{\"type\":\"transcript\",\"text\":\"what is the weather\"}");
+      say(1600, "{\"type\":\"turn.end\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\",\"outcome\":\"error\"}", rid_seen);
+      return n;
+    }
     say(900, "{\"type\":\"turn.start\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\"}", rid_seen);
     say(1000, "{\"type\":\"transcript\",\"text\":\"what is the weather\"}");
     say(1500, "{\"type\":\"reply\",\"turn\":\"0123456789abcdef0123456789abcdef:%s\",\"text\":\"Sunny\"}", rid_seen);
@@ -138,6 +183,7 @@ int esp_transport_ws_send_raw(esp_transport_handle_t t, int op, const char *b, i
 }
 int esp_transport_read(esp_transport_handle_t t, char *buf, int len, int ms) {
   assert(t && t->open && !lock_depth);
+  look();
   if (stop_at && now_us >= stop_at) { stop_at = 0; press_stop(); }
   if (closed_by_peer) return -1;
   int k = -1;
@@ -145,7 +191,8 @@ int esp_transport_read(esp_transport_handle_t t, char *buf, int len, int ms) {
   if (k < 0 || queue[k].at > now_us + ms * 1000LL) { now_us += ms * 1000LL; return 0; }
   if (queue[k].at > now_us) now_us = queue[k].at;
   reading = (int)strlen(queue[k].text); assert(reading <= len); memcpy(buf, queue[k].text, (size_t)reading);
-  queue[k] = queue[--queued]; return reading;
+  memmove(&queue[k], &queue[k + 1], (size_t)(--queued - k) * sizeof *queue);   /* frames of one moment keep their order */
+  return reading;
 }
 ws_transport_opcodes_t esp_transport_ws_get_read_opcode(esp_transport_handle_t t) { (void)t; return WS_TRANSPORT_OPCODES_TEXT; }
 int esp_transport_ws_get_read_payload_len(esp_transport_handle_t t) { (void)t; return reading; }
@@ -156,8 +203,10 @@ static double speak(bool cont) {
   queued = connects = commands = messages = session_news = frames = cancels = 0; pcm_bytes = 0; order[0] = 0;
   ui.helper.cont = cont; ui.helper.state = HV_TRANSCRIBING; ui.helper.want_stop = ui.helper.want_record = false;
   memset(ui.helper.reply, 0, sizeof ui.helper.reply);
+  wrong_shown = 0;
   int64_t t0 = now_us;
   send_command_gateway(VOICE_RATE * 2, "test");
+  look();
   assert(!lock_depth && !links_alive && !ui.helper.net_busy && !saw_global);
   return (double)(now_us - t0) / 1e6;
 }
@@ -169,7 +218,7 @@ int main(void) {
     ui.helper.pref[0].think = 2;                                   /* Thinking and a model chosen on the sheet */
     snprintf(ui.helper.pref[0].model, sizeof ui.helper.pref[0].model, "deep --provider acme");
     double s = speak(cont);
-    bool ok = messages == 1 && pcm_bytes == sizeof pcm && ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, "Sunny") &&
+    bool ok = messages == 1 && !wrong_shown && pcm_bytes == sizeof pcm && ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, "Sunny") &&
               !strcmp(ui.helper.transcript, "what is the weather") && s < 25;
     if (!ok) bad++;
     printf("%s %-34s %s: delivered=%d connections=%d order=%s state=%d reply=\"%s\" note=\"%s\" %.1f s\n", ok ? "ok  " : "LOST",
@@ -192,16 +241,42 @@ int main(void) {
     printf("stop %s: sent=%d state=%d note=\"%s\" %.1f s\n", k == 0 ? "during the reconnect" : k == 1 ? "during a failing reconnect" : k == 2 ? "during the upload after a reconnect" : "during the upload",
            messages, (int)ui.helper.state, ui.helper.note, s);
   }
+  /* The reconnect fails once: one more try delivers the message. It keeps failing: the screen says so. */
+  for (int k = 0; k < 2; k++) {
+    memset(&ui, 0, sizeof ui); scenario = SILENT; ui.helper.pref[0].think = 2;
+    if (k) fail_from = 2; else fail_on_connect = 2;
+    s = speak(true); fail_from = fail_on_connect = 0;
+    bool ok = connects == 3 && (k ? !messages && ui.helper.state == HV_ERROR && !strcmp(ui.helper.note, "Hermes unreachable")
+                                  : messages == 1 && ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, "Sunny"));
+    if (!ok) { bad++; printf("LOST "); }
+    printf("reconnect fails %s: sent=%d state=%d note=\"%s\" %.1f s\n", k ? "every time" : "once", messages, (int)ui.helper.state, ui.helper.note, s);
+  }
   /* An older message's turn is still running in Hermes, with and without settings and a reconnect before ours. */
   for (turn_mode = NOW; turn_mode < TURNS; turn_mode++) for (int k = 0; k < 3; k++) {
     memset(&ui, 0, sizeof ui); scenario = k == 2 ? SILENT : OK; if (k) ui.helper.pref[0].think = 2;
     if (turn_mode == OLD_ONLY_STOPPED) stop_at = now_us + (k == 2 ? 15000000 : 5000000);
     s = speak(true); stop_at = 0;
-    const char *want = turn_mode == STEERED ? "Old answer" : "Sunny";
-    bool ok = messages == 1 && (turn_mode == OLD_ONLY_STOPPED ? ui.helper.state == HV_INTERRUPTED && cancels == 1 && s < 17
-                                                              : ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, want) && s < (turn_mode == STEERED ? 45 : 14));
+    const char *want = turn_mode == STEERED ? "Both answered" : "Sunny";
+    bool ok = messages == 1 && !wrong_shown;
+    if (turn_mode == OLD_ONLY_STOPPED) ok &= ui.helper.state == HV_INTERRUPTED && cancels == 1 && s < 17;
+    else if (turn_mode == OURS_FAILS) ok &= ui.helper.state == HV_ERROR && !ui.helper.reply[0] && !strcmp(ui.helper.note, "Hermes could not finish") && s < 14;
+    else ok &= ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, want) && !strcmp(ui.helper.transcript, "what is the weather") && s < (turn_mode == STEERED ? 25 : 14);
     if (!ok) { bad++; printf("LOST "); }
     printf("%s, %s: sent=%d state=%d reply=\"%s\" %.1f s\n", turns[turn_mode], k == 0 ? "no settings" : k == 1 ? "settings" : "settings and a reconnect", messages, (int)ui.helper.state, ui.helper.reply, s);
+  }
+  /* The recordings of a real gateway, with and without a setting that made the board reconnect first. */
+  turn_mode = TRACE;
+  for (unsigned i = 0; i < sizeof traces / sizeof *traces; i++) for (int k = 0; k < 2; k++) {
+    trace = &traces[i]; memset(&ui, 0, sizeof ui); scenario = k ? SILENT : OK; if (k) ui.helper.pref[0].think = 2;
+    s = speak(true); stop_at = 0;
+    char said[24]; snprintf(said, sizeof said, "question %d", trace->ours);
+    double end = trace->f[trace->n - 1].ms / 1000.0;
+    bool ok = messages == 1 && !wrong_shown;
+    if (trace->stop_ms) ok &= ui.helper.state == HV_INTERRUPTED && cancels == 1;
+    else ok &= ui.helper.state == HV_DONE && strstr(ui.helper.reply, trace->want) && !strcmp(ui.helper.transcript, said) && s < end + (k ? 16 : 5);
+    if (!ok) { bad++; printf("LOST "); }
+    printf("recorded (%s%s): state=%d wrong=%d transcript=\"%s\" reply=\"%s\" %.1f s\n", trace->name, k ? ", after a reconnect" : "", (int)ui.helper.state,
+           wrong_shown, ui.helper.transcript, ui.helper.reply, s);
   }
   return bad != 0;
 }
