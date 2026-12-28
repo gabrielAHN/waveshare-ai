@@ -522,10 +522,12 @@ def _default_rpc(method: str, params: dict) -> Optional[dict]:
         owned, local = _roster.rows(), _local_rpc(method, params)
         if owned is None:
             return local
-        seen = {row.get("id") for row in owned if isinstance(row, dict)}
         rows = (local or {}).get("sessions")
-        return {"sessions": owned + [row for row in rows if isinstance(row, dict) and row.get("id") not in seen]
-                if isinstance(rows, list) else owned}
+        rows = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        here, seen = {row.get("id") for row in rows}, {row.get("id") for row in owned if isinstance(row, dict)}
+        # Only this process can answer session.status for its own sessions; asking for others just logs a warning.
+        return {"sessions": [{**row, "elsewhere": row.get("id") not in here} for row in owned if isinstance(row, dict)]
+                + [row for row in rows if row.get("id") not in seen]}
     return _local_rpc(method, params)
 
 
@@ -558,7 +560,7 @@ def usage_snapshot(*, include_tokens: bool, rpc=_default_rpc) -> Dict[str, Any]:
         item: Dict[str, Any] = {"id": session_hash(sid), "status": status,
                                 "working": status == "working", "provider": None}
         if include_tokens and status == "working":
-            status_result = rpc("session.status", {"session_id": sid})
+            status_result = None if row.get("elsewhere") is True else rpc("session.status", {"session_id": sid})
             output = (status_result or {}).get("output")
             item["tokens"] = parse_status_tokens(output)
             item["provider"] = parse_status_provider(output)

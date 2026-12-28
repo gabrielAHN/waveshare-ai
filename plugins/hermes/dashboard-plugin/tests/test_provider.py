@@ -401,6 +401,23 @@ def test_the_first_request_after_a_long_pause_waits_for_the_gateways():
     assert roster.rows()[0]["id"] == "s2"
 
 
+def test_status_is_only_asked_for_the_dashboards_own_sessions(monkeypatch):
+    asked = []
+
+    def local(method, params):
+        if method == "session.active_list":
+            return {"sessions": [{"id": "mine", "status": "working"}, {"id": "both", "status": "working"}]}
+        asked.append(params["session_id"])
+        return {"output": ""}
+    monkeypatch.setattr(core, "_local_rpc", local)
+    monkeypatch.setattr(core, "_roster", types.SimpleNamespace(
+        rows=lambda: [{"id": "both", "status": "working"}, {"id": "theirs", "status": "working"}]))
+    body = core.usage_snapshot(include_tokens=True)
+    assert sorted(asked) == ["both", "mine"]
+    assert body["aggregate"]["working"] == 3 and len(body["sessions"]) == 3
+    assert all("elsewhere" not in item for item in body["sessions"])
+
+
 def test_a_failed_thread_start_is_retried(monkeypatch):
     now = [100.0]
 
