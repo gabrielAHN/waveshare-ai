@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "low_power.h"
 #include "pmu_diag.h"
 
 #define BATTERY_POLL_US (15LL * 1000 * 1000)
@@ -21,7 +22,7 @@
 #define BATTERY_EST_MIN_RISE 2
 #define BATTERY_ETA_MIN 1
 #define BATTERY_ETA_MAX (10 * 60)
-#define BATTERY_LOW_PCT 15
+#define BATTERY_LOW_PCT LOW_POWER_ON_PCT  /* one threshold (low_power.h): the Battery page's red and the low power mode */
 
 typedef struct {
   bool active;           /* a charging run is being measured */
@@ -98,8 +99,15 @@ typedef struct {
   bool known;      /* a reading arrived (first one right after boot) */
   bool ok;         /* the PMU answered */
   bool present, vbus, charging;
+  bool low;        /* low power mode is on (low_power.h): set by the poll task from its latch */
   int percent, vbat_mv, eta_min;  /* eta_min -1 = estimating */
 } battery_view;
+/* Apply a reading to the low power latch and record the result in the view. A view that is not a valid
+ * battery reading (not known, PMU error, no battery) leaves the latch as it was. */
+static inline void battery_low_feed(low_power_state *lp, battery_view *v) {
+  bool valid = v->known && v->ok && v->present && v->percent >= 0;
+  v->low = low_power_update(lp, valid, v->vbus, v->percent);
+}
 typedef enum { BATT_UNKNOWN, BATT_MISSING, BATT_ON_BATTERY, BATT_CHARGING, BATT_FULL, BATT_PLUGGED } battery_state;
 static inline battery_state battery_state_of(const battery_view *b) {
   if (!b->known) return BATT_UNKNOWN;
@@ -150,6 +158,9 @@ static inline void battery_status_text(const battery_view *b, char *out, size_t 
   }
 }
 static inline bool battery_visual_equal(const battery_view *a, const battery_view *b) {
-  return battery_state_of(a) == battery_state_of(b) && a->percent == b->percent && a->eta_min == b->eta_min &&
-         a->vbat_mv / 10 == b->vbat_mv / 10;
+  return battery_state_of(a) == battery_state_of(b) && a->percent == b->percent && a->eta_min == b->eta_min && a->low == b->low;
+}
+/* The Settings menu's Battery row shows only the state, the percent and the low power note: nothing else repaints it. */
+static inline bool battery_row_equal(const battery_view *a, const battery_view *b) {
+  return battery_state_of(a) == battery_state_of(b) && a->percent == b->percent && a->low == b->low && a->vbus == b->vbus;
 }

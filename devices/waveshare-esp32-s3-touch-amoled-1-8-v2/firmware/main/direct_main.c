@@ -79,16 +79,18 @@ static bool transfer_done(esp_lcd_panel_io_handle_t io,esp_lcd_panel_io_event_da
  * state lock and the time-to-full estimate lives here (battery_estimate.h). One log line per change. */
 static void battery_poll(void *arg){
  (void)arg;static battery_estimator est;battery_estimate_reset(&est);
- int logged_state=-1,logged_pct=-2,logged_eta=-2;
+ static low_power_state low;  /* the low power latch (low_power.h): ON at 10 % or less on battery, OFF at 20 % or more on USB */
+ int logged_state=-1,logged_pct=-2,logged_eta=-2,logged_low=-1;
  for(;;){
   if(power_sleeping()){vTaskDelay(pdMS_TO_TICKS(1000));continue;}  /* asleep: no I2C here (light sleep) */
   pmu_sample m=pmu_read();int64_t now=esp_timer_get_time();
   battery_view v=battery_update(&est,&m,now);
+  battery_low_feed(&low,&v);power_main_low_power(v.low);  /* a reading that is not valid leaves the latch as it was */
   xSemaphoreTake(input_lock,portMAX_DELAY);ui.battery=v;xSemaphoreGive(input_lock);
   battery_state st=battery_state_of(&v);
-  if((int)st!=logged_state||v.percent!=logged_pct||v.eta_min!=logged_eta){
-   ESP_LOGI(TAG,"BATTERY state=%s pct=%d vbus=%d chg=%d vbat_mv=%d eta_min=%d",battery_state_name(st),v.percent,v.vbus,v.charging,v.vbat_mv,v.eta_min);
-   logged_state=(int)st;logged_pct=v.percent;logged_eta=v.eta_min;
+  if((int)st!=logged_state||v.percent!=logged_pct||v.eta_min!=logged_eta||(int)v.low!=logged_low){
+   ESP_LOGI(TAG,"BATTERY state=%s pct=%d vbus=%d chg=%d vbat_mv=%d eta_min=%d low_power=%d",battery_state_name(st),v.percent,v.vbus,v.charging,v.vbat_mv,v.eta_min,v.low);
+   logged_state=(int)st;logged_pct=v.percent;logged_eta=v.eta_min;logged_low=v.low;
   }
   vTaskDelay(pdMS_TO_TICKS(BATTERY_POLL_US/1000));
  }

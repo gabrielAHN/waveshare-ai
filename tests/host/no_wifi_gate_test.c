@@ -54,9 +54,9 @@ static void settings_hide_hermes(void){
 static void unconfigured_opens_wifi_tab(void){
  home_ui s=signed_in(false);s.saved=false;s.hotspot_saved=false;s.settings_tab=SETTINGS_SOUND;
  tap_tile(&s,SETTINGS);
- assert(s.page==SETTINGS&&s.settings_tab==SETTINGS_WIFI&&home_settings_buttons(&s,0).count==0);
- /* A saved network (home or hotspot): Settings opens where it was left. */
- home_ui h=signed_in(false);h.saved=true;h.settings_tab=SETTINGS_SOUND;tap_tile(&h,SETTINGS);assert(h.settings_tab==SETTINGS_SOUND);
+ assert(s.page==SETTINGS&&s.settings_tab==SETTINGS_WIFI&&home_settings_buttons(&s,0).count==1);  /* Back only */
+ /* A saved network (home or hotspot): Settings opens on the menu. */
+ home_ui h=signed_in(false);h.saved=true;h.settings_tab=SETTINGS_SOUND;tap_tile(&h,SETTINGS);assert(h.settings_tab==SETTINGS_MENU);
 }
 /* Rendering: the Home tile says "No Wi-Fi", and no Hermes / host status is drawn in Settings. */
 static void render_says_no_wifi(void){

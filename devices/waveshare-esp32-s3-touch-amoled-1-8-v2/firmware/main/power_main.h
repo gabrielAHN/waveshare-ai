@@ -37,6 +37,10 @@ void power_main_activity(void);
 /* Touch poller: blocks here while asleep (no touch I2C, no input), returns at wake. */
 void power_main_touch_park(void);
 
+/* Low power mode (low_power.h) on or off: the battery poll task (direct_main.c) calls it after each reading; the
+ * power task spends less (power_save.h) and sleeps sooner while it is on and the board is on battery. */
+void power_main_low_power(bool on);
+
 /* What the awake board may spend right now (power_save.h): screen, frame rate, touch poll, radio. */
 save_out power_save_now(void);
 

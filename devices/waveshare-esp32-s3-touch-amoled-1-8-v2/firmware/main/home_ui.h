@@ -32,6 +32,7 @@ static inline bool home_page_enabled(int page){
  * Hermes, Home Assistant). */
 static inline bool home_settings_tab_enabled(int tab){
  switch(tab){
+  case SETTINGS_MENU:return true;
   case SETTINGS_WIFI:return true;
   case SETTINGS_DISPLAY:return true;
   case SETTINGS_SOUND:return WAVESHARE_AI_PLUGIN_AI||WAVESHARE_AI_PLUGIN_SPARKLES;
@@ -109,8 +110,9 @@ typedef struct {
  /* iPhone Personal Hotspot fallback (wifi_choice.h): its name only, never its password. */
  bool hotspot_saved,on_hotspot;char hotspot_ssid[33];
  bool auto_scan,auto_qr;       /* once per Settings visit: search for the bridge / open the phone QR */
- settings_page settings_tab;
+ settings_page settings_tab;   /* SETTINGS_MENU = the menu (settings_menu.h); reset to it whenever Settings is not on screen */
  bool settings_gesture_cancel;
+ unsigned char menu_top,menu_base;  /* the menu's first visible item; menu_base = where the touch in progress began */
  bool sound_off,sound_save;    /* completion click preference only; playback is owned elsewhere */
  /* 'Session sparkle' Settings toggle. Stored inverted so zero-init = ON
   * (the product default). session_save asks the low-priority Wi-Fi/NVS
@@ -290,9 +292,13 @@ static inline int home_settings_next_tab(const home_ui*s,int dx){
  const phone_view*v=home_tab_phone_c(s,s->settings_tab);
  if(v&&(v->showing||v->confirm_signout))return (int)s->settings_tab;
  int dir=dx<0?1:-1;
- for(int next=(int)s->settings_tab+dir;next>=SETTINGS_WIFI&&next<SETTINGS_TABS;next+=dir)
+ /* The menu comes before the first page: a swipe left from it opens the first page, a swipe right from the first page
+  * goes back to it. (The pages in a row are a shortcut: every one is also a menu row.) */
+ int from=s->settings_tab==SETTINGS_MENU?SETTINGS_WIFI-1:(int)s->settings_tab;
+ if(s->settings_tab==SETTINGS_MENU&&dir<0)return SETTINGS_MENU;
+ for(int next=from+dir;next>=SETTINGS_WIFI&&next<SETTINGS_TABS;next+=dir)
   if(home_settings_tab_reachable(s,next))return next;
- return (int)s->settings_tab;
+ return dir<0&&s->settings_tab!=SETTINGS_MENU?SETTINGS_MENU:(int)s->settings_tab;
 }
 /* Nothing saved at all (no home Wi-Fi, no iPhone hotspot): Wi-Fi has to come with the next flash. */
 static inline bool home_wifi_unconfigured(const home_ui*s){return !s->saved&&!s->hotspot_saved;}
@@ -366,6 +372,7 @@ static inline bool home_set_session(home_ui*s,bool on){
 /* ---- Settings: screen model shared by the renderer, the touch handler and the tests ---- */
 static inline bool home_settings_page(const home_ui*s){return s->page==SETTINGS;}
 static inline settings_screen home_settings_screen(const home_ui*s){
+ if(s->settings_tab==SETTINGS_MENU)return SS_MENU;
  if(s->settings_tab==SETTINGS_DISPLAY||s->settings_tab==SETTINGS_SOUND||s->settings_tab==SETTINGS_BATTERY)return SS_STATUS;
  if(s->settings_tab==SETTINGS_WIFI){if(!s->connected)return s->saved?SS_JOINING:SS_NO_WIFI;return SS_STATUS;}
  if(!s->connected)return SS_STATUS;
@@ -378,7 +385,7 @@ static inline settings_screen home_settings_screen(const home_ui*s){
  return v->showing?SS_QR:SS_STATUS;
 }
 static inline const char*settings_screen_name(settings_screen m){
- static const char*n[]={"no_wifi","joining","find","code","qr","status","signout"};return m<=SS_SIGNOUT?n[m]:"?";
+ static const char*n[]={"no_wifi","joining","find","code","qr","status","signout","menu"};return m<=SS_MENU?n[m]:"?";
 }
 /* Still finding out (a spinner, no buttons that could be wrong yet): Wi-Fi joining a saved network,
  * or a provider tab before the host has said whether this board is signed in there. */
@@ -389,8 +396,8 @@ static inline bool home_settings_loading(const home_ui*s){
 }
 /* Up to three large targets per screen, in reading order (WPC1 5/6 press the first/second). */
 static inline const char*settings_action_name(int a){
- static const char*n[]={"none","scan","pick0","pick1","cancel","retry","back","signin","signout_ask","signout_yes","signout_no","sound","sparkle","theme","accent"};
- return a>=0&&a<=SA_ACCENT?n[a]:"?";
+ static const char*n[]={"none","scan","pick0","pick1","cancel","retry","back","signin","signout_ask","signout_yes","signout_no","sound","sparkle","theme","accent","menu","open"};
+ return a>=0&&a<=SA_OPEN?n[a]:"?";
 }
 static inline void settings_add(settings_buttons*b,int y,int h,int action,const char*label,const char*caption,bool primary){
  if(b->count>=SETTINGS_MAX_BUTTONS)return;
@@ -399,19 +406,49 @@ static inline void settings_add(settings_buttons*b,int y,int h,int action,const 
  size_t n=strlen(label);if(n>SET_LABEL_LEN-1)n=SET_LABEL_LEN-1;memcpy(t->label,label,n);t->label[n]=0;
 }
 /* Main Settings rows (fixed positions so the screen never jumps). */
-#define SET_ROW1_Y 72
-#define SET_ROW2_Y 180
-#define SET_STATUS_Y 292
+#define SET_ROW1_Y 68
+#define SET_ROW2_Y 168
+#define SET_STATUS_Y 216
+#include "settings_menu.h"
+/* The pair-list picks sit above the Back button (SET_SLOT_B). */
+#define SET_PICK_A_Y 132
+#define SET_PICK_B_Y 220
+/* Back: every page screen has one, last, at SET_BACK_Y (the QR, the code and the sign-out question have their own
+ * Back / Cancel / Keep signed in in the same slot). Beside Sign out it is half width. */
+static inline void home_settings_add_back(settings_buttons*b){
+ bool half=false;
+ for(int k=0;k<b->count;k++)if(b->t[k].action==SA_SIGNOUT_ASK)half=true;
+ settings_add(b,SET_BACK_Y,SET_BTN_H,SA_MENU,"Back",NULL,false);
+ if(b->count&&b->t[b->count-1].action==SA_MENU&&half)b->t[b->count-1].w=SET_BACK_NARROW_W;
+}
+/* The targets of the page, not counting its Back. */
+static inline int home_settings_content_count(const settings_buttons*b){
+ int n=0;for(int k=0;k<b->count;k++)if(b->t[k].action!=SA_MENU)n++;return n;
+}
+static inline void home_settings_menu_buttons(const home_ui*s,settings_buttons*b){
+ settings_list l;home_menu_items(s,&l);
+ int ys[SET_MENU_MAX],top=home_menu_top(s,&l);home_menu_fit(&l,top,ys);
+ for(int i=0;i<l.n;i++){
+  const settings_item*it=&l.it[i];
+  if(it->head||ys[i]<0||b->count>=SETTINGS_MAX_BUTTONS)continue;
+  settings_add(b,ys[i],SET_MENU_ROW_H,SA_OPEN,it->name,NULL,false);
+  settings_target*t=&b->t[b->count-1];
+  t->x=SET_MENU_X;t->w=SET_MENU_W;t->page=it->page;t->icon=it->icon;
+  snprintf(t->value,sizeof t->value,"%s",it->value);
+ }
+}
 static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now){
  settings_buttons b;memset(&b,0,sizeof b);
- /* Wi-Fi is status only: the networks come with the flash (.env -> tools/flash.sh -> USB). */
- if(s->settings_tab==SETTINGS_WIFI||s->settings_tab==SETTINGS_BATTERY)return b;  /* status pages: no targets */
+ if(s->settings_tab==SETTINGS_MENU){home_settings_menu_buttons(s,&b);return b;}
+ /* Wi-Fi and Battery are status only: the networks come with the flash (.env -> tools/flash.sh -> USB); each has its Back. */
+ if(s->settings_tab==SETTINGS_WIFI||s->settings_tab==SETTINGS_BATTERY){home_settings_add_back(&b);return b;}
  switch(home_settings_screen(s)){
   case SS_FIND:
-   if(s->pair.step==PV_SCANNING)break;
+   if(s->pair.step==PV_SCANNING){home_settings_add_back(&b);break;}
    if(s->pair.step==PV_LIST&&s->pair.list.count){
-    for(int i=0;i<2&&i<s->pair.list.count;i++)settings_add(&b,i?SET_SLOT_B:SET_SLOT_A,SET_BTN_H,SA_PICK0+i,s->pair.list.items[i].name,"Use this host",i==0);
-   }else settings_add(&b,SET_SLOT_B,SET_BTN_H,SA_SCAN,"Search again",NULL,true);
+    for(int i=0;i<2&&i<s->pair.list.count;i++)settings_add(&b,i?SET_PICK_B_Y:SET_PICK_A_Y,SET_BTN_H,SA_PICK0+i,s->pair.list.items[i].name,"Use this bridge",i==0);
+   }else settings_add(&b,SET_SLOT_A,SET_BTN_H,SA_SCAN,"Search again",NULL,true);
+   home_settings_add_back(&b);
    break;
   case SS_CODE:settings_add(&b,SET_SLOT_B,SET_BTN_H,SA_CANCEL,"Cancel",NULL,false);break;
   case SS_QR:{
@@ -430,13 +467,13 @@ static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now
    break;}
   case SS_STATUS:{
    /* Row 1 = the provider's sign-in. No target until the bridge has said whether this board is signed
-    * in (avoids a stray "Sign in" for the first second after boot); the row then shows a status line. */
+    * in (avoids a stray "Sign in" for the first second after boot); the page then shows a status line. */
    if(s->settings_tab==SETTINGS_DISPLAY){
     /* Colour theme (theme.h): Theme toggles Light / Dark, Accent steps to the next colour (wrapping).
-     * Both work without Wi-Fi; the swatch in the switch slot shows the choice. */
-    settings_add(&b,SET_ROW1_Y,SET_ROW_H,SA_THEME,theme_mode_name(s->theme_mode),"Theme",false);
+     * Both work without Wi-Fi; the swatch in the switch slot shows the choice, "Tap to change" says it can. */
+    settings_add(&b,SET_ROW1_Y,SET_ROW_H,SA_THEME,theme_mode_name(s->theme_mode),SET_THEME_CAPTION,false);
     b.t[b.count-1].swatch=SET_SWATCH_THEME;b.t[b.count-1].on=s->theme_mode==THEME_DARK;
-    settings_add(&b,SET_ROW2_Y,SET_ROW_H,SA_ACCENT,theme_accent_name(s->accent),"Accent",false);
+    settings_add(&b,SET_ROW2_Y,SET_ROW_H,SA_ACCENT,theme_accent_name(s->accent),SET_ACCENT_CAPTION,false);
     b.t[b.count-1].swatch=SET_SWATCH_ACCENT;
    }else if(s->settings_tab==SETTINGS_SOUND){
 #if WAVESHARE_AI_PLUGIN_AI
@@ -444,25 +481,31 @@ static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now
     b.t[b.count-1].toggle=true;b.t[b.count-1].on=!s->sound_off;
 #endif
 #if WAVESHARE_AI_PLUGIN_SPARKLES
-    /* Session sparkle follows Hermes sessions through the host: no toggle without Wi-Fi. */
+    /* Sparkles follow Hermes sessions through the host: no toggle without Wi-Fi. */
     if(s->connected){
-     settings_add(&b,b.count?SET_ROW2_Y:SET_ROW1_Y,SET_ROW_H,SA_SPARKLE,s->session_off?"Off":"On","Session sparkle",false);
+     settings_add(&b,b.count?SET_ROW2_Y:SET_ROW1_Y,SET_ROW_H,SA_SPARKLE,s->session_off?"Off":"On",SET_SPARKLE_NAME,false);
      b.t[b.count-1].toggle=true;b.t[b.count-1].on=!s->session_off;
     }
 #endif
    }else if(home_provider_tab(s->settings_tab)){
     /* Each provider's own phone sign-in (the phone scans its QR); none when its provider is not set up
-     * on the bridge, or when none of its tiles needs one. */
+     * on the bridge, or when none of its tiles needs one. Signed in: the account card above, then a real
+     * Sign out button (red, beside Back) that still asks first. */
     const phone_view*v=home_tab_phone_c(s,s->settings_tab);
-    if(!v||v->absent||!home_provider_signin(s->settings_tab))break;
-    bool ha=s->settings_tab==SETTINGS_HOME_ASSISTANT;
-    if(phone_signed_in(v))settings_add(&b,SET_ROW1_Y,SET_ROW_H,SA_SIGNOUT_ASK,v->st.name[0]?v->st.name:"your phone",ha?WAVESHARE_AI_HOME_ASSISTANT_SIGNED_IN:WAVESHARE_AI_HERMES_SIGNED_IN,false);
-    else if(v->st.valid)settings_add(&b,SET_ROW1_Y,SET_ROW_H,SA_SIGNIN,"Scan to sign in",ha?WAVESHARE_AI_HOME_ASSISTANT_SIGNED_OUT:WAVESHARE_AI_HERMES_SIGNED_OUT,true);
+    if(v&&!v->absent&&home_provider_signin(s->settings_tab)){
+     bool ha=s->settings_tab==SETTINGS_HOME_ASSISTANT;
+     if(phone_signed_in(v)){
+      settings_add(&b,SET_BACK_Y,SET_BTN_H,SA_SIGNOUT_ASK,"Sign out",NULL,false);
+      b.t[b.count-1].x=SET_X+SET_W-SET_SIGNOUT_W;b.t[b.count-1].w=SET_SIGNOUT_W;b.t[b.count-1].danger=true;
+     }else if(v->st.valid)settings_add(&b,SET_ROW1_Y,SET_ROW_H,SA_SIGNIN,"Scan to sign in",ha?WAVESHARE_AI_HOME_ASSISTANT_SIGNED_OUT:WAVESHARE_AI_HERMES_SIGNED_OUT,true);
+    }
    }
+   home_settings_add_back(&b);
    break;}
   case SS_SIGNOUT:
    settings_add(&b,SET_SLOT_A,SET_BTN_H,SA_SIGNOUT_YES,"Yes, sign out",NULL,true);
    settings_add(&b,SET_SLOT_B,SET_BTN_H,SA_SIGNOUT_NO,"Keep signed in",NULL,false);break;
+  case SS_NO_WIFI:case SS_JOINING:home_settings_add_back(&b);break;
   default:break;
  }
  return b;
@@ -493,14 +536,31 @@ static inline bool home_settings_do(home_ui*s,int action){
   case SA_SPARKLE:return home_set_session(s,s->session_off);
   case SA_THEME:s->theme_mode=s->theme_mode==THEME_DARK?THEME_LIGHT:THEME_DARK;s->accent=(uint8_t)theme_accent_clamp(s->accent);s->theme_save=true;return true;
   case SA_ACCENT:s->accent=(uint8_t)((theme_accent_clamp(s->accent)+1)%THEME_ACCENTS);s->theme_mode=(uint8_t)theme_mode_clamp(s->theme_mode);s->theme_save=true;return true;
+  case SA_MENU:s->settings_tab=SETTINGS_MENU;return true;   /* Back: to the menu (a QR or sign-out question closes through its own Back first) */
   default:return false;
  }
+}
+/* A menu row opens its page. A provider page only with Wi-Fi up (home_settings_tab_reachable); a refused row does nothing. */
+static inline bool home_settings_open(home_ui*s,int page){
+ if(page<SETTINGS_WIFI||page>=SETTINGS_TABS||!home_settings_tab_reachable(s,page))return false;
+ s->settings_tab=(settings_page)page;return true;
+}
+/* A target's action, with the page a menu row carries. */
+static inline bool home_settings_do_target(home_ui*s,const settings_target*t){
+ return t->action==SA_OPEN?home_settings_open(s,t->page):home_settings_do(s,t->action);
 }
 /* Press target k (0-based) of the current Settings screen: the WPC1 USB test hook (5 = first, 6 = second). */
 static inline bool home_settings_press(home_ui*s,int k){
  settings_buttons b=home_settings_buttons(s,s->live_now_us?s->live_now_us:s->input.stamp_us);
  if(k<0||k>=b.count)return false;
- return home_settings_do(s,b.t[k].action);
+ return home_settings_do_target(s,&b.t[k]);
+}
+/* The page's Back, whatever it is called here (the QR's Back, Keep signed in, Cancel, or Back to the menu): WPC1 8. */
+static inline bool home_settings_back(home_ui*s){
+ settings_buttons b=home_settings_buttons(s,s->live_now_us?s->live_now_us:s->input.stamp_us);
+ static const int order[]={SA_BACK,SA_SIGNOUT_NO,SA_CANCEL,SA_MENU};
+ for(unsigned o=0;o<sizeof order/sizeof order[0];o++){int k=home_settings_find(&b,order[o]);if(k>=0)return home_settings_do_target(s,&b.t[k]);}
+ return false;
 }
 /* The provider whose QR opens by itself on a Settings visit: the first (tab order) whose status says
  * the board must sign in and is not signed in (not after a refusal: that account is known and not
@@ -519,12 +579,12 @@ static inline int home_settings_auto_qr(const home_ui*s,bool*known){
 /* Every 10 ms sample: the Settings screen, and on
  * each visit search for the bridge once / open a phone QR once when the bridge requires it. */
 static inline void home_settings_tick(home_ui*s){
- if(!home_settings_page(s)){s->auto_scan=s->auto_qr=false;return;}
+ if(!home_settings_page(s)){s->auto_scan=s->auto_qr=false;s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;s->menu_top=0;return;}  /* the next visit (a tile, WLV1 page 2) starts on the menu */
  if(!home_settings_tab_enabled(s->settings_tab))s->settings_tab=SETTINGS_WIFI;
  if(!s->connected){
   /* No Wi-Fi: nothing that needs a provider (sign-in QR, sign-out, host search) is shown. */
   home_phone_close(s);
-  if(!home_settings_tab_reachable(s,s->settings_tab))s->settings_tab=SETTINGS_WIFI;
+  if(s->settings_tab!=SETTINGS_MENU&&!home_settings_tab_reachable(s,s->settings_tab))s->settings_tab=SETTINGS_WIFI;
   return;
  }
  home_signin_fold(s);  /* shared sign-in: the one account tab */
@@ -542,6 +602,9 @@ static inline void home_settings_tick(home_ui*s){
   if(phone_signed_in(v))v->showing=false;    /* approved: the QR closes */
   else v->confirm_signout=false;
  }
+ /* The menu does not jump anywhere by itself: the sign-in QR opens when the user opens the account's page (or a tile's
+  * fix, WPC1 4) with the sign-in still missing. */
+ if(s->settings_tab==SETTINGS_MENU)return;
  if(!s->auto_qr){
   bool known;int k=home_settings_auto_qr(s,&known);
   if(k>=0){s->settings_tab=(settings_page)k;home_phone_start(s,k);}
@@ -595,7 +658,8 @@ static inline void home_open_signin(home_ui*s){
  * (it comes with the flash); nothing starts on the board. */
 static inline void home_open_settings(home_ui*s){
  s->page=SETTINGS;
- if(home_wifi_unconfigured(s))s->settings_tab=SETTINGS_WIFI;
+ s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;  /* the menu first; the Wi-Fi page when nothing was ever set up */
+ s->menu_top=0;
 }
 /* ---- Motion (SPEC2 Contract M, W14): the Home pull, page slides and the carousel ----
  * Every position is a function of the time since its slide started, never a per-sample step: a slow
@@ -931,7 +995,7 @@ static inline void home_tap(home_ui*s,int x,int y){
  if(!home_settings_page(s))return;
  settings_buttons b=home_settings_buttons(s,s->input.stamp_us);
  int hit=home_settings_hit(&b,x,y);
- if(hit>=0)home_settings_do(s,b.t[hit].action);
+ if(hit>=0)home_settings_do_target(s,&b.t[hit]);
  else{phone_view*v=home_tab_phone(s,s->settings_tab);if(v)v->confirm_signout=false;}  /* a tap beside the buttons backs out of the sign-out question */
 }
 static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
@@ -960,7 +1024,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   s->pull_wait=s->page!=HOME&&y>=HOME_PULL_ZONE_Y;
   /* Home still settling: the finger catches the strip where it is (a drag, never a tap). */
   if(s->page==HOME&&s->home_slide_from){s->caught=true;s->home_slide_from=0;s->drag_base=home_round(home_unrubber(s->tile,s->drag_offset));}
-  s->consumed=home_settings_page(s)&&!s->pull_wait&&!set_safe_px(x,y);s->settings_gesture_cancel=false;
+  s->consumed=home_settings_page(s)&&!s->pull_wait&&!set_safe_px(x,y);s->settings_gesture_cancel=false;s->menu_base=s->menu_top;
  }
  /* replay: the waiting samples (all down, the current one last when down) go to the page now. */
  bool replay=s->pull_wait&&home_pull_classify(s,now,down,x,y);
@@ -984,6 +1048,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   if(s->edge&&!s->consumed&&s->slide_kind==HOME_MOTION_DRAG&&s->page==s->slide_page)
    s->blob=home_blob_pull(s->start_x,s->start_y,dy<0?(float)-dy:0.f,(float)dx);
   if(home_settings_page(s)&&page_touch&&abs(dx)>SETTINGS_CANCEL_PX)s->settings_gesture_cancel=true;
+  if(home_settings_page(s)&&page_touch&&s->settings_tab==SETTINGS_MENU)home_menu_drag(s,s->menu_base,dx,dy);  /* the menu list scrolls, a row at a time */
   home_track_add(&s->track,now,x,y,s->page==HOME?s->drag_offset:s->page_y);
  }
  /* The Home pull never leaks into palette or contact strength; a Sparkles touch that waited gets its

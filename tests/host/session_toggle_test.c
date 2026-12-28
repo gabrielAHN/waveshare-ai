@@ -29,7 +29,7 @@ int main(void){
  s.page=SPARKLES;tap(&s,180,T.y+20);assert(s.session_off&&!s.session_save);s.page=SETTINGS;
  /* the bottom-edge UP Home pull is Home, not a button */
  home_sample(&s,t+=10000,true,180,440);home_sample(&s,t+=10000,true,184,224);home_sample(&s,t+=10000,false,184,224);
- assert(s.page==HOME&&s.session_off);s.page=SETTINGS;
+ assert(s.page==HOME&&s.session_off);s.page=SETTINGS;s.settings_tab=SETTINGS_SOUND;  /* Settings opens on the menu: go to the Sound page */
  /* 2. home_set_session is idempotent; OFF while a late live sample arrives. */
  assert(!home_set_session(&s,false));assert(home_set_session(&s,true)&&!s.session_off&&s.session_save);
  assert(live_decode(&s.live,w,sizeof w,300));s.live_now_us=400;assert(home_live_density(&s)==4); /* 1 active session, level 3 */

@@ -180,7 +180,7 @@ routes are `/api/plugins/waveshare-sessions/usage` and `/api/plugins/waveshare-s
 | WVC1 | any time | Ask press/release/Stop test input |
 | WBS1 | any time | next / previous bot |
 | WGS1 | any time | chat, Home pull, tile opening and Sparkles gesture replay/report |
-| WPC1 | any time | scan, cancel, forget bridge, phone QR, first/second target, forget Wi-Fi, pick row |
+| WPC1 | any time | scan, cancel, forget bridge, phone QR, first/second row or control of the open Settings screen, forget Wi-Fi, Back (9; 8 is retired and rejected), pick row |
 | WLB2 | any time | explicit bridge address + public certificate pin |
 | WPK1 | `VOICE_SELFTEST` build only | disclosed power-key replay/report |
 

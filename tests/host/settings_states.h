@@ -4,7 +4,7 @@
 #include "home_render.h"
 #define SETTINGS_URI "https://auth.example.com/consent/openid/device-authorization?user_code=QWRT7KXM"
 #define SETTINGS_FP "479ad1dc62451c82f1cb229bf5bf629f" "1e2eb88b79d0307b6dcf1898a0cce5f7"
-#define SETTINGS_STATES 54
+#define SETTINGS_STATES 62
 /* Longest values the firmware can hold: 32-char SSID, 32-char bridge name, 32-char display name. */
 #define SETTINGS_LONG_SSID "Home-Wi-Fi 5GHz Upstairs Office1"
 #define SETTINGS_LONG_BRIDGE "Studio host in the far back room"
@@ -25,7 +25,8 @@ static inline void settings_ha(home_ui*s,unsigned state,unsigned flags,unsigned 
 /* Build state i (0..SETTINGS_STATES-1); returns its short name. Indices 0..15 are stable (tests use them);
  * 30.. are the provider states (the Home Assistant tab, shared sign-in, not set up on the bridge); 44.. the
  * Display tab (colour theme, theme.h) in Light and Dark with some accents, also without Wi-Fi; 49.. more of
- * the shared account tab (SPEC3 Contract S). */
+ * the shared account tab (SPEC3 Contract S); 54.. the Settings MENU (settings_menu.h): top, scrolled, no Wi-Fi, longest
+ * names, shared sign-in, low power; 61 the Battery page in low power. */
 static inline const char*settings_state(int i,home_ui*s){
  memset(s,0,sizeof *s);s->page=SETTINGS;s->live_now_us=100LL*1000*1000;s->input.stamp_us=s->live_now_us;
  s->settings_tab=SETTINGS_HERMES;
@@ -123,6 +124,17 @@ static inline const char*settings_state(int i,home_ui*s){
    settings_ha(s,PH_REFUSED,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"",SETTINGS_LONG_NAME,"");return "52-shared-long-names-ha-refused";
   case 52:strcpy(s->pair.bridge,SETTINGS_LONG_BRIDGE);settings_phone(s,PH_NONE,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"","","");
    settings_ha(s,PH_NONE,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"","","");s->auto_qr=true;return "53-shared-signed-out-long-bridge";
-  default:s->phone.st.valid=false;settings_ha(s,PH_NONE,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"","","");return "54-shared-checking";
+  case 53:s->phone.st.valid=false;settings_ha(s,PH_NONE,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"","","");return "54-shared-checking";
+  /* The Settings menu: the first screen of Settings (settings_tab = SETTINGS_MENU). */
+  case 54:s->settings_tab=SETTINGS_MENU;s->battery=(battery_view){.known=true,.ok=true,.present=true,.percent=64,.vbat_mv=3900,.eta_min=-1};return "55-menu-top";
+  case 55:s->settings_tab=SETTINGS_MENU;s->menu_top=255;s->battery=(battery_view){.known=true,.ok=true,.present=true,.percent=64,.vbat_mv=3900,.eta_min=-1};return "56-menu-scrolled";
+  case 56:s->settings_tab=SETTINGS_MENU;s->saved=s->connected=false;s->credentials.ssid[0]=0;s->status[0]=0;s->battery=(battery_view){.known=true,.ok=true,.present=true,.vbus=true,.charging=true,.percent=58,.vbat_mv=3924,.eta_min=80};return "57-menu-no-wifi";
+  case 57:s->settings_tab=SETTINGS_MENU;strcpy(s->credentials.ssid,SETTINGS_LONG_SSID);strcpy(s->pair.bridge,SETTINGS_LONG_BRIDGE);
+   settings_phone(s,PH_NONE,PHONE_FLAG_REQUIRED,0,"","","");settings_ha(s,PH_REFUSED,PHONE_FLAG_REQUIRED,0,"",SETTINGS_LONG_NAME,"");s->battery=(battery_view){.known=true,.ok=true,.present=true,.percent=100,.vbat_mv=4180,.eta_min=-1};return "58-menu-long-names";
+  case 58:s->settings_tab=SETTINGS_MENU;settings_phone(s,PH_AUTHORIZED,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"","sam","");settings_ha(s,PH_AUTHORIZED,PHONE_FLAG_REQUIRED|PHONE_FLAG_SHARED,0,"","sam","");
+   s->theme_mode=THEME_DARK;s->accent=3;return "59-menu-shared-dark";
+  case 59:s->settings_tab=SETTINGS_MENU;s->battery=(battery_view){.known=true,.ok=true,.present=true,.low=true,.percent=8,.vbat_mv=3400,.eta_min=-1};settings_phone(s,PH_NONE,PHONE_FLAG_REQUIRED,0,"","","");return "60-menu-low-power-signed-out";
+  case 60:s->settings_tab=SETTINGS_BATTERY;s->battery=(battery_view){.known=true,.ok=true,.present=true,.low=true,.percent=8,.vbat_mv=3400,.eta_min=-1};return "61-battery-low-power";
+  default:s->settings_tab=SETTINGS_MENU;s->theme_mode=THEME_DARK;s->battery=(battery_view){.known=true,.ok=true,.present=true,.vbus=true,.charging=true,.low=true,.percent=14,.vbat_mv=3600,.eta_min=40};return "62-menu-dark-low-charging";
  }
 }

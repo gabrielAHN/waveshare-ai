@@ -16,19 +16,19 @@ int main(void){
  A=malloc((SPARKLES_PIXELS+2)*sizeof *A);B=malloc(SPARKLES_PIXELS*sizeof *B);assert(A&&B);
  /* No Wi-Fi: a message about USB provisioning, no buttons, no search. */
  home_ui s={0};s.page=SETTINGS;tap(&s,180,200);
- assert(home_settings_screen(&s)==SS_NO_WIFI&&home_settings_buttons(&s,0).count==0&&!s.pair.want_scan);render_ok(&s);  /* Wi-Fi comes with the flash */
+ assert(home_settings_screen(&s)==SS_NO_WIFI&&home_settings_buttons(&s,0).count==1&&home_settings_buttons(&s,0).t[0].action==SA_MENU&&!s.pair.want_scan);  /* only Back */render_ok(&s);  /* Wi-Fi comes with the flash */
  /* Wi-Fi up, never enrolled: entering Settings searches once by itself. */
  s.saved=s.connected=true;s.settings_tab=SETTINGS_HERMES;tap(&s,180,10);
  assert(s.pair.want_scan&&s.pair.step==PV_SCANNING&&home_settings_screen(&s)==SS_FIND);s.pair.want_scan=false;
- assert(home_settings_buttons(&s,0).count==0);render_ok(&s); /* nothing to press while searching */
+ assert(home_settings_buttons(&s,0).count==1&&home_settings_buttons(&s,0).t[0].action==SA_MENU);render_ok(&s); /* nothing to press while searching but Back */
  /* Nothing found -> one big "Search again". */
- s.pair.step=PV_LIST;settings_buttons b=home_settings_buttons(&s,0);assert(b.count==1&&b.t[0].action==SA_SCAN&&!strcmp(b.t[0].label,"Search again"));
+ s.pair.step=PV_LIST;settings_buttons b=home_settings_buttons(&s,0);assert(b.count==2&&b.t[0].action==SA_SCAN&&!strcmp(b.t[0].label,"Search again")&&b.t[1].action==SA_MENU);
  tap_action(&s,SA_SCAN);assert(s.pair.want_scan);s.pair.want_scan=false;
  /* Found two: one large button per bridge; B picks the second. The auto-search does not repeat. */
  s.pair.step=PV_LIST;
  assert(pair_list_add(&s.pair.list,"Studio host","192.0.2.10",8098,FP1)==1&&pair_list_add(&s.pair.list,"Other","192.0.2.11",8098,FP2)==1);
  tap(&s,180,10);assert(!s.pair.want_scan);
- b=home_settings_buttons(&s,0);assert(b.count==2&&!strcmp(b.t[0].label,"Studio host")&&!strcmp(b.t[1].label,"Other")&&b.t[0].action==SA_PICK0&&b.t[1].action==SA_PICK1);render_ok(&s);
+ b=home_settings_buttons(&s,0);assert(b.count==3&&!strcmp(b.t[0].label,"Studio host")&&!strcmp(b.t[1].label,"Other")&&b.t[0].action==SA_PICK0&&b.t[1].action==SA_PICK1&&b.t[2].action==SA_MENU);render_ok(&s);
  tap_action(&s,SA_PICK1);assert(s.pair.enroll_requested&&s.pair.want_enroll==1&&s.pair.step==PV_ENROLLING);
  /* While enrolling, the code is shown big and only Cancel responds. */
  s.pair.enroll_requested=false;s.pair.code=895757;s.pair.code_shown=true;home_ui nocode=s;nocode.pair.code_shown=false;

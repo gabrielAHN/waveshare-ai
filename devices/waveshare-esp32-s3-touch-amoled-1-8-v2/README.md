@@ -65,7 +65,9 @@ forgetting is logical deletion, not a physical credential wipe.
 | Pull upward from the bottom edge | reveal Home through the centered expanding circle; release near center or flick upward to commit |
 | Sparkles touch/sideways swipe | interact with activity; temporarily change its style (Deep, Sea, Sunset) |
 | Hold Ask, then release | listen, work and show the reply; tap during work to stop |
-| Swipe sideways in Settings | change account, display, sound and battery tabs |
+| Tap a row in Settings | open that page (Wi-Fi, Display, Sound, Battery, Hermes, Home Assistant); **Back** returns to the menu |
+| Drag up or down on the Settings menu | scroll the list when the rows do not all fit (the bottom edge still swipes up to Home) |
+| Swipe sideways on a Settings page | shortcut to the next or previous page |
 | Press **PWR** or **BOOT** | sleep or wake |
 | Hold **PWR** for 5 seconds | power off; press **PWR** to turn on |
 
@@ -80,7 +82,33 @@ with the time since the last touch or button press, and one touch brings everyth
 | 2 min | sleep: panel, touch and Wi-Fi off, CPU in light sleep; **PWR** or **BOOT** wakes it |
 | 10 min asleep, or asleep with 5 % or less | power off; only **PWR** starts it (a normal boot) |
 
-Battery auto-sleep does not interrupt Ask recording/work. Settings offers Light/Dark plus Orange,
-Blue, Green, Pink and Purple accents. Plugin account/enrollment controls are documented in the
+Battery auto-sleep does not interrupt Ask recording/work.
+
+### Low power
+
+At 10 % or less on battery the board switches to low power and shows a small battery icon with the
+percentage at the top right of every page (not over a sign-in QR code). It stays on until the battery has been charged: plugging in
+USB turns the icon into a charging one, and low power ends only once the battery is back at 20 %, so
+unplugging at 12 % is still low power. A restart at 10 % or less on battery turns it on again. While
+it is on and the board is on battery:
+
+| Idle | Board |
+|---|---|
+| under 3 s | 30 % brightness, 30 fps (a touch is still answered at once) |
+| 3 s to 10 s | 30 % brightness, 10 fps |
+| after 10 s | 8 % brightness, 5 fps |
+| 1 min | sleep (instead of 2 min) |
+
+An Ask turn keeps working. On USB nothing is slowed down. The off-when-asleep-and-nearly-empty rule above
+is unchanged, and the Battery page uses the same 10 % for its red colour.
+
+### Settings
+
+Settings opens on a menu of rows, each with an icon, a name and its current value, in two groups:
+**Device** (Wi-Fi, Display, Sound, Battery) and **Accounts** (Hermes, Home Assistant; one row when the
+sign-in is shared). Wi-Fi and the account rows appear only when they apply. Every page has a **Back**.
+Display lets you tap Theme (Light or Dark) and Accent to change them; Sign out is a red button that still
+asks before it signs out. A board that never had Wi-Fi opens straight on the Wi-Fi page, which explains
+how Wi-Fi is set up. Plugin account/enrollment controls are documented in the
 [Hermes](../../plugins/hermes/README.md) and [Home Assistant](../../plugins/home_assistant/README.md)
 installation guides.

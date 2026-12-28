@@ -42,7 +42,8 @@ int main(int argc,char**argv){
  memset(&s,0,sizeof s);s.page=SPARKLES;s.input.scene.time=3;s.input.stamp_us=3000000;
  for(int i=0;i<120;i++)direct_sample(&s.input,3010000+i*10000,true,120+i,200);
  save(&s,"hermes--sparkles");
- memset(&s,0,sizeof s);s.page=SETTINGS;s.connected=s.saved=true;strcpy(s.credentials.ssid,"Example network");save(&s,"page-settings");
+ memset(&s,0,sizeof s);s.page=SETTINGS;s.connected=s.saved=true;strcpy(s.credentials.ssid,"Example network");
+ s.settings_tab=SETTINGS_MENU;s.battery=(battery_view){.known=true,.ok=true,.present=true,.percent=64,.vbat_mv=3812,.eta_min=-1};save(&s,"page-settings");  /* the Settings menu */
  /* Sensor: fresh readings, PM2.5 moderate (the Air tile reads "Okay"), the rest good. */
  working(&s);s.page=SENSORS;s.input.stamp_us=now;s.sensors.attempts=1;s.sensors.http=200;
  s.sensors.data=(sensors_data){.valid=true,.state=SS_OK,.received_us=now};
@@ -78,7 +79,10 @@ int main(int argc,char**argv){
  save(&s,"settings-battery-charging");
  {battery_estimator e;battery_estimate_reset(&e);pmu_sample m={.ok=true,.battery=true,.percent=64,.vbat_mv=3812};s.battery=battery_update(&e,&m,0);}
  save(&s,"settings-battery-on-battery");
- /* Settings > Display: the device default, Light with the Orange accent. */
+ /* Low power (battery at 10 % or less, until charged to 20 %): the icon on Home, charging variant on the menu. */
+ working(&s);s.battery=(battery_view){.known=true,.ok=true,.present=true,.low=true,.percent=8,.vbat_mv=3400,.eta_min=-1};save(&s,"home-low-power");
+ s.page=SETTINGS;s.settings_tab=SETTINGS_MENU;s.battery.vbus=s.battery.charging=true;s.battery.percent=14;save(&s,"settings-menu-low-power-charging");
+/* Settings > Display: the device default, Light with the Orange accent. */
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_DISPLAY;s.theme_mode=THEME_LIGHT;s.accent=0;save(&s,"settings-display");
  /* Settings > each provider's tab, signed in (titled with its sign-in label). */
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_HERMES;save(&s,"hermes--settings-hermes");

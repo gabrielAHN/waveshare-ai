@@ -6,7 +6,7 @@
  * home_render.h includes this file after its text helpers; the two macros below come first so the
  * Battery page can use them whichever header a file includes first. */
 #define POWER_HINT_TEXT "Power: press = sleep, hold 5 s = off"
-#define POWER_HINT_Y 392 /* one 9 px line (324 px wide), clear of the Battery readings and the Home band */
+#define POWER_HINT_Y 396 /* one 9 px line (324 px wide) under the Battery page's Back button (y 316..388) and clear of the Home band */
 #include "home_render.h"
 
 #define POWER_CARD_X 54
