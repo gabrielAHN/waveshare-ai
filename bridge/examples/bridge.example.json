@@ -37,6 +37,12 @@
         "atlas": "Atlas",
         "coding": "Coding"
       },
+      "bot_models": {
+        "helper": [
+          {"name": "Fast", "arg": "your-fast-model"},
+          {"name": "Deep", "arg": "your-deep-model --provider your-provider"}
+        ]
+      },
       "gadget_sdk": {
         "port": 8768,
         "profiles": {

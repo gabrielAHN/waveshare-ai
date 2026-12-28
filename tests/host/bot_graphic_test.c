@@ -105,14 +105,14 @@ static void hold_grid(void) {
         home_ui s = runnable("atlas");
         if (chat) chat_history(&s);
         int tx=x,ty=chat&&y==426?418:y; /* keep this bot-edge row page-owned, above the reserved strip */
-        bool expect = helper_bot_hit(&s.helper, tx, ty);
+        bool expect = helper_hold_hit(&s.helper, tx, ty);  /* the graphic, or the round mic below it */
         assert(!(helper_bot_hit(&s.helper, tx, ty) && ty < HELPER_TOP_BAND));  /* never inside the top swipe band */
         for (int i = 0; i < 46; i++) sample(&s, true, tx, ty);
         bool rec = s.helper.state == HV_LISTENING && s.helper.want_record;
         if (rec != expect) { fprintf(stderr, "chat=%d hold at %d,%d: recording=%d expected=%d\n", chat, tx, ty, rec, expect); exit(1); }
         hits += rec; checked++;
       }
-  printf("hold grid: %d points, %d on the bot record, nothing else does\n", checked, hits);
+  printf("hold grid: %d points, %d on the bot or the mic record, nothing else does\n", checked, hits);
   assert(hits > 300);
 }
 /* 3. Press / hold / release on the graphic (its edges too) keep the timing rules. */
@@ -147,7 +147,7 @@ static void press_hold_release(void) {
     assert(!s.helper.want_record && s.helper.state == (chat ? HV_DONE : HV_IDLE));
     /* A horizontal swipe that starts on the bot switches bots (never records). */
     sample(&s, true, (int)cx, (int)cy);
-    for (int x = (int)cx; x > (int)cx - 120; x -= 8) sample(&s, true, x, (int)cy);
+    for (int x = (int)cx; x > (int)cx - 56 && x > 0; x -= 8) sample(&s, true, x, (int)cy);  /* the compact bot sits near the left edge */
     sample(&s, false, 0, 0);
     assert(s.helper.bot == 1 && !s.helper.want_record);
   }
@@ -196,7 +196,7 @@ static void stop_by_tap(void) {
   helper_chat_controls(&r, fr, BOT_LOOK_HELPER, "");
   helper_note(&r, "Searching the web");
   helper_chat_controls(&r, fr2, BOT_LOOK_HELPER, "");
-  helper_box row = {0, HELPER_STATUS_Y - 1, 368, HELPER_STATUS_Y + 18};
+  helper_box row = {HELPER_CARD_X, HELPER_STATUS_Y, HELPER_CARD_X + HELPER_CARD_W, HELPER_STATUS_Y + HELPER_CARD_H};  /* the live card */
   assert(changed(fr, fr2, row) > 100 && !strcmp(helper_status(&r), "Searching the web"));
   r.note[0] = 0; assert(!strcmp(helper_status(&r), "Tap to stop"));
   puts("stop: tap on the working bot / its badge stops, beside it nothing; badge only while stoppable; live note on the status row");

@@ -201,7 +201,7 @@ int main(void) {
   assert(HELPER_PILL_Y + HELPER_PILL_H <= HELPER_DOTS_Y && HELPER_DOTS_Y + 8 < HELPER_CHAT_CLIP);
   { helper_view wv = {0}, cv = {.chat = true}; helper_box wb = helper_bot_box(&wv), cb = helper_bot_box(&cv);
     assert(HELPER_CHAT_CLIP <= HELPER_BUBBLE_TOP + 44 && HELPER_DOTS_Y + 8 < wb.y0);
-    assert(HELPER_CHAT_CLIP_BOTTOM <= HELPER_STATUS_Y && HELPER_STATUS_Y + 14 <= cb.y0 && cb.y1 <= 420);
+    assert(HELPER_CHAT_CLIP_BOTTOM <= HELPER_STATUS_Y && HELPER_CHAT_CLIP_BOTTOM <= cb.y0 && cb.y1 <= ASK_SIDE_Y);  /* the compact bot sits in the info zone, above the control row */
     /* Welcome disabled texts fit on screen, below the bot and above the gesture band. */
     assert(wb.y1 < HELPER_BOT_TEXT_Y && HELPER_BOT_TEXT_Y + 40 + 17 < 420 && (int)strlen("Not ready") * 18 <= 300 && (int)strlen("on the host to use this bot") * 9 <= 300); }
   for (int bot = 0; bot < 3; bot++)

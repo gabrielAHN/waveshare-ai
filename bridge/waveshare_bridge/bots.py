@@ -210,6 +210,145 @@ def decode_frame(data):
     return {'flags': flags, 'bots': bots}
 
 
+# ---------------------------------------------------------------------------------------- WBM1 models
+# GET /v1/models: each bot's short list of models the Ask page's settings sheet offers (optional
+# ``bot_models`` configuration; empty by default). The board types "/model <arg> --session" itself:
+# the argument here is plain words only (a model, optionally ``--provider <slug>``), never a flag that
+# would change the user's defaults. Layout (little-endian), mirrored by firmware ask_prefs.h:
+#   'WBM1' u8 version u8 count u8 0 u8 0, 3 x { id[12] u8 n u8[3] 0, 5 x { name[16] arg[48] } }, u32 crc32
+MODELS_MAGIC = b'WBM1'
+MODELS_VERSION = 1
+MODELS_PER_BOT = 5
+MODEL_NAME = 16
+MODEL_ARG = 48
+MODELS_BOT_FMT = f'<{TEXT}sB3x'
+MODELS_ENTRY_FMT = f'<{MODEL_NAME}s{MODEL_ARG}s'
+MODELS_FRAME_SIZE = (struct.calcsize(HEADER_FMT) + MAX_BOTS * (struct.calcsize(MODELS_BOT_FMT)
+                     + MODELS_PER_BOT * struct.calcsize(MODELS_ENTRY_FMT)) + 4)
+_ARG_WORD = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@+=-]*')
+
+
+def valid_model_name(name):
+    return (type(name) is str and 1 <= len(name) <= MODEL_NAME - 1 and name.isascii()
+            and all(32 <= ord(c) < 127 for c in name))
+
+
+def valid_model_arg(arg):
+    """Up to four plain words; the only flag is ``--provider``; never ``reset``."""
+    if type(arg) is not str or not 1 <= len(arg) <= MODEL_ARG - 1 or not arg.isascii():
+        return False
+    words = arg.split(' ')
+    if len(words) > 4 or any(not w for w in words):
+        return False
+    for i, w in enumerate(words):
+        if w == '--provider':
+            if i == 0:
+                return False
+        elif not _ARG_WORD.fullmatch(w):
+            return False
+    return not (len(words) == 1 and words[0].lower() == 'reset')
+
+
+def parse_bot_models(value, bots):
+    """Validate the ``bot_models`` configuration: {bot id: [{name, arg}, ...]} for the configured bots."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError('bot_models must map bot id -> list of {name, arg}')
+    out = {}
+    for bot, items in value.items():
+        if not valid_bot(bot) or bot not in bots:
+            raise ValueError('bot_models: %r is not one of the configured bots' % (bot,))
+        if not isinstance(items, list) or len(items) > MODELS_PER_BOT:
+            raise ValueError(f'bot_models.{bot} must be a list of at most {MODELS_PER_BOT} models')
+        clean = []
+        for item in items:
+            if (not isinstance(item, dict) or set(item) != {'name', 'arg'} or not valid_model_name(item['name'])
+                    or not valid_model_arg(item['arg'])):
+                raise ValueError(f'bot_models.{bot}: each model needs a short printable "name" (up to '
+                                 f'{MODEL_NAME - 1} characters) and a plain "arg" (a model name, optionally '
+                                 f'with --provider <slug>; no other flags)')
+            clean.append({'name': item['name'], 'arg': item['arg']})
+        if len({m['arg'] for m in clean}) != len(clean):
+            raise ValueError(f'bot_models.{bot}: duplicate model argument')
+        if clean:
+            out[bot] = clean
+    return out
+
+
+def encode_models_frame(bots, models):
+    """``bots`` = ordered bot ids (at most 3), ``models`` = parsed bot_models. Bots without models are left out."""
+    listed = [b for b in bots if models.get(b)][:MAX_BOTS]
+    out = bytearray(struct.pack(HEADER_FMT, MODELS_MAGIC, MODELS_VERSION, len(listed), 0, 0))
+    for i in range(MAX_BOTS):
+        items = models[listed[i]] if i < len(listed) else []
+        out += struct.pack(MODELS_BOT_FMT, listed[i].encode('ascii') if i < len(listed) else b'', len(items))
+        for k in range(MODELS_PER_BOT):
+            m = items[k] if k < len(items) else {'name': '', 'arg': ''}
+            out += struct.pack(MODELS_ENTRY_FMT, m['name'].encode('ascii'), m['arg'].encode('ascii'))
+    out += struct.pack('<I', zlib.crc32(out))
+    assert len(out) == MODELS_FRAME_SIZE
+    return bytes(out)
+
+
+def _tidy(raw):
+    """Text, then a NUL, then only zeros (what the encoder writes)."""
+    return b'\0' in raw and not raw.split(b'\0', 1)[1].strip(b'\0')
+
+
+def decode_models_frame(data):
+    """Strict reference decoder (mirrors firmware ask_prefs.h ask_models_decode)."""
+    if type(data) is not bytes or len(data) != MODELS_FRAME_SIZE:
+        raise ValueError('bad size')
+    if struct.unpack('<I', data[-4:])[0] != zlib.crc32(data[:-4]):
+        raise ValueError('bad crc')
+    magic, version, count, zero1, zero2 = struct.unpack_from(HEADER_FMT, data, 0)
+    if magic != MODELS_MAGIC or version != MODELS_VERSION or count > MAX_BOTS or zero1 or zero2:
+        raise ValueError('bad header')
+    offset, out = struct.calcsize(HEADER_FMT), {}
+    for i in range(MAX_BOTS):
+        bid, n = struct.unpack_from(MODELS_BOT_FMT, data, offset)
+        offset += struct.calcsize(MODELS_BOT_FMT)
+        entries = []
+        for _ in range(MODELS_PER_BOT):
+            entries.append(struct.unpack_from(MODELS_ENTRY_FMT, data, offset))
+            offset += struct.calcsize(MODELS_ENTRY_FMT)
+        if i >= count:
+            if bid.strip(b'\0') or n or any(a.strip(b'\0') or b.strip(b'\0') for a, b in entries):
+                raise ValueError('bad padding')
+            continue
+        if n > MODELS_PER_BOT or not valid_bot(quota_mod._text(bid)):
+            raise ValueError('bad bot')
+        items = []
+        for k, (name, arg) in enumerate(entries):
+            if k >= n:
+                if name.strip(b'\0') or arg.strip(b'\0'):
+                    raise ValueError('bad padding')
+                continue
+            if not _tidy(name) or not _tidy(arg):
+                raise ValueError('bad padding')
+            name, arg = quota_mod._text(name), quota_mod._text(arg)
+            if not valid_model_name(name) or not valid_model_arg(arg):
+                raise ValueError('bad model')
+            items.append({'name': name, 'arg': arg})
+        out[quota_mod._text(bid)] = items
+    return out
+
+
+class ModelList:
+    """The configured per-bot model lists (empty unless ``bot_models`` is configured)."""
+
+    def __init__(self, models=None, bots=DEFAULT_BOTS):
+        self.bots = tuple(bots)
+        self.models = parse_bot_models(models, self.bots)
+
+    def frame(self):
+        return encode_models_frame(self.bots, self.models)
+
+    def empty_frame(self):
+        return encode_models_frame(self.bots, {})
+
+
 class CapabilityClient:
     """Only GET /bots, with its scoped machine credential and one authentication retry."""
     def __init__(self, base, credentials, client):

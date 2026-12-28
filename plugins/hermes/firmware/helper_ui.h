@@ -8,11 +8,13 @@
 #include <string.h>
 #include "orbs.h"
 #include "voice_wire.h"
+#include "ask_controls.h"  /* the control row, the settings sheet (ask_prefs.h: the choice and its commands) */
 
 typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, HV_DONE, HV_ERROR, HV_INTERRUPTED } helper_state;
 
-/* The bot graphic IS the hold-to-talk control (no mic button): each bot is a small character drawn by
- * bot_art.h, big and centred on an empty chat, compact on the bottom row in the chat layout. Geometry in
+/* The bot graphic is a hold-to-talk control (so is the round mic below it, ask_controls.h): each bot is a
+ * small character drawn by bot_art.h, big and centred on an empty chat, compact beside the status card in
+ * the chat layout. Geometry in
  * units of the big drawing (1 unit = 1 px at scale 1), around the body centre:
  *   body BOT_BODY_W x BOT_BODY_H; ears, stop badge and the working orbit stay within +-BOT_HALF_W;
  *   the antenna emblem (and its glow) reaches BOT_TOP above; the soft shadow / listening pulse
@@ -35,13 +37,18 @@ typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, 
 #define HELPER_REPLY_Y 330
 #define HELPER_REPLY_LINES 5
 #define HELPER_COLS 36
-/* Chat layout (after the first command): compact bot on the bottom row, bubbles above. */
-#define HELPER_CHAT_Y 374                      /* the button row */
-#define HELPER_CHAT_BOT_Y 380                  /* compact bot: body centre */
-#define HELPER_CHAT_SCALE 0.62f
-#define HELPER_STATUS_Y 306                    /* chat layout: the one status/notice row */
+/* Chat layout (after the first command), top to bottom: bubbles, then the info zone (compact bot on the
+ * left, the caption / live steps card on the right), then the control row (ask_controls.h). */
+#define HELPER_CHAT_Y 346                      /* the control row's top */
+#define HELPER_CHAT_BOT_X 62                   /* compact bot: body centre */
+#define HELPER_CHAT_BOT_Y 307
+#define HELPER_CHAT_SCALE 0.62f                /* 2 px sprite cells (the grid is 45 x 48 cells) */
+#define HELPER_STATUS_Y 256                    /* chat layout: top of the info zone (the card) */
+#define HELPER_CARD_X 120
+#define HELPER_CARD_W 232
+#define HELPER_CARD_H 80
 #define HELPER_BUBBLE_TOP 20
-#define HELPER_BUBBLE_BOTTOM 298
+#define HELPER_BUBBLE_BOTTOM 246
 #define HELPER_LINE 18
 #define HELPER_USER_COLS 30
 #define HELPER_BOT_COLS 34
@@ -174,11 +181,24 @@ typedef struct {
   helper_state mood_state;
   float mood_t;
   helper_kotaro kot;  /* Kotaro's routines, nap and reactions (bot_art.h) */
+  /* Ask tools (ask_prefs.h / ask_controls.h): the settings sheet and the control pressed now; each bot's
+   * Thinking / Model choice (saved on the board: pref_save asks the NVS worker) and what its CURRENT
+   * Hermes chat has been told; Hermes' live steps; the bridge's model list and the selected bot's id /
+   * model count (home_bots_sync keeps these two current, ask_sync). */
+  ask_ui ask;
+  ask_pref pref[HELPER_BOTS];
+  ask_sess sess[HELPER_BOTS];
+  ask_steps steps;
+  ask_models models;
+  ask_models_poll mpoll;
+  char bot_id[BOTS_TEXT];
+  int nmodels;
+  bool pref_save;
 } helper_view;
 
 /* Where the bot graphic sits: body centre + drawing scale (big centred, or compact in the chat). */
 static inline void helper_bot_place(const helper_view *h, float *cx, float *cy, float *scale) {
-  *cx = (float)HELPER_BOT_X;
+  *cx = (float)(h->chat ? HELPER_CHAT_BOT_X : HELPER_BOT_X);
   *cy = (float)(h->chat ? HELPER_CHAT_BOT_Y : HELPER_BOT_Y);
   *scale = h->chat ? HELPER_CHAT_SCALE : HELPER_BOT_SCALE;
 }
@@ -195,16 +215,19 @@ static inline helper_box helper_bot_box(const helper_view *h) {
 /* Press-and-hold target = the graphic's box plus a small fingertip margin. */
 static inline bool helper_bot_hit(const helper_view *h, int x, int y) {
   helper_box b = helper_bot_box(h);
-  return x >= b.x0 - HELPER_BOT_SLOP && x < b.x1 + HELPER_BOT_SLOP && y >= b.y0 - HELPER_BOT_SLOP && y < b.y1 + HELPER_BOT_SLOP;
+  return x >= b.x0 - HELPER_BOT_SLOP && x < b.x1 + HELPER_BOT_SLOP && y >= b.y0 - HELPER_BOT_SLOP && y < b.y1 + HELPER_BOT_SLOP &&
+         y < ASK_SIDE_Y;  /* the control row below is never the bot */
 }
+/* A hold starts on the bot or on the round mic; the same two are Stop while a command can be stopped. */
+static inline bool helper_hold_hit(const helper_view *h, int x, int y) { return helper_bot_hit(h, x, y) || ask_hit_mic(x, y); }
 static inline bool helper_can_record(const helper_view *h) {
   return h->state == HV_IDLE || h->state == HV_DONE || h->state == HV_ERROR || h->state == HV_INTERRUPTED;
 }
 static inline bool helper_stop_visible(const helper_view *h) {
   return h->state == HV_RUNNING || (h->state == HV_TRANSCRIBING && h->id[0]);
 }
-/* While a command can be stopped, a tap on the (working) bot is Stop; it wears a small stop badge. */
-static inline bool helper_stop_hit(const helper_view *h, int x, int y) { return helper_stop_visible(h) && helper_bot_hit(h, x, y); }
+/* While a command can be stopped, a tap on the (working) bot or on the mic (a stop square then) is Stop. */
+static inline bool helper_stop_hit(const helper_view *h, int x, int y) { return helper_stop_visible(h) && helper_hold_hit(h, x, y); }
 /* The bot takes a hold only when idle and nothing blocks the mic (loading counts as blocked). */
 static inline bool helper_can_press_mic(const helper_view *h) { return helper_can_record(h) && !h->block; }
 static inline void helper_note(helper_view *h, const char *text) {
@@ -257,6 +280,7 @@ static inline void helper_press(helper_view *h, int64_t now) {
   h->id[0] = h->transcript[0] = h->reply[0] = h->note[0] = 0;
   h->user_in = h->bot_in = h->reveal = 0;
   memset(h->wave, 0, sizeof h->wave);
+  ask_steps_clear(&h->steps);
 }
 
 static inline void helper_begin_send(helper_view *h) {
@@ -291,6 +315,7 @@ static inline void helper_stop(helper_view *h) {
 static inline void helper_leave(helper_view *h) {
   h->touching = h->armed = h->swiping = h->scrolling = false;
   h->pull = 0;
+  ask_sheet_close(&h->ask);
   if (h->state == HV_LISTENING) {
     h->state = HV_IDLE;
     h->want_cancel = true;
@@ -378,6 +403,8 @@ static inline bool helper_new_session(helper_view *h) {
   h->id[0] = h->transcript[0] = h->reply[0] = h->note[0] = 0;
   h->reveal = h->user_in = h->bot_in = 0;
   h->scroll = h->pull = 0;
+  if (h->bot >= 0 && h->bot < HELPER_BOTS) ask_sess_fresh(&h->sess[h->bot]);  /* Hermes starts fresh: the choice is sent again */
+  ask_steps_clear(&h->steps);
   helper_note(h, "New chat");
   return true;
 }
@@ -428,7 +455,7 @@ static inline void helper_kotaro_tick(helper_view *h, int64_t now, float dt, boo
   helper_kotaro *k = &h->kot;
   bool id = h->id[0] != 0;
   bool active = away || h->touching || h->holding || h->armed || h->swiping || h->scrolling || h->slide != 0 ||
-                !helper_can_record(h) || helper_revealing(h);
+                !helper_can_record(h) || helper_revealing(h) || h->ask.sheet || h->ask.down;
   helper_kotaro_age(&k->tap_s, dt, BOT_TAP_S);
   helper_kotaro_age(&k->nod_s, dt, BOT_NOD_S);
   helper_kotaro_age(&k->cheer_s, dt, BOT_CHEER_S);
@@ -510,23 +537,59 @@ static inline void helper_tick(helper_view *h, int64_t now) {
 }
 
 
+/* The bridge's models for the selected bot (NULL = none configured / list not fetched). */
+static inline const ask_bot_models *helper_ask_models(const helper_view *h) { return ask_models_for(&h->models, h->bot_id); }
+/* Keep the selected bot's id and its model count current (home_bots_sync, every sample on the page). */
+static inline void ask_sync(helper_view *h, const char *bot_id) {
+  snprintf(h->bot_id, sizeof h->bot_id, "%s", bot_id ? bot_id : "");
+  const ask_bot_models *m = helper_ask_models(h);
+  h->nmodels = m ? m->n : 0;
+}
+static inline void helper_open_sheet(helper_view *h) {
+  ask_sheet_open(&h->ask);
+  h->mpoll.refresh = true;   /* the model list is asked again (rate limited) */
+}
+/* A completed tap on the control row's side buttons. New chat only between commands (never cancels
+ * one); the gear always opens the sheet, even while Hermes works. */
+static inline void helper_row_tap(helper_view *h, int target) {
+  if (target == ASK_T_GEAR) helper_open_sheet(h);
+  else if (target == ASK_T_NEW) helper_new_session(h);
+}
+/* Touches while the settings sheet is open (nothing under it gets them; Back closes it). */
+static inline void helper_sheet_touch(helper_view *h, bool down_edge, bool down, bool up_edge, int x, int y) {
+  int id = ask_sheet_target(h->ask.sheet, h->nmodels, x, y);
+  if (down_edge) { h->ask.down = (int8_t)id; h->tx0 = x; h->ty0 = y; }
+  else if (down && h->ask.down) {
+    int dx = x - h->tx0, dy = y - h->ty0;
+    if (dx * dx + dy * dy > 24 * 24) h->ask.down = 0;   /* a drag is not a tap */
+  }
+  if (!up_edge) return;
+  int pressed = h->ask.down;
+  h->ask.down = 0;
+  if (!pressed || pressed != id || h->bot < 0 || h->bot >= HELPER_BOTS) return;
+  if (ask_sheet_activate(&h->ask, id, &h->pref[h->bot], &h->sess[h->bot], helper_ask_models(h))) h->pref_save = true;
+}
+
 /* Touch on the Ask page (not the Home pull), called for every poller sample (a touch that started in
  * the Home pull zone arrives once it turned out not to be the pull, every sample at its own time).
  * Down on the working bot (Stop badge) = stop at once. Down on the bot arms it; staying within
  * HELPER_ARM_SLOP px for HELPER_ARM_US starts recording. Horizontal travel (from anywhere) drags between bots when a
  * switch is allowed; > HELPER_SWIPE_PX at release commits, otherwise it springs back. */
 static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, bool down, bool up_edge, int x, int y) {
+  if (h->ask.sheet) { helper_sheet_touch(h, down_edge, down, up_edge, x, y); return; }
   if (down_edge) {
+    h->ask.down = (int8_t)ask_row_target(x, y);   /* new chat / settings: a tap that stays put */
     h->touching = true;
     h->armed = h->swiping = false;
     h->tx0 = x; h->ty0 = y; h->tdx = 0; h->t0 = now;
     h->top_pull = y < HELPER_TOP_BAND && helper_can_switch(h);
     if (helper_stop_hit(h, x, y)) { helper_stop(h); h->touching = false; h->top_pull = false; }
-    else if (helper_bot_hit(h, x, y) && helper_can_record(h) && !h->block) h->armed = true;
+    else if (helper_hold_hit(h, x, y) && helper_can_record(h) && !h->block && !h->ask.down) h->armed = true;
   }
   if (down && h->touching) {
     int dx = x - h->tx0, dy = y - h->ty0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     h->tdx = dx;
+    if (h->ask.down && (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP)) h->ask.down = 0;
     if (h->top_pull) {
       /* mostly vertical, downward: never a bot swipe or a chat scroll; drifting sideways cancels */
       if (dy < -HELPER_ARM_SLOP || (ax > HELPER_ARM_SLOP && ax * 2 > ay)) h->top_pull = false;
@@ -551,6 +614,13 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
     }
   }
   if (up_edge) {
+    if (h->ask.down) {   /* a tap on new chat / settings */
+      int pressed = h->ask.down;
+      h->ask.down = 0;
+      if (pressed == ask_row_target(x, y)) helper_row_tap(h, pressed);
+      h->touching = h->armed = h->swiping = h->scrolling = h->top_pull = false;
+      return;
+    }
     if (h->top_pull) {
       h->top_pull = false;
       if (y >= HELPER_TOP_NEW_Y) helper_new_session(h);
@@ -568,7 +638,10 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
         h->swiping = false;
         if (!helper_swipe(h, dx < 0 ? HELPER_SWIPE_NEXT : HELPER_SWIPE_PREV, h->slide)) h->slide = helper_drag(h, dx);
       }
-    } else if (h->armed) { helper_note(h, ""); helper_kotaro_tap(h); }  /* a quick tap: nothing recorded, Kotaro reacts */
+    } else if (h->armed) {  /* a quick tap: nothing recorded; on the mic a hint, on Kotaro he reacts */
+      if (ask_hit_mic(h->tx0, h->ty0)) helper_note(h, "Hold to talk");
+      else { helper_note(h, ""); helper_kotaro_tap(h); }
+    }
     h->touching = h->armed = h->swiping = false;
   }
 }

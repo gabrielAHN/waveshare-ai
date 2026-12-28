@@ -108,12 +108,12 @@ int main(void) {
   helper_apply(&s.helper, &c);
   assert(s.helper.state == HV_RUNNING && !strcmp(s.helper.transcript, c.transcript) && !strcmp(s.helper.reply, c.text));
   assert(s.helper.chat);  /* a sent command switches to the chat layout: the bot moves down, compact */
-  assert(helper_stop_visible(&s.helper) && helper_stop_hit(&s.helper, HELPER_BOT_X, HELPER_CHAT_BOT_Y));
+  assert(helper_stop_visible(&s.helper) && helper_stop_hit(&s.helper, HELPER_CHAT_BOT_X, HELPER_CHAT_BOT_Y));
   assert(!helper_stop_hit(&s.helper, HELPER_BOT_X, HELPER_BOT_Y));  /* old centre is now the chat */
-  tap(&s, HELPER_BOT_X, HELPER_CHAT_BOT_Y);
+  tap(&s, HELPER_CHAT_BOT_X, HELPER_CHAT_BOT_Y);
   assert(s.helper.want_stop && s.helper.state == HV_STOPPING && !s.helper.want_record);
   s.helper.want_stop = false;
-  tap(&s, HELPER_BOT_X, HELPER_CHAT_BOT_Y);
+  tap(&s, HELPER_CHAT_BOT_X, HELPER_CHAT_BOT_Y);
   assert(!s.helper.want_stop && !s.helper.want_record);  /* no repeat stop, no new record while stopping */
   c.status = VOICE_INTERRUPTED;
   helper_apply(&s.helper, &c);
@@ -126,9 +126,9 @@ int main(void) {
   helper_apply(&s.helper, &c);
   assert(s.helper.state == HV_INTERRUPTED);
   s.bots.data.received_us = t; /* Fresh successful poll after the 15 s recording. */
-  arm(&s, HELPER_BOT_X, HELPER_CHAT_BOT_Y);
+  arm(&s, HELPER_CHAT_BOT_X, HELPER_CHAT_BOT_Y);
   assert(s.helper.state == HV_LISTENING && !s.helper.transcript[0] && !s.helper.reply[0]);
-  sample(&s, false, HELPER_BOT_X, HELPER_CHAT_BOT_Y);
+  sample(&s, false, HELPER_CHAT_BOT_X, HELPER_CHAT_BOT_Y);
   helper_fail(&s.helper, "Bridge unreachable");
   assert(s.helper.state == HV_ERROR && !strcmp(s.helper.note, "Bridge unreachable"));
   /* Error frames from the bridge surface the error text. */
@@ -185,7 +185,7 @@ int main(void) {
   s.helper.state = HV_RUNNING;
   strcpy(s.helper.id, "0123456789abcdef0123456789abcdef");
   assert(home_render(&s, a + 1, SPARKLES_PIXELS));
-  assert(differs(a + 1, b, HELPER_BOT_X - 14, HELPER_CHAT_BOT_Y - 14, HELPER_BOT_X + 14, HELPER_CHAT_BOT_Y + 14) > 150);
+  assert(differs(a + 1, b, HELPER_CHAT_BOT_X - 14, HELPER_CHAT_BOT_Y - 14, HELPER_CHAT_BOT_X + 14, HELPER_CHAT_BOT_Y + 14) > 150);
   /* Your words: right-aligned bubble that slides in. */
   strcpy(s.helper.transcript, "hello there");
   for (int i = 0; i < 60; i++) helper_tick(&s.helper, t += 10000);
@@ -214,7 +214,7 @@ int main(void) {
   assert(home_render(&s, a + 1, SPARKLES_PIXELS));
   assert(a[0] == 0x1111 && a[SPARKLES_PIXELS + 1] == 0x2222);
   { helper_view ch = {.chat = true}; helper_box cb = helper_bot_box(&ch);  /* bubbles end above the status line; the compact bot clears it and the gesture band */
-    assert(HELPER_CHAT_CLIP_BOTTOM <= HELPER_STATUS_Y && HELPER_STATUS_Y + 14 <= cb.y0 && cb.y1 <= 420); }
+    assert(HELPER_CHAT_CLIP_BOTTOM <= HELPER_STATUS_Y && HELPER_CHAT_CLIP_BOTTOM <= cb.y0 && cb.y1 <= ASK_SIDE_Y); }
   /* A too-short hold with nothing on screen goes back to the big centred bot. */
   s.helper = (helper_view){.chat = true};
   helper_press(&s.helper, 1000);

@@ -333,6 +333,7 @@ static inline void home_bots_sync(home_ui*s,int64_t now){
  else if(s->connected&&!s->phone.st.valid&&s->pair.state>=PAIR_ENROLLED_UNPAIRED)r=BR_LOADING;  /* sign-in status on its way */
  else r=phone_gate(&s->phone)?BR_PHONE:bots_block(&s->bots,s->helper.bot,now);
  s->helper.block=(unsigned char)r;
+ ask_sync(&s->helper,bots_id(&s->bots,s->helper.bot));  /* the settings sheet's bot id and model count */
 }
 /* Apply a provider's phone status (worker, under the state lock). Becoming signed in to Hermes asks for
  * a fresh /v1/bots poll so per-bot reasons from the gated frame are replaced. A shared sign-in (flag 8)

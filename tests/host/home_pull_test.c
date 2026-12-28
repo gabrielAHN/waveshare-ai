@@ -97,7 +97,7 @@ static void conflicts_ask(void) {
   /* Kotaro hold-to-talk on the chat layout's compact Kotaro (y 322..418, in the zone): recording starts
    * exactly 400 ms after the ORIGINAL down (the touch waited 150 ms to be classified). */
   home_ui s = with_chat();
-  int bx = HELPER_BOT_X, by = HELPER_CHAT_BOT_Y;
+  int bx = HELPER_CHAT_BOT_X, by = HELPER_CHAT_BOT_Y;
   assert(by < ZONE);
   sample(&s, true, bx, by); int64_t t0 = t;
   while (t - t0 < 390000) { sample(&s, true, bx, by); assert(s.helper.state != HV_LISTENING); }

@@ -307,14 +307,15 @@ static inline const char*helper_fit(const char*t,char*out,size_t cap,int cols){
  if(n<=max){memcpy(out,t,n+1);return out;}
  memcpy(out,t,max-3);memcpy(out+max-3,"...",4);return out;
 }
+#include "ask_render.h"  /* the control row (round mic, new chat, settings), captions, live steps, the settings sheet */
 /* Chat: the whole conversation of this bot's Hermes session, oldest at the top. Your words in
  * right-aligned orange bubbles, replies in left-aligned glass bubbles; the newest sits just above the
  * button. h->scroll (px) scrolls back through older turns, h->pull lifts the newest (swipe up = new
  * chat). Bubbles paint only between `clip` and HELPER_CHAT_CLIP_BOTTOM. */
 /* Chat layout zones (never shared):  bubbles [HELPER_CHAT_CLIP .. HELPER_CHAT_CLIP_BOTTOM)
- *   status/notice row [HELPER_STATUS_Y .. +14]   button row: mic/stop with its halo/orbit and, while
- *   listening, the level bars on BOTH SIDES of the button (never above it, where the chat is). */
-#define HELPER_CHAT_CLIP_BOTTOM 300
+ *   info zone [HELPER_STATUS_Y ..]: the compact bot on the left, the caption / live steps card beside it
+ *   control row [ASK_SIDE_Y .. ASK_BAND_Y): new chat, the round mic with its glow, settings. */
+#define HELPER_CHAT_CLIP_BOTTOM 248
 #define HELPER_GAP 12
 static int helper_scroll_extent;  /* last paint: px of conversation above the window (owner copies it back) */
 static char helper_lines[HELPER_WRAP_MAX][HELPER_COLS+1];
@@ -433,43 +434,45 @@ static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,
 static inline void helper_render_overlay(const helper_view*h,uint16_t*p,int clip,int look,const char*reset){
  bool off=helper_mic_disabled(h);helper_block_text bt=helper_block_lines(h,reset);
  if(!h->chat){
-  /* Welcome layout: the big bot in the middle (hold it to talk), one line underneath. */
+  /* Welcome layout: the big bot in the middle (hold it, or the mic below, to talk), one caption underneath. */
   if(h->state==HV_LISTENING)helper_side_wave(p,h,HELPER_BOT_Y,HELPER_WAVE_GAP_BIG,6);
   helper_draw_bot(p,h,look);
-  int y=HELPER_BOT_TEXT_Y;
+  ask_draw_row(p,h);
   if(off){
-   helper_text(p,184-(int)strlen(bt.line1)*9,y,bt.line1,2,HH_TEXT);
-   if(bt.line2[0])helper_text(p,184-(int)strlen(bt.line2)*9/2,y+40,bt.line2,1,HH_MUTED);
+   int w1=(int)strlen(bt.line1)*18,w2=(int)strlen(bt.line2)*9,w=(w1>w2?w1:w2)+40,ch=bt.line2[0]?56:42;
+   helper_glass(p,184-w/2,HELPER_BOT_TEXT_Y-22,w,ch,18,HH_BOT);
+   helper_glass_text(p,184-w1/2,HELPER_BOT_TEXT_Y-19,bt.line1,2,HH_TEXT);
+   if(bt.line2[0])helper_glass_text(p,184-w2/2,HELPER_BOT_TEXT_Y+15,bt.line2,1,HH_TEXT);
    return;
   }
   const char*status=helper_status(h);
   if(h->state==HV_IDLE&&!status[0])status="Hold to talk";
   char line[40];helper_fit(status,line,sizeof line,34);
-  helper_text(p,184-(int)strlen(line)*9/2,y,line,1,h->state==HV_ERROR?HH_ERROR:HH_MUTED);
+  ask_caption(p,184,HELPER_BOT_TEXT_Y-6,line,h->state==HV_ERROR?HH_ERROR:HH_TEXT);
   return;
  }
  helper_chat(p,h,clip);
  helper_chat_controls(h,p,look,reset);
 }
-/* Chat layout controls only (status row + button row); disjoint from helper_chat() by construction
+/* Chat layout controls only (info zone + control row); disjoint from helper_chat() by construction
  * (tests/host/chat_zones_test.c renders both separately and checks no pixel is touched by both). */
 static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,const char*reset){
  bool off=helper_mic_disabled(h);helper_block_text bt=helper_block_lines(h,reset);
- if(h->state==HV_LISTENING)helper_side_wave(p,h,HELPER_CHAT_BOT_Y,HELPER_WAVE_GAP_CHAT,HELPER_WAVE/2);
  helper_draw_bot(p,h,look);
+ ask_draw_row(p,h);
+ char line[48];uint16_t ink=HH_TEXT;
  if(off){
-  /* Chat layout: one line above the compact sleeping bot. */
-  char line[48];
   if(h->block==BR_EXHAUSTED)snprintf(line,sizeof line,"No quota%s%.27s",bt.line2[0]?" - ":"",bt.line2);
   else snprintf(line,sizeof line,"%s",bots_reason_text((bots_reason)h->block));
-  helper_text(p,184-(int)strlen(line)*9/2,HELPER_STATUS_Y,line,1,HH_TEXT);
- }else if(h->state!=HV_LISTENING){
-  /* While working this is Hermes' live phrase (h->note), else "Tap to stop" / "Sending..." */
+ }else{
+  /* While working the card lists Hermes' live steps; otherwise this is the state's caption. */
   const char*status=helper_status(h);
   if(h->state==HV_ERROR&&h->transcript[0])status="";  /* the error is already in the reply bubble */
-  char line[40];helper_fit(status,line,sizeof line,34);
-  helper_text(p,184-(int)strlen(line)*9/2,HELPER_STATUS_Y,line,1,h->state==HV_RUNNING&&h->note[0]?HH_TEXT:HH_MUTED);
+  if(!status[0]&&(h->state==HV_IDLE||h->state==HV_DONE)&&!helper_revealing(h))status="Hold the mic to talk";
+  snprintf(line,sizeof line,"%s",status);
+  if(h->state==HV_ERROR)ink=HH_ERROR;
  }
+ ask_draw_card(p,h,line,ink);
 }
 /* Bot name pill + one dot per bot at the top (fixed: it does not slide with the page). */
 static inline void helper_bot_header(uint16_t*p,const helper_view*h,const char*name){
@@ -498,6 +501,7 @@ static inline void helper_shift(uint16_t*p,int off){
  }
 }
 static inline void helper_render_view(const helper_view*h,uint16_t*p,const char*name,int look,const char*reset){
+ if(h->ask.sheet){ask_render_sheet(p,h,name);return;}  /* the settings sheet covers the page */
  SP_STAMP(0);
  orbs_theme_dark=theme_dark();  /* the orbs stay warm; Dark glows them on black paper */
  orbs_render(&h->orbs,p);
