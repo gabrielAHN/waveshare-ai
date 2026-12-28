@@ -45,7 +45,8 @@ static inline bool bots_show(bots_hidden *h, const bots_view *v, int i, bool sho
   }
   if (slot < 0) return false;
   memset(h->id[slot], 0, BOTS_TEXT);
-  snprintf(h->id[slot], BOTS_TEXT, "%s", id);
+  /* No snprintf: h and v are parts of one home_ui, and the ESP compiler cannot see that they never overlap. */
+  for (int k = 0; k < BOTS_TEXT - 1 && id[k]; k++) h->id[slot][k] = id[k];
   return true;
 }
 static inline void bots_hidden_encode(const bots_hidden *h, unsigned char out[BOTS_HIDDEN_SIZE]) {
