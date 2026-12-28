@@ -351,7 +351,7 @@ static void never_cut_off(void) {
   helper_box wb = helper_bot_box(&wv), cb = helper_bot_box(&cv);
   CHECK(wb.x0 >= 0 && wb.x1 <= 368 && cb.x0 >= 0 && cb.x1 <= 368, "box off the panel\n");
   CHECK(wb.y0 > HELPER_DOTS_Y + 8 && wb.y1 < HELPER_BOT_TEXT_Y, "welcome box %d..%d hits the dots or the text\n", wb.y0, wb.y1);
-  CHECK(cb.y0 >= HELPER_STATUS_Y + 14 && cb.y0 >= HELPER_CHAT_CLIP_BOTTOM && cb.y1 <= 420, "chat box %d..%d hits the chat, the status row or the bottom band\n", cb.y0, cb.y1);
+  CHECK(cb.y0 >= HELPER_CHAT_CLIP_BOTTOM && cb.y1 <= ASK_SIDE_Y, "chat box %d..%d hits the chat, the control row or the bottom band\n", cb.y0, cb.y1);
   /* the Home Ask tile: one plain Kotaro inside its 192 px icon box, on and closed */
   for (int off = 0; off < 2; off++) {
     for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = 0x0841;

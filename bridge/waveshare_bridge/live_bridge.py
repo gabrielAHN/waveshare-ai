@@ -406,7 +406,7 @@ def plugin_set(plugins):
 
 
 def make_app(sample, authorizer, allowed_ips=None, enroll=None, bots=None, phone=None,
-             home=None, plugins=None):
+             home=None, plugins=None, models=None):
     """Current board API. Every data route requires an enrolled identity and direct-peer checks.
 
     Phone routes require X-Provider; bots and Sensor apply provider-specific phone policy.
@@ -432,14 +432,15 @@ def make_app(sample, authorizer, allowed_ips=None, enroll=None, bots=None, phone
                 return web.Response(status=400, headers=headers)
             status, _ = enroll.submit(await request.read(), request.remote or '-')
             return web.Response(status=status, headers=headers)
-        if (('ai' not in enabled and path == '/v1/bots')
+        if (('ai' not in enabled and path in ('/v1/bots', '/v1/models'))
                 or ('home_assistant' not in enabled and path == '/v1/home')
                 or ('sparkles' not in enabled and path == '/v1/live')):
             return web.Response(status=404, headers=headers)
         bots_route = bots is not None and path == '/v1/bots'
+        models_route = models is not None and path == '/v1/models'
         home_route = home is not None and path == '/v1/home'
         phone_route = phone is not None and path in PHONE_ROUTES
-        if path != '/v1/live' and not (bots_route or home_route or phone_route):
+        if path != '/v1/live' and not (bots_route or models_route or home_route or phone_route):
             return web.Response(status=404, headers=headers)
         if phone_route:
             if request.method != PHONE_ROUTES[path]:
@@ -475,6 +476,9 @@ def make_app(sample, authorizer, allowed_ips=None, enroll=None, bots=None, phone
                 body = await home.frame()
             except Exception:
                 return web.Response(status=503, headers=headers)
+        elif models_route:
+            # Same phone gate as the bots: without a signed-in phone the board is told there are no models.
+            body = models.frame() if phone is not None and phone.allowed(board) else models.empty_frame()
         elif bots_route:
             try:
                 probe = getattr(bots, 'probe', None)
@@ -599,7 +603,9 @@ async def start_bridge(args):
             home_config, resource = home_sensors.load_home_client(args.home_client_file)
             home = home_sensors.HomeSource(resource, ClientCredentials(home_config, client), client)
         runner = web.AppRunner(make_app(sample, args.authorizer, args.allow_ip, enroll=args.enroll,
-                    bots=bot_source, phone=phone, home=home, plugins=plugins), access_log=None,
+                    bots=bot_source, phone=phone, home=home, plugins=plugins,
+                    models=(bots_mod.ModelList(getattr(args, 'bot_models', None), args.bots or bots_mod.DEFAULT_BOTS)
+                            if 'ai' in plugins else None)), access_log=None,
                     max_line_size=2048, max_field_size=2048, keepalive_timeout=5, shutdown_timeout=3)
         await runner.setup()
         site = web.TCPSite(runner, args.bind, args.port, ssl_context=context, backlog=16)

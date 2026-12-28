@@ -22,7 +22,7 @@ HERMES_TILES = ('sparkles', 'ask')
 PROVIDER_TILES = {'home_assistant': ('sensor',)}
 DEFAULT_SIGN_IN_GROUPS = {'hermes': ('admins', 'hermes_users'), 'home_assistant': ('admins',)}
 TOP_KEYS = ('bind', 'port', 'name', 'mdns', 'allow_ip')
-HERMES_KEYS = ('gateway', 'client_file', 'sign_in', 'tiles', 'bots', 'bot_names', 'bot_providers', 'profiles_dir',
+HERMES_KEYS = ('gateway', 'client_file', 'sign_in', 'tiles', 'bots', 'bot_names', 'bot_providers', 'bot_models', 'profiles_dir',
                'quota_cache', 'gadget_sdk', 'sparkles')
 HOME_KEYS = ('client_file', 'sign_in')
 SIGN_IN_KEYS = ('client_id', 'groups', 'required', 'issuer', 'oidc_paths', 'host_header', 'client_file')
@@ -199,6 +199,7 @@ def _hermes(value):
         'bots': value.get('bots') or ['helper', 'atlas', 'coding'],
         'bot_names': _bot_map(value, 'bot_names'),
         'bot_providers': _bot_map(value, 'bot_providers'),
+        'bot_models': value.get('bot_models'),   # validated below, once the bots are known
         'profiles_dir': value.get('profiles_dir') or None,
         'quota_cache': (False if value.get('quota_cache') is False else value.get('quota_cache') or None),
         'gadget_sdk': gadget_gateway(value, 'gadget_sdk'),
@@ -212,6 +213,8 @@ def _hermes(value):
     if (not isinstance(bots, list) or not 1 <= len(bots) <= 3 or len(set(map(str, bots))) != len(bots)
             or not all(valid_bot(b) for b in bots)):
         raise ValueError('bots must be a list of 1..3 profile ids of 1..11 characters (not default)')
+    from .bots import parse_bot_models
+    out['bot_models'] = parse_bot_models(out['bot_models'], bots)
     return out
 
 
@@ -301,7 +304,7 @@ def _flat(providers, root):
     out = {
         'gateway': DEFAULT_GATEWAY, 'gadget_gateway': None,
         'level_thresholds': None, 'usage_interval': 5.0, 'ema_seconds': 60.0, 'quota_cache': None,
-        'bots': ['helper', 'atlas', 'coding'], 'bot_providers': {}, 'bot_names': {},
+        'bots': ['helper', 'atlas', 'coding'], 'bot_providers': {}, 'bot_names': {}, 'bot_models': {},
         'profiles_dir': default_profiles_dir(), 'client_file': None,
         'require_phone_auth': True, 'phone_groups': list(DEFAULT_SIGN_IN_GROUPS['hermes']),
         'phone_client_id': DEFAULT_CLIENT_ID, 'oidc_paths': dict(DEFAULT_OIDC_PATHS),
@@ -318,6 +321,7 @@ def _flat(providers, root):
                             pathlib.Path(str(hermes['quota_cache'])).expanduser() if hermes['quota_cache']
                             else default_quota_cache()),
             'bots': hermes['bots'], 'bot_providers': hermes['bot_providers'], 'bot_names': hermes['bot_names'],
+            'bot_models': hermes['bot_models'],
             'profiles_dir': (pathlib.Path(str(hermes['profiles_dir'])).expanduser() if hermes['profiles_dir']
                              else default_profiles_dir()),
             'client_file': root / hermes['client_file'],

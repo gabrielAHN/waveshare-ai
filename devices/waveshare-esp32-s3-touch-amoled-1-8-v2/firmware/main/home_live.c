@@ -87,6 +87,35 @@ static bool fetch_bots(const pair_record*r,const unsigned char token[32],bots_da
  }
  provision_wipe(auth,sizeof auth);*elapsed=esp_timer_get_time()-start;return ok;
 }
+/* ---- Ask settings sheet: GET /v1/models (WBM1, each bot's short model list from the bridge's optional
+ * configuration; ask_prefs.h). Same pinned slot and rules as /v1/bots; a bridge without the route answers 404,
+ * which just means "no models" (the sheet then shows Thinking only). ---- */
+typedef struct {unsigned char data[ASK_MODELS_FRAME_SIZE];size_t length;bool media_ok,overflow;} models_body;
+static esp_err_t models_event(esp_http_client_event_t*event){
+ models_body*b=event->user_data;
+ if(event->event_id==HTTP_EVENT_ON_HEADER&&!strcasecmp(event->header_key,"Content-Type"))b->media_ok=!strcasecmp(event->header_value,"application/octet-stream");
+ if(event->event_id==HTTP_EVENT_ON_DATA){
+  if(event->data_len<0||(size_t)event->data_len>sizeof b->data-b->length){b->overflow=true;return ESP_FAIL;}
+  memcpy(b->data+b->length,event->data,(size_t)event->data_len);b->length+=(size_t)event->data_len;
+ }
+ return ESP_OK;
+}
+static bool fetch_models(const pair_record*r,const unsigned char token[32],ask_models*out,int*status){
+ static models_body body;memset(&body,0,sizeof body);char auth[80],hex[65],url[PAIR_URL_MAX+16];
+ pair_hex(token,hex);snprintf(auth,sizeof auth,"Bearer %s",hex);provision_wipe(hex,sizeof hex);
+ pair_url(url,sizeof url,r->base,"/v1/models");pair_pin_require(pair_tls_ctx(PAIR_TLS_LIVE),r->fp);
+ esp_http_client_config_t config={.url=url,.crt_bundle_attach=pair_tls_attach_live,.timeout_ms=4000,.disable_auto_redirect=true,.buffer_size=1024,.buffer_size_tx=512,.event_handler=models_event,.user_data=&body};
+ esp_http_client_handle_t client=esp_http_client_init(&config);bool ok=false;*status=0;
+ if(client){
+  esp_err_t error=esp_http_client_set_header(client,"Authorization",auth);boot_header(client);
+  if(error==ESP_OK)error=esp_http_client_perform(client);
+  *status=esp_http_client_get_status_code(client);
+  if(!pair_tls_ctx(PAIR_TLS_LIVE)->matched)*status=0; /* never trust a response without the pin */
+  if(error==ESP_OK&&*status==200&&body.media_ok&&!body.overflow)ok=ask_models_decode(out,body.data,body.length);
+  esp_http_client_cleanup(client);
+ }
+ provision_wipe(auth,sizeof auth);return ok;
+}
 #endif
 
 #if WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
@@ -284,6 +313,29 @@ static void bots_service(bool connected,int64_t opened_us){
  ESP_LOGI("home_live","BOTS_SELECTED index=%u mic=%s",sel,block?bots_reason_name(block):"enabled");
 }
 #endif
+#if WAVESHARE_AI_PLUGIN_AI
+/* One /v1/models poll when the Ask page is visible and due (ask_models_due), never while the mic records or a
+ * voice command talks to the bridge. */
+static void models_service(bool connected){
+ if(!connected||time(NULL)<1700000000)return;
+ int64_t now=esp_timer_get_time();
+ xSemaphoreTake(state_lock,portMAX_DELAY);
+ bool due=!state->bots_busy&&!home_bots_paused(state)&&ask_models_due(&state->helper.mpoll,home_bots_surface(state),false,now);
+ if(due)state->bots_busy=true;
+ xSemaphoreGive(state_lock);
+ if(!due)return;
+ static ask_models got;pair_record record;unsigned char token[32];int status=0;memset(&got,0,sizeof got);
+ if(!home_pair_load(&record,token))status=BOTS_HTTP_UNPAIRED;
+ else fetch_models(&record,token,&got,&status);
+ provision_wipe(token,sizeof token);
+ xSemaphoreTake(state_lock,portMAX_DELAY);
+ state->bots_busy=false;
+ ask_models_result(&state->helper.mpoll,&state->helper.models,&got,status,esp_timer_get_time());
+ home_bots_sync(state,esp_timer_get_time());
+ xSemaphoreGive(state_lock);
+ ESP_LOGI("home_live","MODELS_SAMPLE http=%d valid=%d bots=%u",status,got.valid,got.valid?got.count:0u);
+}
+#endif
 static void worker(void*unused){
  (void)unused;bool sntp=false;int last_state=-1,last_page=-1;unsigned sequence=0,last_level=255;int64_t bots_opened=0;
  for(;;){
@@ -301,6 +353,7 @@ static void worker(void*unused){
   /* Plugin services (plugins.h): each is compiled in only with its plugin. */
 #if WAVESHARE_AI_PLUGIN_AI
   bots_service(connected,bots_opened);
+  models_service(connected);
 #endif
 #if WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
   sensors_service(connected,bots_opened);

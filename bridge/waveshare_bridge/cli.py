@@ -189,7 +189,7 @@ async def start(cfg):
         allow_ip=cfg['allow_ip'], gateway=cfg['gateway'],
         level_thresholds=cfg['level_thresholds'] or live_bridge.DEFAULT_THRESHOLDS,
         usage_interval=cfg['usage_interval'], ema_seconds=cfg['ema_seconds'], quota_cache=cfg.get('quota_cache'),
-        bots=cfg.get('bots'), bot_providers=cfg.get('bot_providers'), bot_names=cfg.get('bot_names'),
+        bots=cfg.get('bots'), bot_providers=cfg.get('bot_providers'), bot_names=cfg.get('bot_names'), bot_models=cfg.get('bot_models'),
         profiles_dir=cfg.get('profiles_dir'), authorizer=enroll_mod.Authorizer(registry), enroll=window,
         registry=registry, plugins=cfg.get('plugins'), sign_ins=specs,
         home_client_file=str(cfg['home_client_file']) if cfg.get('home_client_file') else None)

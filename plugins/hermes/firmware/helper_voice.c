@@ -147,6 +147,45 @@ static int gw_recv(esp_transport_handle_t ws, int timeout_ms) {
   return got;
 }
 
+/* One Thinking / Model command, typed to Hermes just before the spoken message on the SAME connection
+ * (ask_prefs.h: never --global; a refusal is recorded and shown on the settings sheet, never as a chat
+ * reply). false = stop here: `why` says what (the connection is dropped, so nothing of the command can
+ * arrive later and be mistaken for the answer to the message). */
+static bool gw_apply_pref(esp_transport_handle_t ws, int bot, const ask_pref *pref, const ask_cmd *cmd, const char **why) {
+  static unsigned serial;
+  char out[ASK_ARG + 96], kind[24], text[ASK_ACK_TEXT], prompt_id[40], note[ASK_NOTE];
+  ask_ack ack;
+  if (!ask_text_json(++serial, cmd->text, out, sizeof out) || !gw_send_text(ws, out)) { *why = "Hermes connection lost"; return false; }
+  ask_ack_begin(&ack, esp_timer_get_time());
+  while (!ask_ack_done(&ack, esp_timer_get_time())) {
+    if (!gw_keepalive(ws)) { *why = "Hermes connection lost"; return false; }
+    int n = gw_recv(ws, 200);
+    if (n == -1) { *why = "Hermes connection lost"; return false; }
+    if (n <= 0 || !gw_json_string(gw_msg, (size_t)n, "type", kind, sizeof kind)) continue;
+    if (!strcmp(kind, "ping")) {
+      if (gw_pong_json(gw_msg, (size_t)n, out, sizeof out)) gw_send_text(ws, out);
+      continue;
+    }
+    bool interim = false;
+    gw_json_bool(gw_msg, (size_t)n, "interim", &interim);
+    int frame = ask_frame_kind(kind, interim);
+    text[0] = 0;
+    if (frame == ASK_F_REPLY || frame == ASK_F_NOTICE) gw_json_text(gw_msg, (size_t)n, "text", text, sizeof text);
+    if (frame == ASK_F_PROMPT && gw_json_string(gw_msg, (size_t)n, "id", prompt_id, sizeof prompt_id) &&
+        gw_prompt_reply_json(prompt_id, false, out, sizeof out))
+      gw_send_text(ws, out);   /* a confirmation is answered on the host, never from the board */
+    ask_ack_feed(&ack, frame, text, esp_timer_get_time());
+  }
+  bool ok = ask_ack_verdict(cmd->kind, &ack, note, sizeof note);
+  xSemaphoreTake(lock, portMAX_DELAY);
+  ask_sess_record(&state->helper.sess[bot], pref, cmd->kind, ok, note);
+  xSemaphoreGive(lock);
+  ESP_LOGI(TAG, "ASK_PREF kind=%d ok=%d answered=%d", cmd->kind, ok, ack.got);
+  if (ask_ack_clean(&ack)) return true;
+  *why = ack.prompt ? "Needs an OK on the host" : (ack.got ? "Hermes did not finish the settings" : "Hermes did not answer the settings");
+  return false;
+}
+
 /* Ask: the stock Gadget SDK protocol to the selected bot's `gadget` platform in the Hermes gateway,
  * through the bridge's gadget front (same host and pinned certificate as the bridge; the front admits only this
  * enrolled board while it is signed in with the phone QR and approves its SDK id: no second pairing).
@@ -256,6 +295,27 @@ static void send_command_gateway(size_t samples, const char *source) {
     }
     ESP_LOGI(TAG, "GADGET_NEW_SESSION done_us=%lld", (long long)(esp_timer_get_time() - start));
   }
+  /* This bot's Thinking / Model choice, applied now (one typed command each) when Hermes' chat does not
+   * have it yet; a new chat starts fresh in Hermes, so it is sent again after session.new. */
+  {
+    ask_pref pref;
+    ask_plan plan;
+    int bi;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bi = state->helper.bot >= 0 && state->helper.bot < HELPER_BOTS ? state->helper.bot : 0;
+    if (!cont) ask_sess_fresh(&state->helper.sess[bi]);
+    pref = state->helper.pref[bi];
+    plan = ask_plan_for(&pref, &state->helper.sess[bi]);
+    if (plan.n) helper_note(&state->helper, "Applying settings...");
+    xSemaphoreGive(lock);
+    for (int k = 0; k < plan.n; k++)
+      if (!gw_apply_pref(ws, bi, &pref, &plan.c[k], &why)) goto done;
+    if (plan.n) {
+      xSemaphoreTake(lock, portMAX_DELAY);
+      helper_note(&state->helper, "");
+      xSemaphoreGive(lock);
+    }
+  }
   /* Upload: audio.start, PCM frames, audio.end. */
   if (!gw_gateway_audio_start_json(rid, out, sizeof out) || !gw_send_text(ws, out)) { why = "Hermes connection lost"; goto done; }
   const unsigned char *pcm = audio;
@@ -316,7 +376,7 @@ static void send_command_gateway(size_t samples, const char *source) {
       char phrase[48];
       if (!gw_json_text(gw_msg, (size_t)n, "text", phrase, sizeof phrase)) continue;
       xSemaphoreTake(lock, portMAX_DELAY);
-      if (!helper_terminal(state->helper.state)) helper_note(&state->helper, phrase);
+      if (!helper_terminal(state->helper.state)) { helper_note(&state->helper, phrase); ask_steps_push(&state->helper.steps, phrase); }
       xSemaphoreGive(lock);
       continue;
     } else if (!strcmp(kind, "transcript")) {
