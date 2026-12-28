@@ -110,7 +110,7 @@ int main(void){
   /* Sound page rows: completion sound (AI) and session sparkle (Sparkles) only. */
   if(A||S){
    u.settings_tab=SETTINGS_SOUND;settings_buttons b=home_settings_buttons(&u,0);
-   assert(b.count==A+S);
+   assert(home_settings_content_count(&b)==A+S);  /* the two switches; Back is the third target */
    assert(home_settings_find(&b,SA_SOUND)>=0==(bool)A&&home_settings_find(&b,SA_SPARKLE)>=0==(bool)S);
    assert(b.t[0].y==SET_ROW1_Y);
   }

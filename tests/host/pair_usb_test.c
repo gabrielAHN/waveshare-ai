@@ -5,7 +5,7 @@ static int feed_all(pair_cmd_parser*p,const unsigned char*b,size_t n,unsigned ch
 int main(void){
  /* WPC1: USB equivalent of Connect-page taps (open+scan, pick row i, cancel, forget). */
  unsigned char f[9],v=0;pair_cmd_parser p={0};
- unsigned char ok[]={PAIR_CMD_OPEN_SCAN,PAIR_CMD_ROW0,PAIR_CMD_ROW0+3,PAIR_CMD_CANCEL,PAIR_CMD_FORGET,PAIR_CMD_BUTTON_A,PAIR_CMD_BUTTON_B,PAIR_CMD_FORGET_WIFI};
+ unsigned char ok[]={PAIR_CMD_OPEN_SCAN,PAIR_CMD_ROW0,PAIR_CMD_ROW0+3,PAIR_CMD_CANCEL,PAIR_CMD_FORGET,PAIR_CMD_BUTTON_A,PAIR_CMD_BUTTON_B,PAIR_CMD_FORGET_WIFI,PAIR_CMD_BACK};
  for(size_t k=0;k<sizeof ok;k++){pair_cmd_encode(ok[k],f);assert(feed_all(&p,f,9,&v)==1&&v==ok[k]);}
  pair_cmd_encode(PAIR_CMD_ROW0+4,f);assert(feed_all(&p,f,9,&v)==-1); /* only 4 visible rows */
  pair_cmd_encode(0,f);assert(feed_all(&p,f,9,&v)==-1);

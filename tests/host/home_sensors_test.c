@@ -479,13 +479,13 @@ int main(void) {
   memset(&s, 0, sizeof s); s.page = SETTINGS; s.settings_tab = SETTINGS_HERMES; s.connected = true;
   s.pair.state = PAIR_ENROLLED_UNPAIRED + 1; s.phone.st = out; s.phone_ha.st = both;
   settings_buttons sb = home_settings_buttons(&s, T0);
-  assert(sb.count == 1 && sb.t[0].action == SA_SIGNIN && sb.t[0].primary);
+  assert(home_settings_content_count(&sb) == 1 && sb.t[0].action == SA_SIGNIN && sb.t[0].primary);
   s.phone.st = both; sb = home_settings_buttons(&s, T0);
-  assert(sb.count == 1 && sb.t[0].action == SA_SIGNOUT_ASK && !strcmp(sb.t[0].label, "sam"));
+  assert(sb.count == 2 && sb.t[0].action == SA_SIGNOUT_ASK && !strcmp(sb.t[0].label, "Sign out") && sb.t[1].action == SA_MENU);  /* Sign out button + Back */
   s.settings_tab = SETTINGS_HOME_ASSISTANT; s.phone_ha.st = out; sb = home_settings_buttons(&s, T0);
-  assert(sb.count == 1 && sb.t[0].action == SA_SIGNIN && sb.t[0].primary);
+  assert(home_settings_content_count(&sb) == 1 && sb.t[0].action == SA_SIGNIN && sb.t[0].primary);
   s.phone_ha.st = both; sb = home_settings_buttons(&s, T0);
-  assert(sb.count == 1 && sb.t[0].action == SA_SIGNOUT_ASK && !strcmp(sb.t[0].label, "sam"));
+  assert(sb.count == 2 && sb.t[0].action == SA_SIGNOUT_ASK && !strcmp(sb.t[0].label, "Sign out") && sb.t[1].action == SA_MENU);  /* Sign out button + Back */
   puts("Sensor page: WHS1 fail-closed decode, visible-only polling, half-even value text, four reading tiles "
        "(pinned GOOD/MEDIUM/BAD tints, band words, Air worst-of with PM2.5 ties, linear + sqrt gauge markers), "
        "stale/unknown/signed-out -> neutral '--', safe area, text inside tiles, repaint on change, sign-in gate: PASS");

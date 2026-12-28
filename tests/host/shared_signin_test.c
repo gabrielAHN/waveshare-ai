@@ -64,17 +64,22 @@ static void screen_text(const home_ui *s, char *out, size_t cap, char *title, si
   settings_record rec; memset(&rec, 0, sizeof rec); set_rec = &rec; assert(home_render(s, px, SPARKLES_PIXELS)); set_rec = NULL;
   out[0] = 0; if (title) title[0] = 0;
   for (int j = 0; j < rec.count; j++) {
-    if (title && rec.t[j].y < 56 && rec.t[j].scale == 2) snprintf(title, tcap, "%s", rec.t[j].text);
+    if (title && rec.t[j].y < 56 && rec.t[j].scale >= 1) snprintf(title, tcap, "%s", rec.t[j].text);
     if (strlen(out) + strlen(rec.t[j].text) + 2 >= cap) break;
     if (out[0]) strcat(out, " ");
     strcat(out, rec.t[j].text);
   }
 }
-/* Tab dots: runs of non-background pixels on the dot row (y 56..61). */
+/* The pages Settings offers: one menu row each (there are no tab dots any more; settings_menu.h). The menu is
+ * also drawn, to see that it renders. */
 static int dots(const home_ui *s) {
-  assert(home_render(s, px, SPARKLES_PIXELS));
+  home_ui m = *s;
+  m.settings_tab = SETTINGS_MENU;
+  assert(home_render(&m, px, SPARKLES_PIXELS));
+  settings_list l;
+  home_menu_items(s, &l);
   int n = 0;
-  for (int x = 1; x < 368; x++) n += px[59 * 368 + x] != PHONE_BG && px[59 * 368 + x - 1] == PHONE_BG;
+  for (int i = 0; i < l.n; i++) n += !l.it[i].head;
   return n;
 }
 
@@ -115,16 +120,10 @@ static void tabs(void) {
   swipe(&s, -1); assert(s.settings_tab == SETTINGS_BATTERY);
   for (int k = 0; k < SETTINGS_TABS; k++) { s.settings_tab = (settings_page)k; if (home_settings_tab_reachable(&s, k)) assert(dots(&s) == 5); }
   s.settings_tab = SETTINGS_HERMES;
-  /* The active dot (wide, accent) is the last one, after 4 inactive ones. */
-  assert(home_render(&s, px, SPARKLES_PIXELS));
-  int x0[8], w[8], n5 = 0;
-  for (int x = 1; x < 368; x++) {
-    if (px[59 * 368 + x] != PHONE_BG && px[59 * 368 + x - 1] == PHONE_BG) { assert(n5 < 8); x0[n5] = x; w[n5] = 0; n5++; }
-    if (px[59 * 368 + x] != PHONE_BG && n5) w[n5 - 1]++;
-  }
-  assert(n5 == 5);
-  for (int k = 0; k < 4; k++) assert(w[k] < w[4] && px[59 * 368 + x0[k] + w[k] / 2] != HH_ORANGE);
-  assert(px[59 * 368 + x0[4] + w[4] / 2] == HH_ORANGE);
+  /* The menu: five page rows, the last one the shared account (the Hermes label, \"both\" in its value). */
+  {settings_list l; home_menu_items(&s, &l);
+   int rows = 0; for (int i = 0; i < l.n; i++) rows += !l.it[i].head;
+   assert(rows == 5 && !l.it[l.n - 1].head && l.it[l.n - 1].page == SETTINGS_HERMES && strstr(l.it[l.n - 1].value, "both"));}
 }
 /* 3. What the shared tab says: the Hermes account label as its title, who is signed in, one line that it
  *    covers Hermes and Home Assistant, each provider's own state; the sign-out warning says both. */
@@ -134,7 +133,8 @@ static void text(void) {
   screen_text(&s, all, sizeof all, title, sizeof title);
   assert(!strcmp(title, WAVESHARE_AI_HERMES_ACCOUNT_NAME));
   settings_buttons b = home_settings_buttons(&s, s.live_now_us);
-  assert(b.count == 1 && b.t[0].action == SA_SIGNOUT_ASK && !strcmp(b.t[0].label, "sam") && !strcmp(b.t[0].caption, WAVESHARE_AI_HERMES_SIGNED_IN));
+  assert(b.count == 2 && b.t[0].action == SA_SIGNOUT_ASK && !strcmp(b.t[0].label, "Sign out") && b.t[0].danger && b.t[1].action == SA_MENU);
+  assert(strstr(all, WAVESHARE_AI_HERMES_SIGNED_IN) && strstr(all, "sam"));  /* the account card above the buttons */
   assert(strstr(all, "Covers Hermes and Home Assistant") && strstr(all, "Hermes: ready") && strstr(all, "Home Assistant: ready"));
   assert(!strstr(all, "Shared with"));
   /* Home Assistant refused (not in its groups) while Hermes is fine: the tab says which one. */
@@ -145,7 +145,7 @@ static void text(void) {
   home_ui o = shared_board(PH_NONE); o.settings_tab = SETTINGS_HERMES; o.auto_qr = true;
   screen_text(&o, all, sizeof all, title, sizeof title);
   b = home_settings_buttons(&o, o.live_now_us);
-  assert(b.count == 1 && b.t[0].action == SA_SIGNIN && b.t[0].primary && !strcmp(b.t[0].caption, WAVESHARE_AI_HERMES_SIGNED_OUT));
+  assert(b.count == 2 && b.t[0].action == SA_SIGNIN && b.t[0].primary && !strcmp(b.t[0].caption, WAVESHARE_AI_HERMES_SIGNED_OUT));
   assert(!strcmp(title, WAVESHARE_AI_HERMES_ACCOUNT_NAME) && strstr(all, "Covers Hermes and Home Assistant") &&
          strstr(all, "Hermes: sign in to use Ask") && strstr(all, "Home Assistant: sign in to use Sensor"));
   /* The sign-out question names both. */

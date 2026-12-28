@@ -85,7 +85,7 @@ static void settings_loading(void){
  signed_in(&s);assert(!home_settings_loading(&s));
  /* The Home Assistant tab loads on its own status. */
  home_ui ha=board();signed_in(&ha);ha.phone_ha.st.valid=false;ha.page=SETTINGS;ha.settings_tab=SETTINGS_HOME_ASSISTANT;
- b=home_settings_buttons(&ha,ha.live_now_us);assert(b.count==0&&home_settings_loading(&ha));
+ b=home_settings_buttons(&ha,ha.live_now_us);assert(home_settings_content_count(&b)==0&&home_settings_loading(&ha));
  ha.phone_ha.absent=true;assert(!home_settings_loading(&ha));   /* not set up on the bridge: a still screen */
  home_ui w=board();w.connected=false;w.page=SETTINGS;w.settings_tab=SETTINGS_WIFI;assert(home_settings_loading(&w));  /* joining */
  w.saved=false;assert(!home_settings_loading(&w));

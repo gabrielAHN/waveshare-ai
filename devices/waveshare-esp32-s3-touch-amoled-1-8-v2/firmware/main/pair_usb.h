@@ -17,10 +17,16 @@
 #define PAIR_CMD_BUTTON_A 5       /* press the first (top) large Settings target (test hook, like a tap) */
 #define PAIR_CMD_BUTTON_B 6       /* press the second large Settings target */
 #define PAIR_CMD_FORGET_WIFI 7    /* forget the saved Wi-Fi network (no on-screen control) */
+#define PAIR_CMD_BACK 9           /* press the open Settings page's Back (or its Cancel / Keep signed in): like a tap on it */
+/* 8 stays unassigned and is rejected: it was the retired iPhone (Matter) handover, and a stale host tool must not do something new. */
+/* Settings is a menu first (settings_menu.h). WLV1 page 2 shows it on the menu; 5 / 6 press the first / second row or
+ * button of whatever Settings screen is open (on the menu: the first / second row; on a page: its first / second control;
+ * Back counts as a control); 4 opens the sign-in QR of the open provider page or, from the menu, of the first provider
+ * that needs one; 9 goes one step back (page -> menu). On the menu 9 does nothing. */
 /* Command values outside the current allowlist are rejected. */
 #define PAIR_CMD_ROW0 0x10
 typedef struct {unsigned char data[9];size_t used;} pair_cmd_parser;
-static inline bool pair_cmd_known(unsigned char a){return a==PAIR_CMD_OPEN_SCAN||a==PAIR_CMD_CANCEL||a==PAIR_CMD_FORGET||a==PAIR_CMD_PHONE||a==PAIR_CMD_BUTTON_A||a==PAIR_CMD_BUTTON_B||a==PAIR_CMD_FORGET_WIFI||(a>=PAIR_CMD_ROW0&&a<PAIR_CMD_ROW0+PAIR_ROWS);}
+static inline bool pair_cmd_known(unsigned char a){return a==PAIR_CMD_OPEN_SCAN||a==PAIR_CMD_CANCEL||a==PAIR_CMD_FORGET||a==PAIR_CMD_PHONE||a==PAIR_CMD_BUTTON_A||a==PAIR_CMD_BUTTON_B||a==PAIR_CMD_FORGET_WIFI||a==PAIR_CMD_BACK||(a>=PAIR_CMD_ROW0&&a<PAIR_CMD_ROW0+PAIR_ROWS);}
 static inline void pair_cmd_encode(unsigned char a,unsigned char out[9]){memcpy(out,"WPC1",4);out[4]=a;uint32_t crc=provision_crc(&a,1);for(int i=0;i<4;i++)out[5+i]=(unsigned char)(crc>>(8*i));}
 static inline int pair_cmd_feed(pair_cmd_parser*p,unsigned char byte,unsigned char*action){
  if(p->used<4&&byte!=(unsigned char)"WPC1"[p->used]){p->used=byte=='W'?1:0;if(p->used)p->data[0]=byte;return 0;}
@@ -36,6 +42,7 @@ static inline bool pair_cmd_apply(home_ui*s,unsigned char a){
   if(!home_settings_page(s)){s->page=SETTINGS;s->consumed=true;}
   home_settings_tick(s);return home_settings_press(s,a==PAIR_CMD_BUTTON_A?0:1);
  }
+ if(a==PAIR_CMD_BACK){if(!home_settings_page(s))return false;home_settings_tick(s);return home_settings_back(s);}
  if(a==PAIR_CMD_FORGET_WIFI){if(s->busy||!s->saved)return false;s->action=HOME_FORGET;s->busy=true;return true;}
  if(a==PAIR_CMD_CANCEL){if(pair_view_mode(v)!=PM_ENROLLING)return false;v->want_cancel=true;return true;}
  if(a==PAIR_CMD_FORGET){if(pair_view_mode(v)!=PM_SUMMARY)return false;v->want_forget=true;v->confirm_forget=false;

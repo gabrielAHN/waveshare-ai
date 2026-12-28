@@ -1,4 +1,4 @@
-/* Settings (QR-first, no keyboard): every screen and every text box stays inside the rounded panel's
+/* Settings (a grouped menu first, then one page per row; QR-first sign-in, no keyboard): every screen and every text box stays inside the rounded panel's
  * safe area and above the bottom-edge Home band, every control is a LARGE full-width target (>= 72 px
  * tall, >= 140 px wide, label in the big font, never truncated), no two targets overlap, the warm
  * palette holds (Orange accent), and no tap anywhere can edit the Wi-Fi credentials or the bridge
@@ -34,13 +34,14 @@ static void check_label(int tab,const char*name,const char*signed_in,const char*
  assert(n>=1&&n<=WAVESHARE_AI_ACCOUNT_NAME_MAX);
  for(const char*c=name;*c;c++)assert(*c>=0x20&&*c<0x7f);
  home_ui s;settings_state(in_state,&s);assert((int)s.settings_tab==tab);settings_buttons b=home_settings_buttons(&s,s.live_now_us);
- assert(b.count==1&&b.t[0].action==SA_SIGNOUT_ASK&&!strcmp(b.t[0].caption,signed_in));
- if(n<=WAVESHARE_AI_ACCOUNT_CAPTION_MAX){assert(!strncmp(b.t[0].caption,name,n)&&!strcmp(b.t[0].caption+n,": signed in as"));}
- else{assert(!strcmp(b.t[0].caption,"Signed in as"));}
+ /* Signed in: the account is a card (caption + the person's name, drawn below), Sign out is a real red button beside Back. */
+ assert(b.count==2&&b.t[0].action==SA_SIGNOUT_ASK&&!strcmp(b.t[0].label,"Sign out")&&b.t[0].danger&&b.t[1].action==SA_MENU&&!strcmp(b.t[1].label,"Back"));
+ if(n<=WAVESHARE_AI_ACCOUNT_CAPTION_MAX){assert(!strncmp(signed_in,name,n)&&!strcmp(signed_in+n,": signed in as"));}
+ else{assert(!strcmp(signed_in,"Signed in as"));}
  settings_record rec;memset(&rec,0,sizeof rec);set_rec=&rec;assert(home_render(&s,px,SPARKLES_PIXELS));set_rec=NULL;
  bool title=false,caption=false;
  for(int j=0;j<rec.count;j++){
-  if(!strcmp(rec.t[j].text,name)&&rec.t[j].y<56&&rec.t[j].scale==2)title=true;
+  if(!strcmp(rec.t[j].text,name)&&rec.t[j].y<56&&rec.t[j].scale==2)title=true;  /* the big font: every provider name fits left of the low power icon */
   if(!strcmp(rec.t[j].text,signed_in))caption=true;
  }
  assert(title&&caption);
@@ -58,7 +59,7 @@ int main(void){
  assert(!set_safe_px(184,448-SET_HOME_BAND)&&set_safe_px(184,448-SET_HOME_BAND-1));
  assert(!set_safe_px(SET_EDGE,SET_EDGE)&&!set_safe_px(368-SET_EDGE-1,SET_EDGE)&&!set_safe_px(SET_EDGE,448-SET_HOME_BAND-1)); /* corners */
  assert(SET_BTN_MIN_H>=72&&SET_BTN_MIN_W>=140);
- int screens_seen[SS_SIGNOUT+1]={0};
+ int screens_seen[SS_MENU+1]={0};
  for(int i=0;i<SETTINGS_STATES;i++)for(int dark=0;dark<2;dark++){
   /* every state as built (Light unless it picks Dark), then the same state in Dark */
   home_ui s;const char*name=settings_state(i,&s);if(dark)s.theme_mode=THEME_DARK;
@@ -100,7 +101,7 @@ int main(void){
    assert(t->h>=SET_BTN_MIN_H&&t->w>=SET_BTN_MIN_W&&rect_safe(t->x,t->y,t->w,t->h));
    assert(t->label[0]&&t->action!=SA_NONE);
    assert(px[(t->y+t->h/2)*368+t->x+4]!=PHONE_BG); /* the target is drawn as a filled control */
-   bool big=false;for(int j=0;j<rec.count;j++)if(!strcmp(rec.t[j].text,t->label)&&rec.t[j].x>=t->x&&rec.t[j].y>=t->y&&rec.t[j].x+rec.t[j].w<=t->x+t->w&&rec.t[j].y+rec.t[j].h<=t->y+t->h)big=rec.t[j].scale>=2||(int)strlen(t->label)*18>t->w-2*SET_PAD;
+   bool big=false;for(int j=0;j<rec.count;j++)if(!strcmp(rec.t[j].text,t->label)&&rec.t[j].x>=t->x&&rec.t[j].y>=t->y&&rec.t[j].x+rec.t[j].w<=t->x+t->w&&rec.t[j].y+rec.t[j].h<=t->y+t->h)big=rec.t[j].scale>=2||(int)strlen(t->label)*18>(t->action==SA_OPEN?SET_MENU_TEXT_W:t->w-2*SET_PAD);
    if(!big)printf("  label \"%s\" not drawn big inside its target\n",t->label);
    assert(big);
    for(int j=0;j<k;j++){const settings_target*u=&b.t[j];
@@ -122,7 +123,7 @@ int main(void){
     !t.phone_ha.want_forget&&t.phone_ha.want_start==before.phone_ha.want_start&&t.phone_ha.showing==before.phone_ha.showing);
   }
   for(int k=0;k<b.count;k++){home_ui t;settings_state(i,&t);home_ui before=t;tap_button(&t,k);
-   bool changed=t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||t.session_off!=before.session_off||t.phone.want_forget||
+   bool changed=t.settings_tab!=before.settings_tab||t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||t.session_off!=before.session_off||t.phone.want_forget||
     t.theme_mode!=before.theme_mode||t.accent!=before.accent||
     t.phone.want_start!=before.phone.want_start||t.phone.showing!=before.phone.showing||t.phone.confirm_signout!=before.phone.confirm_signout||
     t.phone_ha.want_forget||t.phone_ha.want_start!=before.phone_ha.want_start||t.phone_ha.showing!=before.phone_ha.showing||t.phone_ha.confirm_signout!=before.phone_ha.confirm_signout;
@@ -132,7 +133,7 @@ int main(void){
    if(!changed)printf("  button %d \"%s\" did nothing\n",k,b.t[k].label);
    assert(changed);}
  }
- for(int m=0;m<=SS_SIGNOUT;m++)assert(screens_seen[m]);
+ for(int m=0;m<=SS_MENU;m++)assert(screens_seen[m]);
  /* 6. QR screen: big symbol (>= 5 px modules) with a full 4-module white quiet zone, card inside the
   *    safe area, readable user code (scale 2), and a large Back. */
  {home_ui s;settings_state(9,&s);int size=phone_qr_size(&s.phone),qx,qy,qs;phone_qr_geometry(&s.phone,&qx,&qy,&qs);
@@ -148,9 +149,10 @@ int main(void){
   printf("QR size=%d module_px=%d card_px=%d card=[%d,%d]\n",size,qs,card,cx,cy);}
  /* 7. Hermes and Sound are separate full-screen pages; Sound owns both toggles. */
  {home_ui s;settings_state(12,&s);settings_buttons b=home_settings_buttons(&s,s.live_now_us);
-  assert(b.count==1&&b.t[0].action==SA_SIGNOUT_ASK&&!strcmp(b.t[0].label,"sam"));
+  assert(b.count==2&&b.t[0].action==SA_SIGNOUT_ASK&&!strcmp(b.t[0].label,"Sign out")&&b.t[1].action==SA_MENU);
   s.settings_tab=SETTINGS_SOUND;b=home_settings_buttons(&s,s.live_now_us);
-  assert(b.count==2&&b.t[0].action==SA_SOUND&&b.t[0].toggle&&b.t[0].on&&b.t[1].action==SA_SPARKLE&&b.t[1].toggle&&b.t[1].on);
+  assert(b.count==3&&b.t[0].action==SA_SOUND&&b.t[0].toggle&&b.t[0].on&&b.t[1].action==SA_SPARKLE&&b.t[1].toggle&&b.t[1].on&&b.t[2].action==SA_MENU);
+  assert(!strcmp(b.t[1].caption,SET_SPARKLE_NAME)&&!strstr(SET_SPARKLE_NAME,"Session"));  /* renamed from \"Session sparkle\" */
   home_ui g;settings_state(15,&g);b=home_settings_buttons(&g,g.live_now_us);assert(b.t[0].action==SA_SIGNIN&&b.t[0].primary);}
  /* 8. Sign out needs a large confirm; "Keep signed in" backs out. */
  {home_ui s;settings_state(12,&s);tap_button(&s,0);assert(s.phone.confirm_signout&&!s.phone.want_forget);
@@ -162,14 +164,14 @@ int main(void){
  /* 10. WPC1 button hooks press exactly what a finger would (5 = first target, 6 = second). */
  {home_ui s;settings_state(12,&s);s.page=HOME;s.settings_tab=SETTINGS_SOUND;assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_B)&&s.page==SETTINGS&&s.session_off);
   s.settings_tab=SETTINGS_HERMES;assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_A)&&s.phone.confirm_signout);
-  home_ui n;settings_state(0,&n);assert(!pair_cmd_apply(&n,PAIR_CMD_BUTTON_A)); /* no button, nothing happens */
+  home_ui n;settings_state(0,&n);assert(pair_cmd_apply(&n,PAIR_CMD_BUTTON_A)&&n.settings_tab==SETTINGS_MENU); /* the Wi-Fi page's first control is its Back */
   home_ui w;settings_state(12,&w);assert(pair_cmd_apply(&w,PAIR_CMD_FORGET_WIFI)&&w.action==HOME_FORGET&&w.busy);assert(!pair_cmd_apply(&w,PAIR_CMD_FORGET_WIFI));}
  /* 10b. WPC1 "phone" on a board that is already signed in is refused (would reset it to pending). */
  {home_ui s;settings_state(12,&s);assert(!pair_cmd_apply(&s,PAIR_CMD_PHONE)&&!s.phone.want_start&&!s.phone.showing);
   home_ui g;settings_state(15,&g);assert(pair_cmd_apply(&g,PAIR_CMD_PHONE)&&g.phone.want_start&&g.phone.showing);}
  /* 10c. Before the first phone status, Hermes is status-only; Sound still owns both toggles. */
- {home_ui s;settings_state(19,&s);settings_buttons nb=home_settings_buttons(&s,s.live_now_us);assert(nb.count==0);
-  s.settings_tab=SETTINGS_SOUND;nb=home_settings_buttons(&s,s.live_now_us);assert(nb.count==2&&nb.t[1].action==SA_SPARKLE);}
+ {home_ui s;settings_state(19,&s);settings_buttons nb=home_settings_buttons(&s,s.live_now_us);assert(nb.count==1&&nb.t[0].action==SA_MENU);  /* only Back until the first phone status */
+  s.settings_tab=SETTINGS_SOUND;nb=home_settings_buttons(&s,s.live_now_us);assert(nb.count==3&&nb.t[1].action==SA_SPARKLE);}
  /* 10d. Phone approval supersedes the pre-approval phone-only gate immediately. */
  {home_ui s;settings_state(12,&s);s.page=HELPER;
   s.bots.data.valid=true;s.bots.data.count=3;s.bots.data.received_us=s.live_now_us;s.bots.attempts=1;s.bots.attempt_us=s.live_now_us;
@@ -187,10 +189,10 @@ int main(void){
  /* 12. Bottom-edge UP is Home on every Settings screen, never a button. */
  for(int i=0;i<SETTINGS_STATES;i++){home_ui s;settings_state(i,&s);int64_t t=s.input.stamp_us+20000;
   home_sample(&s,t,true,184,440);home_sample(&s,t+20000,true,184,224);home_sample(&s,t+40000,false,184,224);assert(s.page==HOME&&!s.phone.showing);}
- /* 13. Settings is five full-screen horizontal pages. A swipe that starts on a toggle cancels
+ /* 13. Settings pages swipe sideways (a shortcut next to the menu). A swipe that starts on a toggle cancels
   *     that toggle; short/vertical drags cancel the tap; rounded-corner starts are inert. */
  {home_ui s;settings_state(12,&s);s.settings_tab=SETTINGS_SOUND;
-  settings_buttons b=home_settings_buttons(&s,s.live_now_us);assert(b.count==2);
+  settings_buttons b=home_settings_buttons(&s,s.live_now_us);assert(b.count==3);
   assert(b.t[0].action==SA_SOUND&&b.t[0].toggle&&b.t[0].on);
   assert(b.t[1].action==SA_SPARKLE&&b.t[1].toggle&&b.t[1].on);
   int x=b.t[0].x+b.t[0].w/2,y=b.t[0].y+b.t[0].h/2;
@@ -201,7 +203,9 @@ int main(void){
   *     Assistant (WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME); boundaries clamp, reverse swipes work, and the Wi-Fi page
   *     remains USB/no-keyboard. */
  {home_ui s;settings_state(12,&s);s.settings_tab=SETTINGS_WIFI;
-  drag(&s,250,220,340,222);assert(s.settings_tab==SETTINGS_WIFI);
+  drag(&s,250,220,340,222);assert(s.settings_tab==SETTINGS_MENU);   /* a swipe right from the first page is the way back to the menu */
+  drag(&s,250,220,340,222);assert(s.settings_tab==SETTINGS_MENU);   /* ... and the menu has nothing before it */
+  drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_WIFI);   /* a swipe left from the menu opens the first page */
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_DISPLAY);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_SOUND);
   drag(&s,300,220,190,222);assert(s.settings_tab==SETTINGS_BATTERY);
@@ -236,13 +240,13 @@ int main(void){
  {char joined[192];
   for(int i=0;i<SETTINGS_STATES;i++){home_ui s;settings_state(i,&s);
    bool shared=(phone_shared(&s.phone)||phone_shared(&s.phone_ha))&&s.connected;
-   if(shared)assert(s.settings_tab==SETTINGS_HERMES&&home_settings_tabs(&s)==5&&!home_settings_tab_reachable(&s,SETTINGS_HOME_ASSISTANT));}
-  joined_texts(38,SET_ROW2_Y,SET_STATUS_Y,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Hermes: ready")&&!strstr(joined,"Shared with"));
-  joined_texts(34,SET_ROW2_Y,SET_STATUS_Y,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Hermes: ready")&&strstr(joined,"Home Assistant: ready"));
-  joined_texts(41,SET_ROW2_Y,SET_STATUS_Y,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Home Assistant: not for this account"));
-  joined_texts(49,SET_ROW2_Y,SET_STATUS_Y,joined);assert(strstr(joined,"Hermes: sign in to use Ask")&&strstr(joined,"Home Assistant: sign in to use Sensor"));
-  joined_texts(53,SET_ROW2_Y,SET_STATUS_Y,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS));
-  joined_texts(30,SET_ROW2_Y,SET_STATUS_Y,joined);assert(!strstr(joined,"Shared with")&&!strstr(joined,WAVESHARE_AI_SHARED_COVERS));
+   if(shared)assert((s.settings_tab==SETTINGS_HERMES||s.settings_tab==SETTINGS_MENU)&&home_settings_tabs(&s)==5&&!home_settings_tab_reachable(&s,SETTINGS_HOME_ASSISTANT));}
+  joined_texts(38,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Hermes: ready")&&!strstr(joined,"Shared with"));
+  joined_texts(34,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Hermes: ready")&&strstr(joined,"Home Assistant: ready"));
+  joined_texts(41,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS)&&strstr(joined,"Home Assistant: not for this account"));
+  joined_texts(49,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,"Hermes: sign in to use Ask")&&strstr(joined,"Home Assistant: sign in to use Sensor"));
+  joined_texts(53,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(strstr(joined,WAVESHARE_AI_SHARED_COVERS));
+  joined_texts(30,SET_ROW1_Y+SET_ROW_H,SET_SLOT_B,joined);assert(!strstr(joined,"Shared with")&&!strstr(joined,WAVESHARE_AI_SHARED_COVERS));
   {home_ui q;settings_state(50,&q);assert(home_settings_screen(&q)==SS_QR&&q.phone.showing&&!q.phone_ha.showing&&find_button(&q,"Back")>=0);}
   joined_texts(39,100,SET_SLOT_A,joined);assert(!strcmp(joined,WAVESHARE_AI_SHARED_SIGNOUT_NOTE));
   joined_texts(35,100,SET_SLOT_A,joined);assert(!strcmp(joined,WAVESHARE_AI_SHARED_SIGNOUT_NOTE));
@@ -251,14 +255,14 @@ int main(void){
   /* 404: "Not set up on <bridge name or this host>", no buttons. */
   joined_texts(36,64,SET_STATUS_Y,joined);assert(strstr(joined,"Not set up on Studio host"));
   joined_texts(37,64,SET_STATUS_Y,joined);assert(strstr(joined,"Not set up on " SETTINGS_LONG_BRIDGE));
-  joined_texts(40,64,SET_STATUS_Y,joined);assert(strstr(joined,"Not set up on this host"));
-  for(int i=36;i<=40;i+=(i==37?3:1)){home_ui n;settings_state(i,&n);assert(home_settings_buttons(&n,n.live_now_us).count==0);}}
+  joined_texts(40,64,SET_STATUS_Y,joined);assert(strstr(joined,"Not set up on your computer"));
+  for(int i=36;i<=40;i+=(i==37?3:1)){home_ui n;settings_state(i,&n);{settings_buttons nb=home_settings_buttons(&n,n.live_now_us);assert(nb.count==1&&nb.t[0].action==SA_MENU);}}}
  /* 17. The Home Assistant tab: the same rows and screens as Hermes, acting on ITS sign-in view only. */
  {home_ui s;settings_state(30,&s);tap_button(&s,0);assert(s.phone_ha.confirm_signout&&!s.phone.confirm_signout&&home_settings_screen(&s)==SS_SIGNOUT);
   tap_button(&s,find_button(&s,"Keep signed in"));assert(!s.phone_ha.confirm_signout&&!s.phone_ha.want_forget);
   tap_button(&s,0);tap_button(&s,find_button(&s,"Yes, sign out"));assert(s.phone_ha.want_forget&&!s.phone.want_forget);
   home_ui o;settings_state(31,&o);settings_buttons b=home_settings_buttons(&o,o.live_now_us);
-  assert(b.count==1&&b.t[0].action==SA_SIGNIN&&b.t[0].primary);
+  assert(b.count==2&&b.t[0].action==SA_SIGNIN&&b.t[0].primary&&b.t[1].action==SA_MENU);
   tap_button(&o,0);assert(o.phone_ha.want_start&&o.phone_ha.showing&&!o.phone.want_start&&!o.phone.showing&&o.settings_tab==SETTINGS_HOME_ASSISTANT);
   home_ui q;settings_state(32,&q);assert(home_settings_screen(&q)==SS_QR);
   int k=find_button(&q,"Back");assert(k>=0);b=home_settings_buttons(&q,q.live_now_us);
@@ -268,7 +272,7 @@ int main(void){
   /* WPC1 5/6 press the open tab's targets; WPC1 4 opens the open tab's QR. */
   home_ui w;settings_state(30,&w);w.page=HOME;assert(pair_cmd_apply(&w,PAIR_CMD_BUTTON_A)&&w.page==SETTINGS&&w.phone_ha.confirm_signout&&!w.phone.confirm_signout);
   home_ui p4;settings_state(31,&p4);assert(pair_cmd_apply(&p4,PAIR_CMD_PHONE)&&p4.phone_ha.want_start&&p4.phone_ha.showing&&!p4.phone.want_start);
-  home_ui a;settings_state(36,&a);assert(!pair_cmd_apply(&a,PAIR_CMD_BUTTON_A)&&!pair_cmd_apply(&a,PAIR_CMD_PHONE)&&!a.phone_ha.want_start);
+  home_ui a;settings_state(36,&a);assert(!pair_cmd_apply(&a,PAIR_CMD_PHONE)&&!a.phone_ha.want_start);  /* not set up: nothing to sign in to (its first control is Back) */
   /* Entering Settings while Home Assistant requires a sign-in (Hermes signed in): its QR opens by itself, once. */
   home_ui e;settings_state(31,&e);e.settings_tab=SETTINGS_WIFI;e.auto_qr=false;tap(&e,180,10);
   assert(e.settings_tab==SETTINGS_HOME_ASSISTANT&&e.phone_ha.showing&&e.phone_ha.want_start&&!e.phone.showing);
@@ -280,11 +284,11 @@ int main(void){
   *     colour's name + a swatch, tap steps to the next one, wrapping), titled "Display", part of the device
   *     core (reachable without Wi-Fi); taps change only the theme and ask the NVS worker to save it. */
  {assert(!strcmp(settings_tab_name(SETTINGS_DISPLAY),"display")&&SETTINGS_DISPLAY==SETTINGS_WIFI+1&&SETTINGS_SOUND==SETTINGS_DISPLAY+1);
-  assert(!strcmp(settings_action_name(SA_THEME),"theme")&&!strcmp(settings_action_name(SA_ACCENT),"accent")&&!strcmp(settings_action_name(SA_ACCENT+1),"?"));
+  assert(!strcmp(settings_action_name(SA_THEME),"theme")&&!strcmp(settings_action_name(SA_ACCENT),"accent")&&!strcmp(settings_action_name(SA_OPEN),"open")&&!strcmp(settings_action_name(SA_OPEN+1),"?"));
   home_ui s;settings_state(44,&s);settings_buttons b=home_settings_buttons(&s,s.live_now_us);
-  assert(home_settings_screen(&s)==SS_STATUS&&b.count==2);
-  assert(b.t[0].action==SA_THEME&&!strcmp(b.t[0].caption,"Theme")&&!strcmp(b.t[0].label,"Light")&&b.t[0].swatch==SET_SWATCH_THEME&&!b.t[0].primary&&!b.t[0].toggle);
-  assert(b.t[1].action==SA_ACCENT&&!strcmp(b.t[1].caption,"Accent")&&!strcmp(b.t[1].label,"Orange")&&b.t[1].swatch==SET_SWATCH_ACCENT);
+  assert(home_settings_screen(&s)==SS_STATUS&&b.count==3&&b.t[2].action==SA_MENU);
+  assert(b.t[0].action==SA_THEME&&!strcmp(b.t[0].caption,SET_THEME_CAPTION)&&!strcmp(b.t[0].label,"Light")&&b.t[0].swatch==SET_SWATCH_THEME&&!b.t[0].primary&&!b.t[0].toggle);
+  assert(b.t[1].action==SA_ACCENT&&!strcmp(b.t[1].caption,SET_ACCENT_CAPTION)&&!strcmp(b.t[1].label,"Orange")&&b.t[1].swatch==SET_SWATCH_ACCENT);
   assert(b.t[0].y==SET_ROW1_Y&&b.t[1].y==SET_ROW2_Y&&b.t[0].h==SET_ROW_H&&b.t[1].h==SET_ROW_H);
   settings_record rec;memset(&rec,0,sizeof rec);set_rec=&rec;assert(home_render(&s,px,SPARKLES_PIXELS));set_rec=NULL;
   bool title=false;for(int j=0;j<rec.count;j++)if(!strcmp(rec.t[j].text,"Display")&&rec.t[j].y<56&&rec.t[j].scale==2)title=true;
@@ -303,7 +307,7 @@ int main(void){
   /* WPC1 5/6 press the rows like a finger */
   home_ui w;settings_state(44,&w);w.page=HOME;assert(pair_cmd_apply(&w,PAIR_CMD_BUTTON_B)&&w.page==SETTINGS&&w.accent==1&&w.theme_save);
   /* no Wi-Fi: Display is still reachable, between Wi-Fi and Sound */
-  home_ui o;settings_state(48,&o);assert(!o.connected&&home_settings_tab_reachable(&o,SETTINGS_DISPLAY)&&home_settings_buttons(&o,0).count==2);
+  home_ui o;settings_state(48,&o);assert(!o.connected&&home_settings_tab_reachable(&o,SETTINGS_DISPLAY)&&home_settings_buttons(&o,0).count==3);
   o.settings_tab=SETTINGS_WIFI;drag(&o,300,220,190,222);assert(o.settings_tab==SETTINGS_DISPLAY);
   home_settings_tick(&o);assert(o.settings_tab==SETTINGS_DISPLAY);
   drag(&o,300,220,190,222);assert(o.settings_tab==SETTINGS_SOUND);

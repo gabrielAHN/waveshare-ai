@@ -118,7 +118,7 @@ static void taps(void) {
   set(&o, SETTINGS_HERMES, status_of(PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam"));
   set(&o, SETTINGS_HOME_ASSISTANT, status_of(PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "ha-user"));
   settings_buttons b = home_settings_buttons(&o, NOW);
-  assert(b.count == 1 && b.t[0].action == SA_SIGNOUT_ASK && !strcmp(b.t[0].label, "ha-user") && !strcmp(b.t[0].caption, WAVESHARE_AI_HOME_ASSISTANT_SIGNED_IN));
+  assert(b.count == 2 && b.t[0].action == SA_SIGNOUT_ASK && !strcmp(b.t[0].label, "Sign out") && b.t[1].action == SA_MENU);  /* the account is a card (ha-user), Sign out + Back are the buttons */
   assert(home_settings_press(&o, 0) && o.phone_ha.confirm_signout && !o.phone.confirm_signout);
   assert(home_settings_do(&o, SA_SIGNOUT_YES) && o.phone_ha.want_forget && !o.phone.want_forget);
   /* WPC1 6 on the Hermes tab presses the Hermes row only. */
@@ -178,10 +178,10 @@ static void not_set_up(void) {
   /* A tap opens its tab, which says where it is missing; no QR, no buttons. */
   s.tile = sensor; home_tap(&s, 184, 224);
   assert(s.page == SETTINGS && s.settings_tab == SETTINGS_HOME_ASSISTANT && !s.phone_ha.want_start && !s.phone_ha.showing);
-  assert(home_settings_screen(&s) == SS_STATUS && home_settings_buttons(&s, NOW).count == 0 && !home_settings_loading(&s));
+  assert(home_settings_screen(&s) == SS_STATUS && home_settings_buttons(&s, NOW).count == 1 && !home_settings_loading(&s)  /* Back only */);
   char text[400]; screen_text(&s, text, sizeof text);
   assert(strstr(text, "Not set up on Studio host") && strstr(text, WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME));
-  s.pair.bridge[0] = 0; screen_text(&s, text, sizeof text); assert(strstr(text, "Not set up on this host"));
+  s.pair.bridge[0] = 0; screen_text(&s, text, sizeof text); assert(strstr(text, "Not set up on your computer"));
   assert(!pair_cmd_apply(&s, PAIR_CMD_PHONE) && !s.phone_ha.want_start);   /* WPC1 4 has nothing to open */
   /* A still screen (no spinner): no repaint while nothing changes. */
   home_ui same = s; same.input.scene.time += 0.5f; assert(home_visual_equal(&s, &same));
@@ -243,7 +243,7 @@ static void auto_qr(void) {
   r.page = HOME; r.tile = tile_of(SENSORS); home_tap(&r, 184, 224);
   assert(r.page == SETTINGS && r.settings_tab == SETTINGS_HERMES && !r.phone_ha.want_start && !r.phone.want_start);
   settings_buttons sb = home_settings_buttons(&r, NOW);
-  assert(sb.count == 1 && sb.t[0].action == SA_SIGNOUT_ASK);
+  assert(sb.count == 2 && sb.t[0].action == SA_SIGNOUT_ASK && sb.t[1].action == SA_MENU);
   /* Not shared: its own tab offers "Scan to sign in" instead; an explicit tap still starts one. */
   home_ui r2 = board(); r2.page = SETTINGS; r2.settings_tab = SETTINGS_WIFI;
   set(&r2, SETTINGS_HERMES, status_of(PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam"));
@@ -252,7 +252,7 @@ static void auto_qr(void) {
   r2.page = HOME; r2.tile = tile_of(SENSORS); home_tap(&r2, 184, 224);
   assert(r2.page == SETTINGS && r2.settings_tab == SETTINGS_HOME_ASSISTANT && !r2.phone_ha.want_start && !r2.phone.want_start);
   sb = home_settings_buttons(&r2, NOW);
-  assert(sb.count == 1 && sb.t[0].action == SA_SIGNIN);
+  assert(sb.count == 2 && sb.t[0].action == SA_SIGNIN && sb.t[1].action == SA_MENU);
   assert(home_settings_press(&r2, 0) && r2.phone_ha.want_start && r2.phone_ha.showing);
   /* Unpaired: the pairing screens show on whichever provider tab is open. */
   home_ui u = board(); u.page = SETTINGS; u.settings_tab = SETTINGS_HOME_ASSISTANT; u.pair.state = PAIR_NO_BRIDGE;
@@ -266,7 +266,7 @@ static void hermes_only(void) {
   home_ui s = board(); s.page = SETTINGS; s.settings_tab = SETTINGS_HERMES;
   set(&s, SETTINGS_HERMES, status_of(PH_NONE, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, ""));
   settings_buttons b = home_settings_buttons(&s, NOW);
-  assert(b.count == 1 && b.t[0].action == SA_SIGNIN && !strcmp(b.t[0].caption, WAVESHARE_AI_HERMES_SIGNED_OUT));
+  assert(b.count == 2 && b.t[0].action == SA_SIGNIN && !strcmp(b.t[0].caption, WAVESHARE_AI_HERMES_SIGNED_OUT));
   assert(strstr(WAVESHARE_AI_SHARED_SIGNOUT_NOTE, "Ask stops working") && !strstr(WAVESHARE_AI_SHARED_SIGNOUT_NOTE, "Sensor"));
   char text[400]; screen_text(&s, text, sizeof text);
   assert(strstr(text, WAVESHARE_AI_HERMES_ACCOUNT_NAME) && strstr(text, "Hermes: sign in to use Ask") && strstr(text, WAVESHARE_AI_HERMES_SHARED));

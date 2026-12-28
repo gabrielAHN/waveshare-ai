@@ -3,8 +3,8 @@
  * home_render (like power_ui_draw), in the same place on every page while the mode is on:
  *   box (LOWP_X, LOWP_Y) 50 x 26, top right, inside the rounded safe area (set_safe_px) with the
  *   bottom edge above y 50. Nothing else lives there: the Ask bot-name pill ends at x 250 (a bot
- *   name has at most 11 characters), the Sensor note ends at x 284, Settings titles end at x 284 (a
- *   title wider than 252 px is drawn small), the page dots and Sparkles style name are centred, and
+ *   name has at most 11 characters), the Sensor note ends at x 284, Settings titles end at x 282 (SET_TITLE_W:
+ *   a longer title is drawn small), the Sparkles style name is centred, and
  *   the Sensor tiles start at y 50 (the box ends at y 49).
  *   On battery: red body, white percent. Charging (USB in, still latched): accent body, a bolt and the
  *   percent. Light and Dark: a 1 px rim in the dark (Light) / light (Dark) ink keeps it readable on any page.
@@ -36,8 +36,9 @@ static inline void low_power_ui_draw(const battery_view *b, uint16_t *p) {
   home_rect(p, LOWP_X + 1, LOWP_Y + 1, 44, LOWP_H - 2, 8, fill);                 /* the body */
   char t[8];
   low_power_ui_text(b, t, sizeof t);
-  int w = (int)strlen(t) * 9, bolt = usb ? 11 : 0, x = LOWP_X + 1 + (44 - w - bolt) / 2;
-  if (usb) {
+  int w = (int)strlen(t) * 9, bolt = usb && w + 11 <= 42 ? 11 : 0;  /* "100%" has no room for the bolt (the accent body still says charging) */
+  int x = LOWP_X + 1 + (44 - w - bolt) / 2;
+  if (bolt) {
     battery_bolt(p, (float)x + 4.5f, (float)LOWP_Y + (float)LOWP_H / 2.f, .27f, ink);
     x += bolt;
   }

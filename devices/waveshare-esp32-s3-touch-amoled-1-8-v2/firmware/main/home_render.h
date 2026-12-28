@@ -634,9 +634,9 @@ static inline void set_swatch(uint16_t*p,const settings_target*t,int sx,int sy){
  }
 }
 static inline void set_target(uint16_t*p,const settings_target*t,const char*hint){
- uint16_t fill=t->primary?HH_ORANGE:PHONE_PILL,ink=t->primary?theme_c(TA_ON):HH_TEXT,soft=t->primary?theme_c(TA_ON):HH_MUTED;
+ uint16_t fill=t->danger?HH_ERROR:(t->primary?HH_ORANGE:PHONE_PILL),ink=t->danger?HH_WHITE:(t->primary?theme_c(TA_ON):HH_TEXT),soft=t->primary?theme_c(TA_ON):HH_MUTED;
  home_rect(p,t->x,t->y,t->w,t->h,20,fill);
- int text_w=t->w-2*SET_PAD-(t->toggle||t->swatch?SET_SWITCH_W+12:0),tx=t->x+SET_PAD;
+ int text_w=t->w-(t->caption?2*SET_PAD:16)-(t->toggle||t->swatch?SET_SWITCH_W+12:0),tx=t->x+SET_PAD;
  size_t n=strlen(t->label);int scale=(int)n*18<=text_w?2:1;
  bool cut=(int)n*9*scale>text_w;if(cut)n=(size_t)(text_w/(9*scale));
  int lh=17*scale;
@@ -667,20 +667,21 @@ static inline int set_signin_line(uint16_t*p,int y,const phone_view*v,bool ha){
  const char*what=ok?"ready":(v->st.state==PH_REFUSED?"not for this account":(ha?"sign in to use Sensor":"sign in to use Ask"));
  return set_status(p,y,ha?"Home Assistant":"Hermes",what,ok?HH_MUTED:HH_ERROR)+4;
 }
-/* Tab dots, centred: one per reachable tab (no sign-in tab without Wi-Fi, home_settings_tabs). */
-static int set_tab_count=SETTINGS_TABS;
-static bool set_tab_on[SETTINGS_TABS]={true,true,true,true,true,true};
-static inline void set_title(uint16_t*p,const char*title,settings_page tab){
- set_para(p,20,title,2,1,HH_TEXT);
- int n=set_tab_count,x=184-(16+(n-1)*8+(n-1)*8)/2;
- for(int k=0;k<SETTINGS_TABS;k++){if(!set_tab_on[k])continue;int w=k==(int)tab?16:8;home_rect(p,x,56,w,6,3,k==(int)tab?HH_ORANGE:theme_c(TC_DOT));x+=w+8;}
+/* The page title: left aligned, scale 2 when it fits left of the low power icon (low_power_ui.h, x 286), else scale 1.
+ * (Settings no longer has page dots: the menu is the map, and every page has a Back.) */
+static inline void set_title(uint16_t*p,const char*title){
+ size_t n=strlen(title);int scale=(int)n*18<=SET_TITLE_W?2:1;
+ set_draw(p,SET_TITLE_X,scale==2?SET_TITLE_Y:SET_TITLE_Y+8,title,n,scale,HH_TEXT,(int)n*9*scale>SET_TITLE_W);
 }
 static inline void set_ring(uint16_t*p,int y){home_rect(p,148,y,72,72,36,theme_c(TC_DOT));home_rect(p,166,y+18,36,36,18,PHONE_BG);}
 #include "power_ui.h"  /* power-off countdown overlay + the Battery hint line (needs the text helpers above) */
 /* ---- Settings > Battery: the charge as a soft battery in the bots' style (soft_shapes.h), the big
  * percent and one state line (battery_estimate.h battery_status_text: the part before " - " big). ---- */
+#define STR_X_(x) #x
+#define STR_X(x) STR_X_(x)
+#define STR_LOW_OFF STR_X(LOW_POWER_OFF_PCT)
 #define BATT_X0 77      /* body 77..277 + nub to 291: centred on 184 */
-#define BATT_Y0 92
+#define BATT_Y0 62
 #define BATT_W 200
 #define BATT_H 104
 static inline void battery_bolt(uint16_t*p,float cx,float cy,float k,uint16_t c){
@@ -717,22 +718,24 @@ static inline void battery_draw(uint16_t*p,const battery_view*b){
 static inline bool known_voltage(const battery_view*b){return b->known&&b->present&&b->vbat_mv>0&&b->vbat_mv<10000;}
 static inline void battery_page(const home_ui*s,uint16_t*p){
  const battery_view*b=&s->battery;
- set_title(p,"Battery",SETTINGS_BATTERY);
+ set_title(p,"Battery");
  battery_draw(p,b);
  battery_state st=battery_state_of(b);
  char big[8];
  if(st==BATT_UNKNOWN||st==BATT_MISSING||b->percent<0)snprintf(big,sizeof big,"--");
  else snprintf(big,sizeof big,"%d%%",b->percent>100?100:b->percent);
- set_draw(p,184-(int)strlen(big)*18,214,big,strlen(big),4,HH_TEXT,false);
+ set_draw(p,184-(int)strlen(big)*27/2,182,big,strlen(big),3,HH_TEXT,false);
  char line[64];battery_status_text(b,line,sizeof line);
  char*dash=strstr(line," - ");const char*detail="";
  if(dash){*dash=0;detail=dash+3;}
- int y=set_para(p,296,line,2,2,HH_TEXT)+2;
- if(detail[0])y=set_para(p,y,detail,1,2,HH_MUTED)+4;
- if(known_voltage(b)){char v[24];snprintf(v,sizeof v,"%d.%02d V",b->vbat_mv/1000,(b->vbat_mv%1000)/10);set_para(p,y,v,1,1,HH_MUTED);}
+ int y=set_para(p,240,line,2,1,HH_TEXT)+2;
+ /* One line under the state: what it is doing, or why low power is on (low_power.h: until charged to 20 %). */
+ if(detail[0])set_para(p,y,detail,1,1,HH_MUTED);
+ else if(b->low&&st!=BATT_UNKNOWN&&st!=BATT_MISSING)set_para(p,y,"Low power on, until " STR_LOW_OFF "%",1,1,HH_MUTED);
  set_draw(p,184-(int)strlen(POWER_HINT_TEXT)*9/2,POWER_HINT_Y,POWER_HINT_TEXT,strlen(POWER_HINT_TEXT),1,HH_MUTED,false); /* power_ui.h */
 }
 #include "low_power_ui.h"  /* low power icon: drawn last on every page (home_render, home_compose) */
+#include "settings_menu_render.h"  /* the Settings menu: icons, rows, scroll bar */
 static inline void settings_render(const home_ui*s,uint16_t*p){
  {uint16_t bg=PHONE_BG;for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=bg;}
  /* The open provider tab's own sign-in (Hermes or Home Assistant); unused on the core tabs. */
@@ -741,34 +744,32 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
  bool ha=s->settings_tab==SETTINGS_HOME_ASSISTANT;
  settings_screen m=home_settings_screen(s);
  settings_buttons b=home_settings_buttons(s,s->live_now_us);
- set_tab_count=home_settings_tabs(s);
- for(int k=0;k<SETTINGS_TABS;k++)set_tab_on[k]=home_settings_tab_reachable(s,k);
  const char*hint[SETTINGS_MAX_BUTTONS]={0};
+ if(s->settings_tab==SETTINGS_MENU){settings_menu_render(s,p,&b);return;}
  bool enrolled=s->pair.state>=PAIR_ENROLLED_UNPAIRED,offline=s->pair.live_http&&s->pair.live_http!=200;
  char wifi_name[40];
  const char*wifi=s->connected?(s->credentials.ssid[0]?set_ascii_name(s->credentials.ssid,wifi_name,sizeof wifi_name):"connected"):(s->saved?"connecting...":"not set up");
- if(s->settings_tab==SETTINGS_BATTERY){battery_page(s,p);return;}
- if(s->settings_tab==SETTINGS_WIFI){
+ if(s->settings_tab==SETTINGS_BATTERY)battery_page(s,p);
+ else if(s->settings_tab==SETTINGS_WIFI){
   /* Status only (user rule 2026-10-02): home Wi-Fi first, iPhone Personal Hotspot as the fallback
    * (wifi_choice.h). Both networks come with the flash (.env -> tools/flash.sh -> USB). */
   bool hs=s->connected&&s->on_hotspot,any=s->saved||s->hotspot_saved;
-  set_title(p,"Wi-Fi",SETTINGS_WIFI);
-  set_para(p,86,hs?"On hotspot":s->connected?"Connected":any?"Joining Wi-Fi":"No Wi-Fi yet",2,1,HH_TEXT);
+  set_title(p,"Wi-Fi");
+  int y=set_para(p,64,hs?"On hotspot":s->connected?"Connected":any?"Joining Wi-Fi":"No Wi-Fi yet",2,1,HH_TEXT)+4;
   char shown[40];
-  set_para(p,132,set_ascii_name(hs&&s->hotspot_ssid[0]?s->hotspot_ssid:s->credentials.ssid[0]?s->credentials.ssid:any?"iPhone hotspot":"No saved network",shown,sizeof shown),1,2,HH_TEXT);
-  if(any)set_para(p,184,s->status[0]?s->status:"",1,2,HH_MUTED);
+  y=set_para(p,y,set_ascii_name(hs&&s->hotspot_ssid[0]?s->hotspot_ssid:s->credentials.ssid[0]?s->credentials.ssid:any?"iPhone hotspot":"No saved network",shown,sizeof shown),1,2,HH_TEXT)+2;
+  if(any&&s->status[0])y=set_para(p,y,s->status,1,2,HH_MUTED)+4;
+  /* Plain words everywhere but the page of a board that never had Wi-Fi: only there does it say how it is set up. */
   const char*note=
    hs?(s->saved?"Moves back to home Wi-Fi as soon as it is in range.":"Uses data from your iPhone."):
    s->hotspot_saved&&s->saved?"Falls back to your iPhone hotspot when home Wi-Fi is out of reach.":
-   s->hotspot_saved?"Joins your iPhone hotspot. Home Wi-Fi comes with the next flash.":
-   any?"Add an iPhone hotspot fallback in .env and flash again.":
+   s->hotspot_saved?"Joins your iPhone hotspot. Home Wi-Fi is added when the board is set up again.":
+   any?"To add an iPhone hotspot fallback, set the board up again from your computer.":
    "Wi-Fi comes with the flash: put it in .env on the host, then run tools/flash.sh.";
-  if(home_settings_loading(s))home_spinner(p,184,272,22,s->input.scene.time,HH_ORANGE,theme_c(TC_DOT));
-  else set_para(p,any?238:184,note,1,4,HH_MUTED);
-  return;
+  if(home_settings_loading(s))home_spinner(p,184,y+34,22,s->input.scene.time,HH_ORANGE,theme_c(TC_DOT));
+  else set_para(p,y+6,note,1,4,HH_MUTED);
  }
-
- if(m==SS_QR&&phone_display(ph,s->live_now_us)==PH_PENDING&&ph->qr_ok){
+ else if(m==SS_QR&&phone_display(ph,s->live_now_us)==PH_PENDING&&ph->qr_ok){
   /* The whole screen is the QR: title + countdown, the biggest symbol that fits (4-module white quiet
    * zone), then the short code + where to type it beside a compact Back (both inside the safe area). */
   char left[16],title[40];phone_countdown(ph,s->live_now_us,left,sizeof left);
@@ -783,7 +784,7 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
  }else{
   settings_page shown=s->settings_tab;
   if(m==SS_NO_WIFI||m==SS_JOINING)shown=SETTINGS_WIFI;
-  set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":home_provider_label(shown))),shown);
+  set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":home_provider_label(shown))));
   switch(m){
    case SS_NO_WIFI:{
     int y=set_para(p,76,"No Wi-Fi yet",2,1,HH_TEXT)+12;
@@ -795,15 +796,15 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
     set_para(p,y,s->status[0]?s->status:"Connecting...",1,2,HH_MUTED);
     break;}
    case SS_FIND:{
-    if(s->pair.step==PV_SCANNING){set_ring(p,96);int y=set_para(p,188,"Looking for your bridge",2,2,HH_TEXT)+10;set_para(p,y,"waveshare-bridge must be running on the host.",1,2,HH_MUTED);}
+    if(s->pair.step==PV_SCANNING){set_ring(p,96);int y=set_para(p,188,"Looking for your computer",2,2,HH_TEXT)+10;set_para(p,y,"Hermes has to be running on it.",1,2,HH_MUTED);}
     else if(s->pair.list.count){
-     int y=set_para(p,76,"Pick your host",2,1,HH_TEXT)+2;
+     int y=set_para(p,76,"Pick your computer",2,1,HH_TEXT)+2;
      if(s->pair.list.count>2){char more[32];snprintf(more,sizeof more,"%d found, showing 2",s->pair.list.count);set_para(p,y,more,1,1,HH_MUTED);}
     }else{
-     int y=set_para(p,96,"Bridge not found",2,2,HH_TEXT)+10;
+     int y=set_para(p,72,"Not found",2,1,HH_TEXT)+10;
      if(s->pair.note[0]&&s->pair.step==PV_ERROR)set_para(p,y,s->pair.note,1,2,HH_ERROR);
-     else set_para(p,y,"Start waveshare-bridge on the host, then search again.",1,3,HH_MUTED);
-     set_status(p,254,"Wi-Fi",wifi,HH_MUTED);
+     else set_para(p,y,"Start Hermes on your computer, then search again.",1,3,HH_MUTED);
+     set_status(p,196,"Wi-Fi",wifi,HH_MUTED);
     }
     break;}
    case SS_CODE:
@@ -829,32 +830,41 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
      case PH_ERROR:title="Sign-in failed";l1=ph->note[0]?ph->note:"Portal unreachable";break;
      default:break;
     }
-    set_ring(p,68);
-    int y=set_para(p,150,title,2,1,HH_TEXT)+8;
+    set_ring(p,58);
+    int y=set_para(p,136,title,2,1,HH_TEXT)+8;
     if(l1[0])set_para(p,y,l1,1,2,HH_MUTED);
     break;}
    case SS_STATUS:{
     /* (The Wi-Fi tab returns before this switch: see the SETTINGS_WIFI block above.) */
     if(s->settings_tab==SETTINGS_DISPLAY){
-     set_para(p,292,"Dark keeps most of the screen black: easier at night, and the pixels that are off save battery.",1,4,HH_MUTED);
+     set_para(p,SET_NOTE_Y,"Dark is easier at night and saves battery.",1,2,HH_MUTED);
     }else if(s->settings_tab==SETTINGS_SOUND){
-     set_para(p,292,s->connected?"Completion sound is a very soft click. Session sparkle controls Hermes activity markers.":
-      "Completion sound is a very soft click. Session sparkle needs Wi-Fi.",1,4,HH_MUTED);
+     set_para(p,SET_NOTE_Y,s->connected?"A soft click when a reply is done.":"A soft click when a reply is done. Sparkles need Wi-Fi.",1,2,HH_MUTED);
     }else if(ph->absent){
      /* The bridge answered 404 for this provider: it is not set up there (no buttons). */
-     char where[64];snprintf(where,sizeof where,"Not set up on %s",s->pair.bridge[0]?s->pair.bridge:"this host");
-     int y=set_para(p,96,where,2,3,HH_TEXT)+10;
-     set_para(p,y,"Add it to providers in bridge.json on the host.",1,3,HH_MUTED);
+     char where[64];snprintf(where,sizeof where,"Not set up on %s",s->pair.bridge[0]?s->pair.bridge:"your computer");
+     int y=set_para(p,76,where,2,3,HH_TEXT)+10;
+     set_para(p,y,"It has to be turned on there first.",1,3,HH_MUTED);
     }else{
      bool signin=home_provider_signin(s->settings_tab);
      if(phone_signed_in(ph))hint[0]="Sign out";
-     if(!b.count&&offline)set_para(p,SET_ROW1_Y+30,"host bridge offline",1,1,HH_MUTED);
-     else if(!b.count&&!signin)set_para(p,SET_ROW1_Y+30,"No sign-in needed",1,1,HH_MUTED);
-     else if(!b.count){home_spinner(p,72,SET_ROW1_Y+36,14,s->input.scene.time,HH_ORANGE,theme_c(TC_DOT));set_para(p,SET_ROW1_Y+30,"Checking sign-in...",1,1,HH_MUTED);}
+     /* Row 1 is a card like every other control: the signed-in account (Sign out is the button below), or the state. */
+     settings_target card;memset(&card,0,sizeof card);
+     card.x=SET_X;card.y=SET_ROW1_Y;card.w=SET_W;card.h=SET_ROW_H;
+     bool has_btn=false;for(int k=0;k<b.count;k++)if(b.t[k].action==SA_SIGNIN)has_btn=true;
+     if(phone_signed_in(ph)){
+      card.caption=ha?WAVESHARE_AI_HOME_ASSISTANT_SIGNED_IN:WAVESHARE_AI_HERMES_SIGNED_IN;
+      snprintf(card.label,sizeof card.label,"%s",ph->st.name[0]?ph->st.name:"your phone");
+      set_target(p,&card,NULL);
+     }else if(!has_btn){
+      card.caption=ha?"Home Assistant":"Hermes";
+      snprintf(card.label,sizeof card.label,"%s",offline?"Can't reach host":!signin?"No sign-in needed":"Checking...");
+      set_target(p,&card,NULL);
+     }
      /* What this provider's sign-in unlocks (and whether it is shared), then the host link: plain
       * status lines, not controls. The one account tab of a shared sign-in (SPEC3 Contract S) says it
       * covers both providers, then each one's own state (Home Assistant from its own status). */
-     int y=SET_ROW2_Y+8;
+     int y=SET_ROW1_Y+SET_ROW_H+10;
      bool both=home_signin_shared(s)&&s->settings_tab==SETTINGS_HERMES;
      if(both)y=set_para(p,y,WAVESHARE_AI_SHARED_COVERS,1,1,HH_MUTED)+4;
      if(ph->st.valid&&signin){
@@ -865,7 +875,7 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
      if(both&&s->phone_ha.st.valid&&!s->phone_ha.absent)y=set_signin_line(p,y,&s->phone_ha,true);
 #endif
      if(y<SET_STATUS_Y)y=SET_STATUS_Y;
-     set_status(p,y,"host",!enrolled?"not connected":(offline?"bridge offline":(s->pair.bridge[0]?s->pair.bridge:"connected")),offline?HH_ERROR:HH_MUTED);
+     set_status(p,y,"Computer",!enrolled?"not connected":(offline?"not reachable":(s->pair.bridge[0]?s->pair.bridge:"connected")),offline?HH_ERROR:HH_MUTED);
     }
     break;}
    case SS_SIGNOUT:{
@@ -873,6 +883,7 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
     int y=set_para(p,80,"Sign out?",2,1,HH_TEXT)+12;
     set_para(p,y,phone_shared(ph)||home_signin_shared(s)?WAVESHARE_AI_SHARED_SIGNOUT_NOTE:(ha?WAVESHARE_AI_HOME_ASSISTANT_SIGNOUT_NOTE:WAVESHARE_AI_HERMES_SIGNOUT_NOTE),1,5,HH_MUTED);
     break;}
+   case SS_MENU:break;  /* returned above: settings_menu_render */
   }
  }
  for(int k=0;k<b.count;k++){
@@ -1137,8 +1148,8 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  return b->page==a->page&&home_settings_screen(a)==home_settings_screen(b)&&a->settings_tab==b->settings_tab&&a->sound_off==b->sound_off&&a->session_off==b->session_off&&a->busy==b->busy&&
   a->saved==b->saved&&a->connected==b->connected&&!strcmp(a->credentials.ssid,b->credentials.ssid)&&
   a->hotspot_saved==b->hotspot_saved&&a->on_hotspot==b->on_hotspot&&!strcmp(a->hotspot_ssid,b->hotspot_ssid)&&!memcmp(a->status,b->status,sizeof a->status)&&
-  a->signin_shared==b->signin_shared&&  /* one account tab instead of two (tab dots, its lines) */
-  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery));
+  a->signin_shared==b->signin_shared&&a->menu_top==b->menu_top&&  /* one account row/tab instead of two; the menu's scroll position */
+  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
 }
 static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
  if(!s||!p||pixels<SPARKLES_PIXELS)return 0;

@@ -158,6 +158,9 @@ static inline void battery_status_text(const battery_view *b, char *out, size_t 
   }
 }
 static inline bool battery_visual_equal(const battery_view *a, const battery_view *b) {
-  return battery_state_of(a) == battery_state_of(b) && a->percent == b->percent && a->eta_min == b->eta_min &&
-         a->vbat_mv / 10 == b->vbat_mv / 10 && a->low == b->low;
+  return battery_state_of(a) == battery_state_of(b) && a->percent == b->percent && a->eta_min == b->eta_min && a->low == b->low;
+}
+/* The Settings menu's Battery row shows only the state, the percent and the low power note: nothing else repaints it. */
+static inline bool battery_row_equal(const battery_view *a, const battery_view *b) {
+  return battery_state_of(a) == battery_state_of(b) && a->percent == b->percent && a->low == b->low && a->vbus == b->vbus;
 }

@@ -200,7 +200,7 @@ static void conflicts_settings_sensor(void) {
       home_ui a = base, r = base; int64_t ta = base.input.stamp_us + 20000;
       home_sample(&a, ta, true, cx, cy); home_sample(&a, ta + 30000, true, cx, cy); home_sample(&a, ta + 60000, false, 0, 0);
       home_sample(&r, ta, false, 0, 0); home_sample(&r, ta + 30000, false, 0, 0); home_sample(&r, ta + 60000, false, 0, 0);
-      (void)home_settings_do(&r, b.t[k].action);
+      (void)home_settings_do_target(&r, &b.t[k]);
       assert(settings_effect_equal(&a, &r));
       /* a vertical drag from the former lower third stays page-owned and does not press the button */
       home_ui g = base, n = base; int64_t tg = base.input.stamp_us + 20000;

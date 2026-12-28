@@ -20,13 +20,21 @@ static home_ui board(bool wifi) {
   s.input.stamp_us = s.live_now_us = t;
   return s;
 }
+/* The pages the Settings menu lists: one row each. */
+static int menu_pages(const home_ui *s) {
+  settings_list l;
+  home_menu_items(s, &l);
+  int n = 0;
+  for (int i = 0; i < l.n; i++) n += !l.it[i].head;
+  return n;
+}
 int main(void) {
   /* Order and names. */
   assert(SETTINGS_TABS == 6 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_HERMES == 4 &&
          SETTINGS_HOME_ASSISTANT == 5);
   static const char *names[SETTINGS_TABS] = {"wifi", "display", "sound", "battery", "hermes", "home_assistant"};
   for (int k = 0; k < SETTINGS_TABS; k++) assert(!strcmp(settings_tab_name(k), names[k]));
-  assert(!strcmp(settings_tab_name(SETTINGS_TABS), "?"));
+  assert(!strcmp(settings_tab_name(SETTINGS_MENU), "menu") && SETTINGS_MENU == SETTINGS_TABS && !strcmp(settings_tab_name(SETTINGS_MENU + 1), "?"));
   assert(home_settings_tab_enabled(SETTINGS_BATTERY) && home_settings_tab_enabled(SETTINGS_WIFI) && home_settings_tab_enabled(SETTINGS_DISPLAY));
   /* With Wi-Fi: 6 pages, swiped in order, clamped at both ends. */
   home_ui s = board(true);
@@ -73,10 +81,10 @@ int main(void) {
   swipe(&o, 1); assert(o.settings_tab == SETTINGS_SOUND);
   swipe(&o, 1); assert(o.settings_tab == SETTINGS_BATTERY);
   swipe(&o, -1); assert(o.settings_tab == SETTINGS_SOUND);
-  /* Battery page: status only (no targets), a tap does nothing, renders one tab dot per reachable tab (6). */
+  /* Battery page: status only (just its Back), a tap elsewhere does nothing, the menu lists one row per reachable page (6). */
   s = board(true); s.settings_tab = SETTINGS_BATTERY;
   s.battery = (battery_view){.known = true, .ok = true, .present = true, .vbus = true, .charging = true, .percent = 58, .vbat_mv = 3924, .eta_min = 80};
-  assert(home_settings_screen(&s) == SS_STATUS && home_settings_buttons(&s, t).count == 0);
+  assert(home_settings_screen(&s) == SS_STATUS && home_settings_buttons(&s, t).count == 1 && home_settings_buttons(&s, t).t[0].action == SA_MENU);  /* Back only */
   home_ui before = s; home_tap(&s, 184, 150);
   assert(s.settings_tab == SETTINGS_BATTERY && s.page == SETTINGS && s.sound_off == before.sound_off && s.session_off == before.session_off);
   static uint16_t a[SPARKLES_PIXELS], b[SPARKLES_PIXELS];
@@ -85,20 +93,18 @@ int main(void) {
   bool title = false, pct = false, line = false, detail = false;
   for (int k = 0; k < rec.count; k++) {
     title |= !strcmp(rec.t[k].text, "Battery");
-    pct |= !strcmp(rec.t[k].text, "58%") && rec.t[k].scale == 4;
+    pct |= !strcmp(rec.t[k].text, "58%") && rec.t[k].scale == 3;
     line |= !strcmp(rec.t[k].text, "Charging") && rec.t[k].scale == 2;
     detail |= !strcmp(rec.t[k].text, "about 1 h 20 min to full");
   }
   assert(title && pct && line && detail);
-  int dots = 0;  /* tab dots row y=56: count runs of non-background pixels */
-  for (int x = 1; x < 368; x++) dots += a[59 * 368 + x] != PHONE_BG && a[59 * 368 + x - 1] == PHONE_BG;
+  int dots = menu_pages(&s);  /* the menu lists one row per reachable page (there are no tab dots any more) */
   assert(dots == home_settings_tabs(&s) && dots == 6);
   /* A shared sign-in (flag 8 from either provider, SPEC3 Contract S) folds the two account tabs into one:
    * 5 pages, 5 dots, and the last swipe ends on the shared (Hermes) tab. */
   {home_ui sh = s; sh.phone_ha.st.flags |= PHONE_FLAG_SHARED;
    assert(home_settings_tabs(&sh) == 5 && !home_settings_tab_reachable(&sh, SETTINGS_HOME_ASSISTANT) && home_render(&sh, b, SPARKLES_PIXELS));
-   int n5 = 0; for (int x = 1; x < 368; x++) n5 += b[59 * 368 + x] != PHONE_BG && b[59 * 368 + x - 1] == PHONE_BG;
-   assert(n5 == 5);
+   assert(menu_pages(&sh) == 5);  /* one account row when the sign-in is shared */
    swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES); swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES);
    swipe(&sh, -1); assert(sh.settings_tab == SETTINGS_BATTERY);}
   /* Repaints when the reading changes on the Battery page, never because of it elsewhere. */
