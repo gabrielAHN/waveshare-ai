@@ -285,6 +285,18 @@ static inline bool ask_stale_frame(const char *type, const char *turn, bool wait
   if (!strncmp(id ? id + 1 : turn, "ask-", 4)) return true;
   return waiting && (!strcmp(type, "reply") || !strcmp(type, "reply.delta") || !strcmp(type, "notice") || !strcmp(type, "turn.end"));
 }
+/* A frame of an OLDER spoken message (one the board gave up on: its connection dropped, say) that Hermes still finished:
+ * its turn is named after another request id of this board (gw_request_id: 32 hex digits). `joined` = the turn that began
+ * on this connection after our message went out: Hermes puts messages that wait together into one turn, named after the
+ * first of them, so that one answers ours too. Turns named otherwise ("new", "cancel", none) are never held back. */
+static inline bool ask_old_frame(const char *turn, const char *rid, const char *joined) {
+  const char *id = strrchr(turn, ':');
+  id = id ? id + 1 : turn;
+  return strlen(id) == 32 && strspn(id, "0123456789abcdef") == 32 && strcmp(id, rid) && strcmp(id, joined);
+}
+/* The older turn is over and ours never began (Hermes can also hand a message to the running turn: its "steer" mode):
+ * after this long its answer is the only one there will be, and it is shown. */
+#define ASK_OLD_GRACE_US (30LL * 1000 * 1000)
 static inline bool ask_has(const char *hay, const char *needle) {
   size_t n = strlen(needle);
   for (; *hay; hay++) if (!strncasecmp(hay, needle, n)) return true;

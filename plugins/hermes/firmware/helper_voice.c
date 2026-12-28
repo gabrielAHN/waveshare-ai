@@ -154,6 +154,19 @@ static bool gw_stop_asked(void) {
   return stop;
 }
 
+/* Stop pressed before the message was handed over (Hermes takes it at audio.end): nothing is sent, "Stopped" shows. */
+static bool gw_stopped_unsent(voice_command *command, const char *rid) {
+  if (!gw_stop_asked()) return false;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  state->helper.want_stop = false;
+  xSemaphoreGive(lock);
+  memcpy(command->id, rid, sizeof command->id);
+  command->status = VOICE_INTERRUPTED;
+  apply(command);
+  ESP_LOGI(TAG, "VOICE_STOP transport=gateway before_send=1");
+  return true;
+}
+
 /* One Thinking / Model command, typed to Hermes just before the spoken message on the SAME connection
  * (ask_prefs.h: never --global; a refusal is recorded and shown on the settings sheet, never as a chat
  * reply). `from` = when the first command was sent: all of them share one ASK_ACK_TIMEOUT_US.
@@ -258,6 +271,7 @@ static bool gw_open(gw_link *l, const char *host, const char *path, const char *
 static void send_command_gateway(size_t samples, const char *source) {
   static pair_record record;
   static EXT_RAM_BSS_ATTR voice_command command;
+  static EXT_RAM_BSS_ATTR char old_text[VOICE_TEXT_MAX + 1];  /* an older message's answer, held back (ask_old_frame) */
   static char notice[48];
   unsigned char token[32];
   char host[100], bearer[96], out[512], kind[24], rid[33], outcome[16], prompt_id[40], turn[112];  /* turn = "<session>:<our id>" */
@@ -342,21 +356,14 @@ static void send_command_gateway(size_t samples, const char *source) {
       helper_note(&state->helper, "");
       xSemaphoreGive(lock);
     }
-    if (gw_stop_asked()) {  /* Stop before anything was sent: nothing is */
-      xSemaphoreTake(lock, portMAX_DELAY);
-      state->helper.want_stop = false;
-      xSemaphoreGive(lock);
-      memcpy(command.id, rid, sizeof command.id);
-      command.status = last = VOICE_INTERRUPTED;
-      apply(&command);
-      ESP_LOGI(TAG, "VOICE_STOP transport=gateway before_send=1");
-      goto done;
-    }
+    if (gw_stopped_unsent(&command, rid)) { last = command.status; goto done; }
     if (resent) {
       ESP_LOGW(TAG, "ASK_PREF unfinished=1 message=resent-without-settings");
       gw_close(&link);
       ws = NULL;
-      if (!gw_open(&link, host, path, bearer, &id, &why)) goto done;
+      bool up = gw_open(&link, host, path, bearer, &id, &why);
+      if (gw_stopped_unsent(&command, rid)) { why = NULL; last = command.status; goto done; }  /* pressed during the reconnect */
+      if (!up) goto done;
       ws = link.ws;
     }
   }
@@ -375,6 +382,7 @@ static void send_command_gateway(size_t samples, const char *source) {
       goto done;
     }
   }
+  if (gw_stopped_unsent(&command, rid)) { last = command.status; goto done; }  /* pressed during the upload: Hermes drops it with the connection */
   if (!gw_gateway_audio_end_json(rid, (unsigned)(samples * 1000 / VOICE_RATE), out, sizeof out) || !gw_send_text(ws, out)) {
     why = "Hermes connection lost";
     goto done;
@@ -388,7 +396,10 @@ static void send_command_gateway(size_t samples, const char *source) {
   xSemaphoreTake(lock, portMAX_DELAY);
   helper_sent(&state->helper);  /* sent: the next hold continues this Hermes session */
   xSemaphoreGive(lock);
-  bool started = false, got_reply = false;
+  bool started = false, got_reply = false, old_reply = false;
+  char joined[33] = "", old_outcome[16] = "";
+  int64_t old_end = 0;
+  old_text[0] = 0;
   while (esp_timer_get_time() - start < COMMAND_DEADLINE_US) {
     bool stop, terminal, pressed;
     xSemaphoreTake(lock, portMAX_DELAY);
@@ -404,11 +415,33 @@ static void send_command_gateway(size_t samples, const char *source) {
       apply(&command);
       ESP_LOGI(TAG, "VOICE_STOP transport=gateway sent=%u", stops);
     }
+    if (old_end && !started && (command.status == VOICE_STOPPING || esp_timer_get_time() - old_end > ASK_OLD_GRACE_US)) {
+      /* Our own turn never began and the older one is over (ASK_OLD_GRACE_US), or Stop ended it. */
+      if (command.status == VOICE_STOPPING) snprintf(old_outcome, sizeof old_outcome, "cancelled");
+      snprintf(command.text, sizeof command.text, "%s", old_text);
+      gw_turn_end(old_outcome, old_reply, &command);
+      last = command.status;
+      apply(&command);
+      ESP_LOGI(TAG, "VOICE_OLD_TURN shown=1 status=%u", command.status);
+      break;
+    }
     if (!gw_keepalive(ws)) { why = "Hermes connection lost"; break; }
     int n = gw_recv(ws, POLL_SLICE_MS * 3);
     if (n == -1) { why = "Hermes connection lost"; break; }
     if (n <= 0 || !gw_json_string(gw_msg, (size_t)n, "type", kind, sizeof kind)) continue;
     if (!gw_json_string(gw_msg, (size_t)n, "turn", turn, sizeof turn)) turn[0] = 0;
+    if (!strcmp(kind, "turn.start") && !started && ask_old_frame(turn, rid, joined))
+      snprintf(joined, sizeof joined, "%s", turn + strlen(turn) - 32);  /* it begins now: it holds our message too */
+    if (ask_old_frame(turn, rid, joined)) {
+      bool aside = false;
+      if (!strcmp(kind, "turn.end")) {
+        if (!gw_json_string(gw_msg, (size_t)n, "outcome", old_outcome, sizeof old_outcome)) old_outcome[0] = 0;
+        old_end = esp_timer_get_time();
+      } else if (!strcmp(kind, "reply.delta") || (!strcmp(kind, "reply") && !(gw_json_bool(gw_msg, (size_t)n, "interim", &aside) && aside))) {
+        if (gw_json_text(gw_msg, (size_t)n, "text", old_text, sizeof old_text)) old_reply = !strcmp(kind, "reply");
+      }
+      continue;
+    }
     if (ask_stale_frame(kind, turn, resent && !started)) continue;
     bool stopping = command.status == VOICE_STOPPING;
     if (!strcmp(kind, "ping")) {
@@ -477,6 +510,7 @@ done:
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   memset(&command, 0, sizeof command);
   memset(gw_msg, 0, sizeof gw_msg);
+  memset(old_text, 0, sizeof old_text);
   memset(&id, 0, sizeof id);
 }
 
