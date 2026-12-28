@@ -220,7 +220,7 @@ class DeviceDocumentationCommands(unittest.TestCase):
 class PerformanceDocumentationCommands(unittest.TestCase):
     def setUp(self):
         scratch = Path(os.environ["TMPDIR"])
-        self.case = Path(tempfile.mkdtemp(prefix="repair1-perf-", dir=scratch))
+        self.case = Path(tempfile.mkdtemp(prefix="repair1-perf-", dir=scratch)).resolve()  # macOS: /var is a link to /private/var
         self.compiler = self.case / "compiler-path-stub"
         self.compiler.write_text(
             '#!/bin/sh\n'

@@ -45,8 +45,11 @@ class FirmwareIdentity(unittest.TestCase):
             ROOT / "plugins/home_assistant/firmware/sensors_view.h",
         ]
         rendered = "\n".join(path.read_text() for path in sources)
-        self.assertIn("Looking for your bridge", rendered)
-        self.assertIn("Bridge not found", rendered)
+        self.assertIn("Looking for your computer", rendered)
+        self.assertIn("Pick your computer", rendered)
+        self.assertIn('"Not found"', rendered)
+        self.assertIn("No bridge found", rendered)
+        self.assertNotIn("Looking for Hermes", rendered)
         self.assertIn("Set up on the host", rendered)
         self.assertNotIn("Hermes not found", rendered)
         home_ui = (FIRMWARE / "main/home_ui.h").read_text()
@@ -68,13 +71,19 @@ class FirmwareIdentity(unittest.TestCase):
             r'if\(waveshare_PLUGIN_AI\)\s+'
             r'list\(APPEND owner_source "\$\{waveshare_PLUGINS_DIR\}/hermes/firmware/helper_voice\.c"\)',
         )
+        self.assertRegex(
+            component,
+            r'if\(waveshare_PLUGIN_SPARKLES AND BLOOD_KERNELS\)\s+'
+            r'list\(APPEND owner_source "\$\{waveshare_PLUGINS_DIR\}/hermes/firmware/sparkles_kernels\.S" '
+            r'"\$\{waveshare_PLUGINS_DIR\}/hermes/firmware/sparkles_kernels_rt\.c"\)',
+        )
         self.assertIn("#if WAVESHARE_AI_PLUGIN_BRIDGE\n home_live_start", owner)
         self.assertIn("#if WAVESHARE_AI_PLUGIN_AI\n helper_voice_start", owner)
         plugin_sources = sorted(
             path.relative_to(ROOT).as_posix()
             for path in (ROOT / "plugins").glob("*/firmware/*.c")
         )
-        self.assertEqual(plugin_sources, ["plugins/hermes/firmware/helper_voice.c"])
+        self.assertEqual(plugin_sources, ["plugins/hermes/firmware/helper_voice.c", "plugins/hermes/firmware/sparkles_kernels_rt.c"])
 
 
 if __name__ == "__main__":
