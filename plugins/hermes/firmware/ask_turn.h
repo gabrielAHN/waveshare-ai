@@ -34,6 +34,7 @@ typedef struct {
   int pending;                  /* older messages Hermes may still be busy with */
   bool started, heard, shown;   /* our turn.start, our transcript, a reply on the screen */
   bool held, held_heard;        /* a reply / a transcript is kept aside */
+  bool ended;                   /* our own end was seen: nothing older runs any more */
   bool stopping;                /* the user pressed Stop */
   bool other_began;             /* an older turn began here: the next transcript is its */
   int64_t due_us;               /* 0, or when to finish unless something more comes */
@@ -81,7 +82,11 @@ static inline ask_do ask_turn_frame(ask_turn *t, const char *kind, ask_who who, 
   if ((!start && !end && !heard && !full && !part) || who == ASK_WHO_OTHER) return ASK_SKIP;
   if (t->stopping) {   /* our own answer may still win the race; "Stopped. ..." is not an answer */
     if ((full || part) && who != ASK_WHO_OURS) return ASK_SKIP;
-    if (end && !(who == ASK_WHO_OURS && (t->shown || t->held) && !strcmp(outcome, "success"))) return ask_turn_end(t, "cancelled", 0);
+    if (end && !(who == ASK_WHO_OURS && (t->shown || t->held) && !strcmp(outcome, "success"))) {
+      if (who == ASK_WHO_OURS && !t->pending) t->ended = true;
+      if (who != ASK_WHO_CANCEL && t->pending) t->pending--;
+      return ask_turn_end(t, "cancelled", 0);
+    }
   }
   if (who == ASK_WHO_CANCEL) return ASK_SKIP;
   if (!t->started && who == ASK_WHO_OURS) {   /* ours begins: what was kept aside belongs to older turns */
@@ -91,7 +96,7 @@ static inline ask_do ask_turn_frame(ask_turn *t, const char *kind, ask_who who, 
   }
   if (!t->started) return ask_turn_before(t, kind, who, outcome, now_us);
   if (start) return ASK_SKIP;
-  if (heard) { t->heard = true; t->held = t->shown = false; t->due_us = 0; return ASK_HEARD; }
+  if (heard) { t->heard = true; t->held = t->shown = t->ended = false; t->due_us = 0; return ASK_HEARD; }
   if (end) {
     if (t->pending && (who != ASK_WHO_OURS || !strcmp(outcome, "cancelled"))) {   /* an older one's */
       t->pending--;
@@ -99,6 +104,7 @@ static inline ask_do ask_turn_frame(ask_turn *t, const char *kind, ask_who who, 
       return ASK_SKIP;
     }
     if (who == ASK_WHO_OLDER) return ASK_SKIP;
+    t->ended = strcmp(outcome, "cancelled") != 0;   /* nobody asked for that: perhaps an older one's after all */
     return ask_turn_end(t, outcome, t->pending && !t->shown && !strcmp(outcome, "success") ? now_us + ASK_TURN_SOON_US : 0);
   }
   if (who == ASK_WHO_OLDER) return ASK_SKIP;
@@ -127,8 +133,9 @@ static inline bool ask_turn_due(ask_turn *t, int64_t now_us) {
   if (t->stopping) snprintf(t->outcome, sizeof t->outcome, "cancelled");
   return true;
 }
-/* For the next message's `pending`: Hermes takes them one after the other, so our end is also the end of the older ones. */
+/* For the next message's `pending`: Hermes takes them one after the other, so our end is also the end of the older ones.
+ * After Stop they may take a while to end. One too many costs nothing in a normal answer; one too few can lose it. */
 static inline int ask_turn_left(const ask_turn *t, bool over) {
-  if (over && (t->started || t->held_heard || (t->stopping && !t->due_us))) return 0;
+  if (over && (t->ended || (t->held_heard && !t->started && !t->stopping))) return 0;
   return t->pending < ASK_TURN_PENDING_MAX ? t->pending + 1 : ASK_TURN_PENDING_MAX;
 }

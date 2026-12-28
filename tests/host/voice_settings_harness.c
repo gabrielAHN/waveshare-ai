@@ -233,6 +233,12 @@ T(c_older_heard, {5, "turn.start", 7, "", ""}, {300, "transcript", 0, "", "Old w
 T(c_unknown_older, {5, "reply", 0, "", "Old answer"}, START, {15, "reply", 1, "", "Old answer"}, HEARD, ANSWER(3000), END(3010));
 T(c_said_twice, START, HEARD, {800, "reply.delta", 0, "", "Sun"}, {900, "transcript", 0, "", "question 1"}, {3000, "turn.end", 1, "error", ""});
 T(c_never_ours, {5, "reply", 0, "", "Old answer"}, {300, "turn.end", 7, "success", ""});
+T(c_stop_older, START, HEARD, {1100, "turn.start", -1, "", ""}, {1110, "reply", -1, "", "Stopped. You can continue"}, {1120, "turn.end", -1, "success", ""});
+T(c_stop_steer, {500, "transcript", 0, "", "question 1"}, {1110, "reply", -1, "", "Stopped. You can continue"}, {1120, "turn.end", -1, "success", ""});
+T(c_stop_older_named, {1400, "turn.end", 7, "cancelled", ""});
+T(c_stop_late_answer, START, HEARD, ANSWER(3000), END(3600));
+T(c_end_then_words, START, END(500), HEARD, {3000, "", 0, "", ""});
+T(c_denied, {5, "prompt", 0, "", "Delete it?"}, {8, "notice", 0, "", "Denied"}, START, HEARD, ANSWER(3000), END(3010));
 T(c_notice, {10, "notice", 0, "", "Hold a little longer"});
 T(c_refused, {10, "error", 0, "", "no"});
 T(c_refused_late, START, HEARD, {900, "error", 0, "", "no"});
@@ -255,11 +261,11 @@ static const struct { trace_case t; helper_state state; int shown_ms, done_ms, l
   {C("no transcript, streaming", 0, "Sunny", c_stream, 0), HV_DONE, 2300, 6400, 0, 0},
   {C("nothing to say", 0, "Done.", c_empty, 0), HV_DONE, 3400, 3400, 0, 0},
   {C("fails half way", 0, "Sun", c_error, 0), HV_ERROR, 1200, 3400, 0, 0},
-  {C("stopped elsewhere", 0, "", c_cancelled, 0), HV_INTERRUPTED, 0, 3400, 0, 0},
+  {C("stopped elsewhere", 0, "", c_cancelled, 0), HV_INTERRUPTED, 0, 3400, 1, 0},
   {C("older end under our name after the transcript, answer after 90 s", 0, "Sunny", c_late_end, 1), HV_DONE, 90300, 90400, 0, 0},
   {C("older end under our name, no transcript, answer after 90 s", 0, "Sunny", c_late_end_quiet, 1), HV_DONE, 90300, 90400, 0, 0},
   {C("older end under our name, nothing to say", 0, "Done.", c_late_end_empty, 1), HV_DONE, 3400, 3400, 0, 0},
-  {C("older end under our name, then stopped elsewhere", 0, "", c_two_ends, 1), HV_INTERRUPTED, 0, 3400, 0, 0},
+  {C("older end under our name, then stopped elsewhere", 0, "", c_two_ends, 1), HV_INTERRUPTED, 0, 3400, 1, 0},
   {C("older one unknown to Hermes, no transcript", 0, "Sunny", c_plain, 1), HV_DONE, 6400, 6400, 0, 0},
   {C("the same, Stop when the answer is complete", 3500, "Sunny", c_plain, 1), HV_DONE, 3900, 3900, 0, 0},
   {C("Stop between the answer and its end", 3005, "Sunny", c_slow_end, 0), HV_DONE, 3300, 4000, 0, 1},
@@ -284,6 +290,14 @@ static const struct { trace_case t; helper_state state; int shown_ms, done_ms, l
   {C("Stop, then a success with nothing to say", 1000, "", c_stop_empty, 0), HV_INTERRUPTED, 0, 3400, 0, 1},
   {C("our words come twice, Stop, nothing more to say", 1000, "", c_stop_twice, 0), HV_INTERRUPTED, 1200, 3400, 0, 1},
   {C("a setting is answered after the reconnect", 0, "Sunny", c_setting_late, 0), HV_DONE, 3300, 3400, 0, 0, true},
+  {C("Stop while an older one is still ending", 1000, "", c_stop_older, 1), HV_INTERRUPTED, 0, 1500, 2, 1},
+  {C("Stop, only the Stop command ends", 1000, "", c_stop_older, 0), HV_INTERRUPTED, 0, 1500, 1, 1},
+  {C("Stop, the older one ends, ours was waiting", 1000, "", c_stop_older_named, 2), HV_INTERRUPTED, 0, 1800, 2, 1},
+  {C("Stop, the running turn had taken our words", 1000, "", c_stop_steer, 1), HV_INTERRUPTED, 0, 1500, 2, 1},
+  {C("Stop, an end under our name, two given up", 1000, "", c_stopped, 2), HV_INTERRUPTED, 0, 1800, 2, 1},
+  {C("Stop too late, one given up", 3005, "Sunny", c_stop_late_answer, 1), HV_DONE, 3300, 4000, 0, 1},
+  {C("an end before our words, then connection lost", 0, "", c_end_then_words, 1), HV_ERROR, 0, 3700, 2, 0},
+  {C("an older one asked for an approval", 0, "Sunny", c_denied, 1), HV_DONE, 3300, 3400, 0, 0},
   {C("not taken: too short", 0, "", c_notice, 0), HV_ERROR, 0, 400, 0, 0},
   {C("refused, one given up before", 0, "", c_refused, 1), HV_ERROR, 0, 400, 1, 0},
   {C("refused after our start", 0, "", c_refused_late, 0), HV_ERROR, 0, 1300, 1, 0},
@@ -303,7 +317,7 @@ static double speak(bool cont) {
   int64_t t0 = now_us;
   send_command_gateway(VOICE_RATE * 2, "test");
   look();
-  if (messages && (ui.helper.state == HV_DONE || ui.helper.state == HV_INTERRUPTED) && turn_mode != TRACE) assert(!gave_up[0]);
+  if (messages && ui.helper.state == HV_DONE && turn_mode != TRACE) assert(!gave_up[0]);
   assert(!lock_depth && !links_alive && !ui.helper.net_busy && !saw_global);
   return (double)(now_us - t0) / 1e6;
 }

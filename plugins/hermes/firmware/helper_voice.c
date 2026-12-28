@@ -408,7 +408,7 @@ static void send_command_gateway(size_t samples, const char *source) {
   ask_turn answer = {.pending = gave_up[bi]};
   if (resent && !answer.pending) answer.pending = 1;  /* the unanswered setting may still say something */
   bool got_reply = false, held_reply = false;  /* a whole reply, not only a part of one */
-  bool finished = false, refused = false;
+  bool finished = false, refused = false, prompted = false;
   held_text[0] = held_heard[0] = 0;
   while (esp_timer_get_time() - start < COMMAND_DEADLINE_US) {
     bool stop, terminal, pressed;
@@ -475,8 +475,8 @@ static void send_command_gateway(size_t samples, const char *source) {
       }
       if (!stopping) command.status = VOICE_RUNNING;
     } else if (!strcmp(kind, "notice")) {
-      /* After a reconnect it is about the setting ("That question has expired"): voice_samples_ok stops a too short hold. */
-      if (answer.started || resent || !gw_json_text(gw_msg, (size_t)n, "text", notice, sizeof notice)) continue;
+      /* After a reconnect it is about the setting ("That question has expired"), after a prompt about that ("Denied"). */
+      if (answer.started || resent || prompted || !gw_json_text(gw_msg, (size_t)n, "text", notice, sizeof notice)) continue;
       why = notice;  /* e.g. a too-short hold: dropped before any turn */
       refused = true;
       break;
@@ -487,7 +487,8 @@ static void send_command_gateway(size_t samples, const char *source) {
     } else if (!strcmp(kind, "unpaired") || !strcmp(kind, "pairing")) {
       why = "Sign in on the board again";
       break;
-    } else if (!strcmp(kind, "prompt")) {  /* approvals are answered on the host, never from the board */
+    } else if (!strcmp(kind, "prompt")) {  /* the board never approves anything: it says no */
+      prompted = true;
       if (gw_json_string(gw_msg, (size_t)n, "id", prompt_id, sizeof prompt_id) && gw_prompt_reply_json(prompt_id, false, out, sizeof out)) {
         gw_send_text(ws, out);
       }
