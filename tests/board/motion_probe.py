@@ -114,19 +114,16 @@ ask = [int(v) for v in re.findall(r'DIRECT_TIMING [^\r\n]*interval_us=(\d+)[^\r\
 ask = sorted(v for v in ask if 0 < v < 2_000_000)
 if ask:
     step('Ask page frames (Kotaro)', True, 'n=%d median=%.1f ms (%.1f fps) worst=%.1f ms' % (len(ask), ask[len(ask)//2]/1000, 1e6/ask[len(ask)//2], ask[-1]/1000))
-# frame timing while things move: DIRECT_TIMING interval_us inside the 1.5 s after each gesture
-iv = []
-for seg in slide_rows:
-    for r in re.findall(r'DIRECT_TIMING [^\r\n]*interval_us=(\d+)', seg)[:40]:
-        iv.append(int(r))
-iv = [v for v in iv if 0 < v < 2_000_000]
-if iv:
-    iv.sort()
-    med = iv[len(iv) // 2]
-    step('frames during slides', True, 'n=%d median_interval=%.1f ms (%.1f fps) worst=%.1f ms' % (
-        len(iv), med / 1000, 1e6 / med, iv[-1] / 1000))
+# frame timing while things move: one HOME_MOTION line after each motion
+mv = [tuple(map(int, r)) for seg in slide_rows for r in
+      re.findall(r'HOME_MOTION kind=page frames=(\d+) avg_us=(\d+) worst_us=(\d+)', seg)]
+if mv:
+    n = sum(m[0] for m in mv)
+    avg = sum(m[0] * m[1] for m in mv) / n
+    step('frames during slides', True, 'n=%d average_interval=%.1f ms (%.1f fps) worst=%.1f ms' % (
+        n, avg / 1000, 1e6 / avg, max(m[2] for m in mv) / 1000))
 else:
-    step('frames during slides', False, 'no DIRECT_TIMING rows')
+    step('frames during slides', False, 'no HOME_MOTION rows')
 slides = re.findall(r'HOME_SLIDE [^\r\n]*', text())
 print('HOME_SLIDE lines:', len(slides), slides[:3])
 

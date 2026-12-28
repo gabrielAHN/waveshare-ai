@@ -256,7 +256,7 @@ static void owner(void *arg){
  ESP_LOGI(TAG,"HOME_READY page=0 tiles=%d providers=%s plugins=%s%s%s; pull down from the lower part = Home",HOME_TILES,
   WAVESHARE_AI_PROVIDER_HERMES?(WAVESHARE_AI_PROVIDER_HOME_ASSISTANT?"hermes,home_assistant":"hermes"):(WAVESHARE_AI_PROVIDER_HOME_ASSISTANT?"home_assistant":"none"),
   WAVESHARE_AI_PLUGIN_SPARKLES?"sparkles,":"",WAVESHARE_AI_PLUGIN_AI?"ai,":"",WAVESHARE_AI_PLUGIN_HOME_ASSISTANT?"home_assistant,":"");
- unsigned presents=0;int64_t last_present=0,render_sum=0,transfer_sum=0,last_health=0;
+ unsigned presents=0;int64_t icons_after=0,last_present=0,render_sum=0,transfer_sum=0,last_health=0;
  /* UI snapshots live in static PSRAM storage, keeping per-bot history and provider sign-in views
   * off this 16 KB stack. Only this task touches them. */
  static EXT_RAM_BSS_ATTR home_ui painted,screen;bool has_painted=false;helper_state painted_state=HV_IDLE;
@@ -292,13 +292,15 @@ static void owner(void *arg){
   PHASE(owner_phase,PH_SNAPSHOT);
   xSemaphoreTake(input_lock,portMAX_DELAY);screen=ui;xSemaphoreGive(input_lock);screen.live_now_us=start;
   __atomic_store_n(&guard_page,(uint32_t)screen.page,__ATOMIC_RELAXED);
+  /* Nothing touched or moving for a moment: get the next Home icon ready, so a swipe never has to paint one. By
+   * the clock, not by "nothing to draw": the Sparkles tile's glows never rest. shadows[back] is the spare frame:
+   * the panel already has the newer one, and the next render overwrites this one completely. */
+  if(screen.down||screen.drag_offset||!home_layer_rest(&screen)||!has_painted)icons_after=start+300000;
+  else if(start>=icons_after){
+   int tile=home_icons_still(&screen,shadows[back]);
+   if(tile>=0){ESP_LOGI(TAG,"HOME_ICON tile=%d paint_us=%lld",tile,(long long)(esp_timer_get_time()-start));icons_after=start+300000;}
+  }
   if(has_painted&&home_visual_equal(&screen,&painted)){
-   /* Still for a moment: get the next Home icon ready, so a swipe never has to paint one. shadows[back] is the
-    * spare frame: the panel already has the newer one, and the next render overwrites this one completely. */
-   if(!screen.down&&start-last_present>=250000){
-    int tile=home_icons_still(&screen,shadows[back]);
-    if(tile>=0){ESP_LOGI(TAG,"HOME_ICON tile=%d paint_us=%lld",tile,(long long)(esp_timer_get_time()-start));continue;}
-   }
    if(screen.page!=SETTINGS&&start-last_health>=1000000){direct_input health=screen.input;
     ESP_LOGI(TAG,"DIRECT_IDLE n=%u stamp_us=%lld page=%d touch_samples=%u touch_stamp_us=%lld touch_max_gap_us=%lld touch_errors=%u heap=%u",presents,(long long)start,screen.page,health.samples,(long long)health.stamp_us,(long long)health.max_interval_us,health.errors,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));last_health=start;
    }
@@ -350,16 +352,30 @@ static void owner(void *arg){
     (long long)(render_end-start),(long long)transfer_us,(unsigned)uxTaskGetStackHighWaterMark(NULL));
    painted_settings=key;
   }else painted_settings=0;
-  /* Every frame while the page layer moves (the Home pull's drag, drop or spring back; a tile opening):
-   * the board measures the gesture's frame interval from these rows (blob = the pull's motion kind:
-   * 1 held, 2 spring back, 3 drop; 0 otherwise). */
+  /* Motion timing: one HOME_MOTION line after each motion of the page layer (the Home pull's drag, drop or
+   * spring back; a tile opening) and after each swipe between the Home tiles. Not a row per frame: writing one
+   * took several ms of every moving frame. blob in DIRECT_TIMING = the pull's motion kind: 1 held, 2 spring back,
+   * 3 drop; 0 otherwise. */
   bool layer_moving=!home_layer_rest(&screen);
-  bool tiles_moving=screen.page==HOME&&screen.drag_offset;  /* a Home tile swipe: every frame is logged too */
+  bool tiles_moving=screen.page==HOME&&screen.drag_offset;  /* a swipe between the Home tiles */
+  {
+   static struct{int kind;unsigned n;int64_t sum,worst,draw,draw_worst;}mo;
+   int kind=layer_moving?1:tiles_moving?2:0;
+   if(kind!=mo.kind){
+    if(mo.kind&&mo.n)ESP_LOGI(TAG,"HOME_MOTION kind=%s frames=%u avg_us=%lld worst_us=%lld draw_avg_us=%lld draw_worst_us=%lld",mo.kind==1?"page":"tiles",
+     mo.n,(long long)(mo.sum/mo.n),(long long)mo.worst,(long long)(mo.draw/mo.n),(long long)mo.draw_worst);
+    memset(&mo,0,sizeof mo);mo.kind=kind;
+   }else if(kind){int64_t iv=stamp-last_present,dr=render_end-start;
+    mo.n++;mo.sum+=iv;mo.draw+=dr;
+    if(iv>mo.worst)mo.worst=iv;
+    if(dr>mo.draw_worst)mo.draw_worst=dr;
+   }
+  }
 #if WAVESHARE_AI_BLOOD_KERNELS&&defined(HELPER_VOICE_SELFTEST)
   if(screen.page==SPARKLES&&screen.input.scene.style==SP_DEEP&&presents%60==0){int64_t us[2];unsigned bad=sp_deep_kernel_check(us);
    ESP_LOGI(TAG,"KERNEL_CHECK differ=%u light_blood_us=%lld light_c_us=%lld",bad,(long long)us[0],(long long)us[1]);}
 #endif
-  bool log_timing=layer_moving||tiles_moving||(screen.page!=SETTINGS&&(presents<=5||presents%15==0||(screen.page==HELPER&&screen.helper.state!=painted_state)));
+  bool log_timing=(screen.page!=SETTINGS&&(presents<=5||presents%15==0||(screen.page==HELPER&&screen.helper.state!=painted_state)));
   painted_state=screen.helper.state;
   if(log_timing){
    unsigned trail_alive=0;
