@@ -269,6 +269,9 @@ static bool gw_open(gw_link *l, const char *host, const char *path, const char *
   return gw_handshake(l->ws, id, why);
 }
 
+/* Per bot: messages handed over whose end was not seen (ask_turn.h, `pending`). After a restart the board cannot know: one. */
+static uint8_t gave_up[BOTS_MAX] = {[0 ... BOTS_MAX - 1] = 1};
+
 static void send_command_gateway(size_t samples, const char *source) {
   static pair_record record;
   static EXT_RAM_BSS_ATTR voice_command command;
@@ -402,8 +405,10 @@ static void send_command_gateway(size_t samples, const char *source) {
   xSemaphoreTake(lock, portMAX_DELAY);
   helper_sent(&state->helper);  /* sent: the next hold continues this Hermes session */
   xSemaphoreGive(lock);
-  ask_turn answer = {0};
+  ask_turn answer = {.pending = gave_up[bi]};
+  if (resent && !answer.pending) answer.pending = 1;  /* the unanswered setting may still say something */
   bool got_reply = false, held_reply = false;  /* a whole reply, not only a part of one */
+  bool finished = false, refused = false;
   held_text[0] = held_heard[0] = 0;
   while (esp_timer_get_time() - start < COMMAND_DEADLINE_US) {
     bool stop, terminal, pressed;
@@ -414,9 +419,8 @@ static void send_command_gateway(size_t samples, const char *source) {
     pressed = state->helper.state == HV_LISTENING || state->helper.want_record;
     xSemaphoreGive(lock);
     if ((terminal || pressed) && !stop) break;  /* the screen moved on (new hold) */
-    if (stop) {
+    if (stop && ask_turn_stop(&answer, esp_timer_get_time())) {
       if (gw_send_text(ws, "{\"type\":\"cancel\"}")) ++stops;
-      ask_turn_stop(&answer, esp_timer_get_time());
       command.status = VOICE_STOPPING;
       apply(&command);
       ESP_LOGI(TAG, "VOICE_STOP transport=gateway sent=%u", stops);
@@ -474,9 +478,11 @@ static void send_command_gateway(size_t samples, const char *source) {
       /* After a reconnect it is about the setting ("That question has expired"): voice_samples_ok stops a too short hold. */
       if (answer.started || resent || !gw_json_text(gw_msg, (size_t)n, "text", notice, sizeof notice)) continue;
       why = notice;  /* e.g. a too-short hold: dropped before any turn */
+      refused = true;
       break;
     } else if (!strcmp(kind, "error")) {
       why = "Hermes refused the request";
+      refused = !answer.started;
       break;
     } else if (!strcmp(kind, "unpaired") || !strcmp(kind, "pairing")) {
       why = "Sign in on the board again";
@@ -498,6 +504,7 @@ static void send_command_gateway(size_t samples, const char *source) {
     }
     continue;
   over:   /* what there is on the screen, or what was kept aside when nothing else came */
+    finished = true;
     if (!answer.shown && answer.held && !answer.stopping) {
       snprintf(command.text, sizeof command.text, "%s", held_text);
       got_reply = held_reply;
@@ -511,7 +518,8 @@ static void send_command_gateway(size_t samples, const char *source) {
              (unsigned)strlen(command.transcript), (unsigned)strlen(command.text), answer.started, !answer.shown && answer.held);
     break;
   }
-  if (!why && esp_timer_get_time() - start >= COMMAND_DEADLINE_US) why = "Timed out";
+  gave_up[bi] = (uint8_t)(refused ? answer.pending : ask_turn_left(&answer, finished));
+  if (!why && !finished && esp_timer_get_time() - start >= COMMAND_DEADLINE_US) why = "Timed out";
 done:
   provision_wipe(bearer, sizeof bearer);
   gw_close(&link);
