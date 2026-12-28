@@ -3,9 +3,9 @@
  *
  * ON   the board runs on battery (no USB power) and the charge is LOW_POWER_ON_PCT (10 %) or less.
  * STAYS ON until the board has been charged: plugging in USB keeps it on (the icon turns into the
- *      charging variant) and it clears only once the USB-powered reading is LOW_POWER_OFF_PCT (20 %)
- *      or more. Unplugging at 12 % after a charge from 8 % is still low power. A battery reading that
- *      rises on battery alone (a gauge re-learning) does not clear it.
+ *      charging variant) and it clears at LOW_POWER_OFF_PCT (20 %) or more. Unplugging at 12 % after a
+ *      charge from 8 % is still low power. The 20 % counts with or without USB: a board that is charged
+ *      while it sleeps and is unplugged before it wakes gives its first reading on battery.
  * A reading that is missing, not valid or not from a battery never turns it on or off by itself.
  * It is not saved: a restart at 10 % or less on battery turns it on again from the first valid reading.
  *
@@ -28,11 +28,8 @@ typedef struct {
  * vbus = USB power is present. Returns the latch after the reading. */
 static inline bool low_power_update(low_power_state *s, bool valid, bool vbus, int percent) {
   if (!valid || percent < 0 || percent > 100) return s->on;
-  if (vbus) {
-    if (s->on && percent >= LOW_POWER_OFF_PCT) s->on = false;
-  } else if (percent <= LOW_POWER_ON_PCT) {
-    s->on = true;
-  }
+  if (percent >= LOW_POWER_OFF_PCT) s->on = false;
+  else if (!vbus && percent <= LOW_POWER_ON_PCT) s->on = true;
   return s->on;
 }
 

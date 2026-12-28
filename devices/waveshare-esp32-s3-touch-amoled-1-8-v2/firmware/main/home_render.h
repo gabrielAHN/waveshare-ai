@@ -634,7 +634,7 @@ static inline void set_swatch(uint16_t*p,const settings_target*t,int sx,int sy){
  }
 }
 static inline void set_target(uint16_t*p,const settings_target*t,const char*hint){
- uint16_t fill=t->danger?HH_ERROR:(t->primary?HH_ORANGE:PHONE_PILL),ink=t->danger?HH_WHITE:(t->primary?theme_c(TA_ON):HH_TEXT),soft=t->primary?theme_c(TA_ON):HH_MUTED;
+ uint16_t fill=t->danger?HH_ERROR:(t->primary?HH_ORANGE:PHONE_PILL),ink=t->danger?(theme_dark()?0:HH_WHITE):(t->primary?theme_c(TA_ON):HH_TEXT),soft=t->primary?theme_c(TA_ON):HH_MUTED;
  home_rect(p,t->x,t->y,t->w,t->h,20,fill);
  int text_w=t->w-(t->caption?2*SET_PAD:16)-(t->toggle||t->swatch?SET_SWITCH_W+12:0),tx=t->x+SET_PAD;
  size_t n=strlen(t->label);int scale=(int)n*18<=text_w?2:1;
@@ -734,7 +734,12 @@ static inline void battery_page(const home_ui*s,uint16_t*p){
  else if(b->low&&st!=BATT_UNKNOWN&&st!=BATT_MISSING)set_para(p,y,"Low power on, until " STR_LOW_OFF "%",1,1,HH_MUTED);
  set_draw(p,184-(int)strlen(POWER_HINT_TEXT)*9/2,POWER_HINT_Y,POWER_HINT_TEXT,strlen(POWER_HINT_TEXT),1,HH_MUTED,false); /* power_ui.h */
 }
-#include "low_power_ui.h"  /* low power icon: drawn last on every page (home_render, home_compose) */
+#include "low_power_ui.h"  /* low power icon: drawn last on every page but the QR code (home_render, home_compose) */
+/* The sign-in QR code is on screen: the low power icon stays off it, it would cut into the white border a phone needs to scan. */
+static inline bool home_qr_page(const home_ui*s){
+ const phone_view*ph=s->page==SETTINGS?home_tab_phone_c(s,s->settings_tab):NULL;
+ return ph&&home_settings_screen(s)==SS_QR&&phone_display(ph,s->live_now_us)==PH_PENDING&&ph->qr_ok;
+}
 #include "settings_menu_render.h"  /* the Settings menu: icons, rows, scroll bar */
 static inline void settings_render(const home_ui*s,uint16_t*p){
  {uint16_t bg=PHONE_BG;for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=bg;}
@@ -1245,7 +1250,7 @@ static inline void power_ui_draw(const power_view*v,uint16_t*p);
 static inline int home_render(const home_ui*s,uint16_t*p,size_t pixels){
  if(!home_render_page(s,p,pixels))return 0;
  power_ui_draw(&s->power,p);
- low_power_ui_draw(&s->battery,p);
+ low_power_ui_draw(home_qr_page(s)?NULL:&s->battery,p);
  return 1;
 }
 /* ---- Page slides and the circular Home reveal ----
@@ -1398,7 +1403,7 @@ static inline int home_compose(home_ui*s,uint16_t*p,size_t pixels,home_snapshot*
   theme_use(s->theme_mode,s->accent);
   home_reveal_draw(p,outgoing,home,&s->blob,theme_c(TA_FILL));
   power_ui_draw(&s->power,p);
-  low_power_ui_draw(&s->battery,p);
+  low_power_ui_draw(home_qr_page(s)?NULL:&s->battery,p);
   return 1;
  }
  if(!snap||!snap->px)return home_render(s,p,pixels);
@@ -1420,6 +1425,6 @@ static inline int home_compose(home_ui*s,uint16_t*p,size_t pixels,home_snapshot*
  if(snap->valid&&y>0&&y<448)memcpy(p+(size_t)y*368,snap->px,(size_t)(448-y)*368*sizeof *p);
  if(snap->valid&&y<0&&y>-448)memcpy(p,snap->px+(size_t)(-y)*368,(size_t)(448+y)*368*sizeof *p);
  power_ui_draw(&s->power,p);
- low_power_ui_draw(&s->battery,p);
+ low_power_ui_draw(home_qr_page(s)?NULL:&s->battery,p);
  return 1;
 }

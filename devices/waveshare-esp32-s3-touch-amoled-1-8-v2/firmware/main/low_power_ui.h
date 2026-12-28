@@ -6,7 +6,7 @@
  *   name has at most 11 characters), the Sensor note ends at x 284, Settings titles end at x 282 (SET_TITLE_W:
  *   a longer title is drawn small), the Sparkles style name is centred, and
  *   the Sensor tiles start at y 50 (the box ends at y 49).
- *   On battery: red body, white percent. Charging (USB in, still latched): accent body, a bolt and the
+ *   On battery: red body, white percent (black in Dark, where the red is a light one). Charging (USB in, still latched): accent body, a bolt and the
  *   percent. Light and Dark: a 1 px rim in the dark (Light) / light (Dark) ink keeps it readable on any page.
  * It does not move or pulse: a page at rest is never repainted because of it; it repaints only when its
  * look changes (low_power_ui_equal: mode, USB, percent: once per percent, a few times an hour at most).
@@ -30,7 +30,7 @@ static inline void low_power_ui_draw(const battery_view *b, uint16_t *p) {
   if (!b || !b->low) return;
   bool usb = b->vbus;
   uint16_t rim = theme_c(theme_dark() ? TC_POWER_INK : TC_POWER_CARD);
-  uint16_t fill = usb ? HH_ORANGE : HH_ERROR, ink = usb ? theme_c(TA_ON) : HH_WHITE;
+  uint16_t fill = usb ? HH_ORANGE : HH_ERROR, ink = theme_dark() ? 0 : usb ? theme_c(TA_ON) : HH_WHITE;  /* Dark: both fills are light, so black text */
   home_rect(p, LOWP_X + 45, LOWP_Y + 8, 5, 10, 2, rim);                         /* the nub */
   home_rect(p, LOWP_X, LOWP_Y, 46, LOWP_H, 9, rim);                              /* the rim */
   home_rect(p, LOWP_X + 1, LOWP_Y + 1, 44, LOWP_H - 2, 8, fill);                 /* the body */

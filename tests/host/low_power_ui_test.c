@@ -1,5 +1,5 @@
 /* Low power icon (low_power_ui.h): shown while the mode is on, in the same place on EVERY page (Home, Sparkles,
- * Ask, Sensor, the Settings menu and every Settings page), in Light and Dark, in its looks (on battery, charging,
+ * Ask, Sensor, the Settings menu and every Settings page; not over a sign-in QR code), in Light and Dark, in its looks (on battery, charging,
  * unknown percent); drawn last and only inside its own box, which sits inside the rounded safe area and clear of the
  * Ask bot-name pill, the page titles and every Settings text; readable (it differs from the page under it); and it
  * never makes a resting page repaint by itself: only a change of its look does. */
@@ -106,6 +106,40 @@ int main(void) {
         }
         shown++;
       }
+  /* Every Settings state there is (sign-in steps, QR code with its countdown, longest names, errors), both themes:
+   * no text and no button under the icon. */
+  int crowded = 0, qr_pages = 0;
+  for (int i = 0; i < SETTINGS_STATES; i++)
+    for (int dark = 0; dark < 2; dark++) {
+      static home_ui s;
+      const char *name = settings_state(i, &s);
+      s.theme_mode = (uint8_t)(dark ? THEME_DARK : THEME_LIGHT);
+      set_low(&s, 0);
+      settings_record rec;
+      memset(&rec, 0, sizeof rec);
+      set_rec = &rec;
+      assert(home_render(&s, on, SPARKLES_PIXELS));
+      set_rec = NULL;
+      if (home_qr_page(&s)) {  /* the QR code is the one page without the icon: the same pixels as with a full battery */
+        not_low(&s);
+        assert(home_render(&s, other, SPARKLES_PIXELS) && !memcmp(other, on, sizeof other));
+        qr_pages++;
+        continue;
+      }
+      for (int k = 0; k < rec.count; k++) {
+        const settings_text *t = &rec.t[k];
+        if (apart(t->x, t->y, t->w, t->h, LOWP_X, LOWP_Y, LOWP_W, LOWP_H, 2)) continue;
+        printf("  ICON OVERLAPS TEXT \"%s\" (%d,%d %dx%d) in state %d %s\n", t->text, t->x, t->y, t->w, t->h, i, name);
+        crowded++;
+      }
+      settings_buttons bt = home_settings_buttons(&s, s.live_now_us);
+      for (int k = 0; k < bt.count; k++) {
+        if (apart(bt.t[k].x, bt.t[k].y, bt.t[k].w, bt.t[k].h, LOWP_X, LOWP_Y, LOWP_W, LOWP_H, 0)) continue;
+        printf("  ICON OVER BUTTON %d in state %d %s\n", k, i, name);
+        crowded++;
+      }
+    }
+  assert(!crowded && qr_pages >= 2);
   /* Same place on every page: the icon's box holds the same pixels on two pages with the same flat background. */
   {
     home_ui a, b;

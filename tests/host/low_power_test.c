@@ -47,7 +47,7 @@ int main(void) {
   assert(BATT(10));
   /* Staying on battery: higher or lower, it stays on. */
   assert(BATT(9) && BATT(3) && BATT(0));
-  assert(BATT(15));  /* a gauge that re-learns upwards on battery does not clear it */
+  assert(BATT(15) && BATT(19));  /* a gauge that re-learns upwards a little does not clear it */
   /* Plugged in: still on (charging icon) until 20 %. */
   assert(USB(15) && USB(19));
   assert(!USB(20));
@@ -63,6 +63,11 @@ int main(void) {
   assert(BATT(12) && BATT(11));
   /* ... and charging on to 20 % ends it for good. */
   assert(USB(19) && !USB(20) && !BATT(19) && !BATT(15) && !BATT(11));
+
+  /* Charged while asleep (no readings then) and unplugged before the wake: the first reading is on battery. */
+  FRESH();
+  assert(BATT(8));
+  assert(!BATT(90) && !BATT(11));
 
   /* USB never turns it on: plugged in at 5 % is not low power, an unplug at 5 % is. */
   FRESH();
