@@ -8,7 +8,9 @@ each selected profile's stock Gadget SDK gateway. It is the default plugin build
 | ![Sea Sparkles scene](images/sparkles.png) | ![Ask idle state](images/ask-idle-helper.png) | ![Ask working state](images/ask-running.png) | ![Ask reply](images/ask-done.png) |
 
 These are firmware host renders with scripted placeholder activity, names and replies, not photos.
-Sparkles shows open/working sessions; Ask holds for 400 ms, records 16 kHz PCM16, then carries the
+Sparkles shows open/working sessions. It opens on **Deep**: sunlight falling through dark water with one
+bubble per open session, large and rising while the session works, small and still while it is idle.
+Swipe sideways for Sea (pictured) and Sunset. Ask holds for 400 ms, records 16 kHz PCM16, then carries the
 turn through the selected profile's stock SDK. The SDK remains the sole voice listener.
 
 ## Install

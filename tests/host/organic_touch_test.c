@@ -16,7 +16,7 @@ int main(void){
  }
  assert(above>=4&&below>=4&&maxy-miny>25); /* not a collinear dotted line */
  home_ui hold={0};hold.page=SPARKLES;hold.session_off=false;
- home_sample(&hold,1000000,false,0,0);
+ home_sample(&hold,1000000,false,0,0);hold.input.scene.style=hold.input.scene.style_from=0;  /* Sea: this suite is about its touch sparkles */
  float last=-1,min_gap=99,max_gap=0;unsigned births=0;
  for(int i=1;i<=300;i++){
   unsigned before=hold.input.scene.trail_next;

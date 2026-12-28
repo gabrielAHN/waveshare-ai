@@ -1,5 +1,5 @@
-/* Sparkles swipe styles (HOST SIMULATION ONLY): a quick left/right flick on the Sparkles page toggles
- * Sea <-> Sunset (wrapping). Sea (style 0, zero-init) is the original renderer; Sunset is a dusk sky
+/* Sparkles swipe styles (HOST SIMULATION ONLY): a quick left/right flick on the Sparkles page steps
+ * through Sea, Sunset and Deep (wrapping; Deep has its own suite, sparkle_deep_test). Sea (style 0, zero-init) is the original renderer; Sunset is a dusk sky
  * (violet top -> coral -> golden horizon) with glowing paper lanterns that float UP instead of
  * twinkling in place; touch uses the same cluster/hold/trail logic, its points drifting upward.
  *   build/host-tests/sparkle_style_test [OUT_DIR]   also writes one PPM per style (+ crossfade, label). */
@@ -36,14 +36,16 @@ static int lanterns(void){int n=0;for(int y=8;y<SPARKLES_H-8;y++){
 static double mask_cy(void){double s=0,w=0;for(int y=0;y<SP_MH;y++)for(int x=0;x<SP_MW;x++){unsigned a=sp_mask[y*SP_MW+x];if(a>60){s+=y*(double)a;w+=a;}}return w>0?s/w:-1;}
 int main(int argc,char**argv){
  const char*dir=argc>1?argv[1]:NULL;
- assert(SP_STYLES==2&&SP_SUNSET==1);
- /* --- gestures: 2 styles, both directions wrap --- */
+ assert(SP_STYLES==3&&SP_SUNSET==1&&SP_DEEP==2&&SP_STYLE_OPEN==SP_DEEP);
+ /* --- gestures: 3 styles, both directions wrap --- */
  home_ui s={0};s.page=SPARKLES;s.session_off=false;/* calm: touch only */
- assert(s.input.scene.style==0);
- flick(&s,-1,8);assert(s.page==SPARKLES&&s.input.scene.style==1&&s.input.scene.style_from==0);
- flick(&s,-1,8);assert(s.input.scene.style==0&&s.input.scene.style_from==1);   /* wraps forward */
- flick(&s,1,8);assert(s.input.scene.style==1);                                  /* right = previous, wraps */
+ sample(&s,false,0,0);assert(s.input.scene.style==SP_DEEP);                     /* the page opens on Deep */
+ flick(&s,-1,8);assert(s.page==SPARKLES&&s.input.scene.style==0&&s.input.scene.style_from==SP_DEEP);  /* wraps forward */
+ flick(&s,-1,8);assert(s.input.scene.style==1&&s.input.scene.style_from==0);
+ flick(&s,-1,8);assert(s.input.scene.style==SP_DEEP);
+ flick(&s,1,8);assert(s.input.scene.style==1);                                  /* right = previous */
  flick(&s,1,8);assert(s.input.scene.style==0);
+ flick(&s,1,8);assert(s.input.scene.style==SP_DEEP);                            /* wraps back */
  flick(&s,1,8);assert(s.input.scene.style==1);
  /* not a flick: slow horizontal drag (drawing), vertical drags, short moves */
  flick(&s,-1,60);assert(s.input.scene.style==1);  /* 600 ms: a drag, not a flick */
@@ -55,14 +57,14 @@ int main(int argc,char**argv){
  now+=400000;sample(&s,false,0,0);int tile=s.tile;flick(&s,-1,8);assert(s.page==HOME&&s.tile!=tile&&s.input.scene.style==1);
  /* the flick itself still sparkles (it is a touch on the Sparkles page) */
  s.page=SPARKLES;float st=s.input.scene.strength;flick(&s,-1,8);assert(s.input.scene.strength>st||s.input.scene.strength>.5f);
- assert(s.input.scene.style==1);  /* back on the page it opened on Sea (SPEC3: sparkle_default_test), the flick picked Sunset */
+ assert(s.input.scene.style==0);  /* back on the page it opened on Deep (sparkle_default_test), the flick picked Sea */
  /* --- label: name + 2 dots for SPARKLE_LABEL_S after a swipe --- */
  assert(home_sparkle_label_on(&s));
- assert(!strcmp(sparkle_style_name(0),"Sea")&&!strcmp(sparkle_style_name(1),"Sunset")&&!strcmp(sparkle_style_name(7),"Sunset"));
+ assert(!strcmp(sparkle_style_name(0),"Sea")&&!strcmp(sparkle_style_name(1),"Sunset")&&!strcmp(sparkle_style_name(2),"Deep")&&!strcmp(sparkle_style_name(7),"Deep"));
  home_ui q=s;q.input.scene.time=s.input.scene.style_at+SPARKLE_LABEL_S+.01f;assert(!home_sparkle_label_on(&q));
  home_ui z={0};z.page=SPARKLES;assert(!home_sparkle_label_on(&z));   /* boot: no label */
  /* --- rendering --- */
- static const char*names[SP_STYLES]={"0-sea","1-sunset"};
+ static const char*names[SP_STYLES]={"0-sea","1-sunset","2-deep"};
  for(int k=0;k<SP_STYLES;k++){render_style(k,7.3f);int r,g,b;mean(&r,&g,&b);save(dir,names[k]);
   printf("style %s mean=%d,%d,%d\n",sparkle_style_name(k),r,g,b);}
  /* Sea is still the original: identical to a state that never had a style */
@@ -129,13 +131,13 @@ int main(int argc,char**argv){
   assert(b<sb-20&&b>ub+20&&r>sr+15&&r<ur);
   assert(sp_style_mix(&c,10.f-SP_STYLE_FADE/2)==0&&sp_style_mix(&c,10.f+SP_STYLE_FADE)==256);}
  /* label pixels over the page right after the swipe */
- {home_ui v={0};v.page=SPARKLES;v.session_off=false;v.input.scene.time=5;home_sparkle_style(&v,1);v.input.scene.time=5.2f;
+ {home_ui v={0};v.page=SPARKLES;v.session_off=false;v.input.scene.time=5;home_sparkle_style(&v,1);assert(v.input.scene.style==1);v.input.scene.time=5.2f;
   assert(home_render(&v,px,SPARKLES_PIXELS));save(dir,"5-sunset-label");
   int white=0;for(int y=44;y<104;y++)for(int x=100;x<268;x++){int r,g,b;rgb(px[y*368+x],&r,&g,&b);white+=r>240&&g>240&&b>240;}
   assert(white>150);}
  /* FULL SCREEN: the animation reaches every edge (no pale printed-paper frame around it): the outer
-  * 2 px ring has the same colour as the ring just inside it (8..12 px), for both styles. */
- for(int st=0;st<SP_STYLES;st++){sparkles_state c={.time=6.f,.quiet=1,.style=st,.style_from=st};
+  * 2 px ring has the same colour as the ring just inside it (8..12 px), for Sea and Sunset (Deep fades to black at the floor by design). */
+ for(int st=0;st<SP_DEEP;st++){sparkles_state c={.time=6.f,.quiet=1,.style=st,.style_from=st};
   sp_direct_water_time=-1;sparkles_render_direct(&c,px,SPARKLES_PIXELS);
   long o[3]={0},in[3]={0},no=0,ni=0;
   for(int y=0;y<SPARKLES_H;y++)for(int x=0;x<SPARKLES_W;x++){
@@ -159,13 +161,13 @@ int main(int argc,char**argv){
   int core=sp_mask[112*SP_MW+92];save(dir,"6-sunset-hold");
   printf("hold glow early=%d long=%d core=%d\n",a0*4,a1*4,core);assert(core>200&&a1>a0*2);}
  /* MOVE: a finger drag under Sunset leaves a wake of lanterns that rise above the path */
- {home_ui v={0};v.page=SPARKLES;v.session_off=false;now=0;sample(&v,false,0,0);home_sparkle_style(&v,1);  /* opened on Sea, then Sunset */
+ {home_ui v={0};v.page=SPARKLES;v.session_off=false;now=0;sample(&v,false,0,0);v.input.scene.style=0;home_sparkle_style(&v,1);  /* Sea, then Sunset */
   for(int k=0;k<=60;k++)sample(&v,true,60+4*k,300);   /* 600 ms, 240 px to the right along y=300 */
   sparkles_state c=v.input.scene;c.style_from=1;c.quiet=1;sp_direct_water_time=-1;sparkles_render_direct(&c,px,SPARKLES_PIXELS);
   save(dir,"7-sunset-move");
   double cy=mask_cy();int lit=0;for(int y=0;y<SP_MH;y++)for(int x=0;x<SP_MW;x++)lit+=sp_mask[y*SP_MW+x]>128;
   printf("move trail lit panel px=%d centroid row=%.1f (path row %d)\n",lit*4,cy,300/2);
   assert(lit*4>2000&&lit*4<60000&&cy<150);}
- puts("sparkle swipe styles: flick toggles Sea/Sunset, sunset sky, floating lanterns, touch floats up, crossfade, label: PASS");
+ puts("sparkle swipe styles: flick steps through Sea/Sunset/Deep, sunset sky, floating lanterns, touch floats up, crossfade, label: PASS");
  return 0;
 }

@@ -30,8 +30,10 @@ PROVIDERS=hermes,home_assistant NO_FLASH=1 ./dev.sh  # all tiles
 ```
 
 `WAVESHARE_AI_HERMES_TILES=sparkles`, `ask`, or `sparkles,ask` narrows the Hermes tiles.
-`WAVESHARE_AI_AUTO_SLEEP_MIN=0..120` controls idle battery sleep; 0 disables it. Rebuild and flash
-after changing a device/plugin build setting.
+`WAVESHARE_AI_AUTO_SLEEP_MIN=0..120` controls idle battery sleep (default 2 minutes; 0 disables it).
+The Kconfig value `CONFIG_WAVESHARE_AI_SLEEP_OFF_MIN` sets how long a battery sleep lasts before the
+board powers off (default 10 minutes; 0 = never). Rebuild and flash after changing a device/plugin
+build setting.
 
 ## Wi-Fi and flashing
 
@@ -61,11 +63,22 @@ forgetting is logical deletion, not a physical credential wipe.
 |---|---|
 | Swipe sideways on Home, then tap | choose and open a tile |
 | Pull upward from the bottom edge | reveal Home through the centered expanding circle; release near center or flick upward to commit |
-| Sparkles touch/sideways swipe | interact with activity; temporarily change its palette |
+| Sparkles touch/sideways swipe | interact with activity; temporarily change its style (Deep, Sea, Sunset) |
 | Hold Ask, then release | listen, work and show the reply; tap during work to stop |
 | Swipe sideways in Settings | change account, display, sound and battery tabs |
 | Press **PWR** or **BOOT** | sleep or wake |
 | Hold **PWR** for 5 seconds | power off; press **PWR** to turn on |
+
+On USB power the board always runs at full speed and never sleeps by itself. On battery it steps down
+with the time since the last touch or button press, and one touch brings everything back:
+
+| Idle on battery | Board |
+|---|---|
+| under 3 s | full frame rate, 50 % brightness, Wi-Fi dozes between beacons |
+| 3 s | 15 fps |
+| 25 s | 15 % brightness, 8 fps |
+| 2 min | sleep: panel, touch and Wi-Fi off, CPU in light sleep; **PWR** or **BOOT** wakes it |
+| 10 min asleep, or asleep with 5 % or less | power off; only **PWR** starts it (a normal boot) |
 
 Battery auto-sleep does not interrupt Ask recording/work. Settings offers Light/Dark plus Orange,
 Blue, Green, Pink and Purple accents. Plugin account/enrollment controls are documented in the

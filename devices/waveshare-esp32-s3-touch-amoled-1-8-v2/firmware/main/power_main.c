@@ -2,6 +2,7 @@
  *   POWER_PMU ... (power_pmu.c, boot)          POWER_KEY src= irq= event=      POWER_COUNTDOWN secs=
  *   POWER_SLEEP enter vbus= light= wifi= vbat= pct=                            POWER_SLEEP_WIFI stopped
  *   POWER_WAKE source= slept_ms= cycles= awake_ms=   POWER_OFF held_ms= dry_run=   POWER_OFF_CANCEL held_ms=
+ *   POWER_SLEEP_OFF slept_s= pct= off_min=     POWER_SAVE battery= bright= frame_ms= wifi_fast= (on change)
  *   POWER_AUTO_SLEEP idle_s= auto_min=         POWER_STATE ... (WPK1 5) */
 #include "esp_timer.h"  /* before any product header: sparkles.h expands esp_timer_get_time() */
 #include "power_main.h"
@@ -10,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "esp_err.h"
+#include "esp_pm.h"
 #include "driver/gpio.h"
 #include "hal/usb_serial_jtag_ll.h"
 #include "freertos/task.h"
@@ -39,9 +41,10 @@ static struct {
   int64_t start_us, light_us, test_until_us;
   uint32_t cycles;
   int vbat0, pct0;
-  bool test, wifi_off, light_err;
+  bool test, wifi_off, light_err, off_failed;
 } sl;
-static int vbus_state = -1;  /* power_pmu_vbus(): 1 USB, 0 battery, -1 unknown */
+static int vbus_state = -1;  /* power_pmu_vbus(): 1 USB, 0 battery, -1 unknown (other tasks read it atomically) */
+static bool ask_flag;        /* an Ask turn is recording or running, refreshed by this task */
 static bool last_light;
 /* The ESP32-S3 disables the USB-Serial-JTAG pad in light sleep, so a host that was attached during a light
  * sleep drops the board and (seen on a Mac) never re-enumerates it when the pad comes back. After any
@@ -63,6 +66,19 @@ static uint32_t ms_now(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 bool power_sleeping(void) { return LOAD(asleep_flag); }
 bool power_guard_paused(void) { return LOAD(guard_flag); }
 void power_main_activity(void) { STORE(last_input_us, esp_timer_get_time()); }
+save_out power_save_now(void) {
+  int64_t idle = esp_timer_get_time() - LOAD(last_input_us);
+  save_in in = {LOAD(vbus_state) == 0, LOAD(ask_flag), idle <= 0 ? 0u : (idle / 1000 > 3600000 ? 3600000u : (uint32_t)(idle / 1000))};
+  return save_decide(&in);
+}
+/* The CPU runs at 240 MHz while a task works and at 80 MHz while all of them wait. Automatic light sleep
+ * stays off: it would drop the USB console and stall the panel; sleep is handled below. */
+static void cpu_scaling(void) {
+#if CONFIG_PM_ENABLE
+  esp_pm_config_t pm = {.max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, .min_freq_mhz = 80, .light_sleep_enable = false};
+  ESP_LOGI(TAG, "POWER_CPU max=%d min=80 err=%s", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, esp_err_to_name(esp_pm_configure(&pm)));
+#endif
+}
 
 static void post(msg_kind kind, const power_out *o) {
   power_msg m;
@@ -144,7 +160,7 @@ static void enter_sleep(bool test) {
   sl.pct0 = m.ok ? m.percent : -1;
   sl.test = test;
   if (test) sl.test_until_us = now + (int64_t)SLEEP_TEST_MS * 1000;
-  vbus_state = m.ok ? (m.vbus ? 1 : 0) : -1;
+  STORE(vbus_state, m.ok ? (m.vbus ? 1 : 0) : -1);
   STORE(guard_flag, true);
   STORE(asleep_flag, true);
   xSemaphoreTake(ctx.lock, portMAX_DELAY);
@@ -242,6 +258,18 @@ static void power_off(const power_out *o) {
   xSemaphoreGive(ctx.lock);
 }
 
+/* Second stage of a long sleep: everything is already quiet (panel off, touch parked, Wi-Fi stopped). */
+static void sleep_off(void) {
+  ESP_LOGI(TAG, "POWER_SLEEP_OFF slept_s=%lu pct=%d off_min=%d", (unsigned long)((esp_timer_get_time() - sl.start_us) / 1000000), sl.pct0,
+           WAVESHARE_AI_SLEEP_OFF_MIN);
+  vTaskDelay(pdMS_TO_TICKS(60));
+  bool ok = power_pmu_off();
+  vTaskDelay(pdMS_TO_TICKS(1500));
+  /* Still running: keep light-sleeping, the buttons still wake the board. */
+  ESP_LOGE(TAG, "POWER_SLEEP_OFF_FAILED write_ok=%d", ok);
+  sl.off_failed = true;
+}
+
 static void handle(const power_out *o) {
   if (o->event != POWER_EV_NONE)
     ESP_LOGI(TAG, "POWER_KEY src=%s irq=0x%02x event=%s", power_src_name(o->src), (unsigned)o->irq, power_event_name(o->event));
@@ -284,7 +312,9 @@ static void report_state(void) {
 static void power_task(void *arg) {
   (void)arg;
   (void)power_pmu_init();
-  vbus_state = power_pmu_vbus();
+  cpu_scaling();
+  save_out saved = {0};
+  STORE(vbus_state, power_pmu_vbus());
   int64_t vbus_us = esp_timer_get_time();
   for (;;) {
     /* 1. PWRON key IRQs (REG 0x49; the AXP2101 IRQ line reaches no ESP32 GPIO). */
@@ -315,17 +345,19 @@ static void power_task(void *arg) {
     int64_t now = esp_timer_get_time();
     bool asleep = LOAD(asleep_flag);
     if (asleep || now - vbus_us >= 1000000) {
-      vbus_state = power_pmu_vbus();
+      STORE(vbus_state, power_pmu_vbus());
       vbus_us = now;
     }
     bool busy, turn;
     ask_state(&busy, &turn);
+    STORE(ask_flag, turn);
     int64_t idle = now - LOAD(last_input_us);
     sleep_in in = {asleep, vbus_state == 1, vbus_state >= 0, busy, turn,
                    asleep ? (uint32_t)((now - sl.start_us) / 1000) : 0u,
                    idle <= 0 ? 0u : (idle / 1000 > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)(idle / 1000)),
                    WAVESHARE_AI_AUTO_SLEEP_MIN, asleep && sl.test, boot_down(),
-                   !panel_is_on() && LOAD(parked) && home_wifi_is_asleep()};
+                   !panel_is_on() && LOAD(parked) && home_wifi_is_asleep(), sl.off_failed ? 0 : WAVESHARE_AI_SLEEP_OFF_MIN,
+                   asleep ? sl.pct0 : -1};
     sleep_out d = sleep_decide(&in);
     if (usb_dirty && vbus_state == 1 && !(asleep && d.light)) {
       usb_dirty = false;
@@ -346,11 +378,22 @@ static void power_task(void *arg) {
         wake(SLEEP_WAKE_TEST);
         continue;
       }
+      if (d.power_off) {
+        sleep_off();
+        continue;
+      }
       last_light = d.light;
       if (d.light) {
         light_cycle(d.poll_ms);
         continue;
       }
+    }
+    if (!asleep) {
+      save_out save = power_save_now();
+      home_wifi_fast(save.wifi_fast);
+      if (save.brightness != saved.brightness || save.frame_ms != saved.frame_ms || save.wifi_fast != saved.wifi_fast)
+        ESP_LOGI(TAG, "POWER_SAVE battery=%d bright=%d frame_ms=%d wifi_fast=%d", vbus_state == 0, save.brightness, save.frame_ms, save.wifi_fast);
+      saved = save;
     }
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(d.poll_ms));
   }
@@ -364,7 +407,7 @@ void power_main_start(const power_ctx *c) {
   msgs = xQueueCreate(8, sizeof(power_msg));
   assert(pb_lock && touch_go && msgs);
   STORE(last_input_us, esp_timer_get_time());
-  ESP_LOGI(TAG, "POWER_READY auto_sleep_min=%d poll_ms=%d light_ms=%d off_hold_ms=%u", WAVESHARE_AI_AUTO_SLEEP_MIN, SLEEP_POLL_AWAKE_MS,
+  ESP_LOGI(TAG, "POWER_READY auto_sleep_min=%d sleep_off_min=%d poll_ms=%d light_ms=%d off_hold_ms=%u", WAVESHARE_AI_AUTO_SLEEP_MIN, WAVESHARE_AI_SLEEP_OFF_MIN, SLEEP_POLL_AWAKE_MS,
            SLEEP_POLL_LIGHT_MS, (unsigned)POWER_OFF_MS);
   /* CPU0 beside Wi-Fi/voice/live, above them (it mostly sleeps); POWER_STATE reports its stack high water. */
   assert(xTaskCreatePinnedToCore(power_task, "power", 4096, NULL, 3, &task, 0) == pdPASS);

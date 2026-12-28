@@ -11,7 +11,7 @@ static unsigned energy(int x0,int y0,int x1,int y1){
  * carrying the old one; release fades in place. */
 int main(void){
  home_ui s={0};s.page=SPARKLES;s.session_off=false;  /* on + no session feed = calm field: touch only */
- home_sample(&s,1000000,false,0,0);
+ home_sample(&s,1000000,false,0,0);s.input.scene.style=s.input.scene.style_from=0;  /* Sea: this suite is about its touch sparkles */
  for(int i=1;i<=250;i++)home_sample(&s,1000000+i*10000,true,120,200); /* 2.5 s hold */
  assert(s.input.scene.trail_count>0);
  /* Cluster anchored at the press. */

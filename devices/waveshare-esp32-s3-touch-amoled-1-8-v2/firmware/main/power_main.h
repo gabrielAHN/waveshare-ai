@@ -1,12 +1,13 @@
 #pragma once
 /* Power manager (SPEC decisions 5-7): one small task on CPU0 polls the AXP2101 PWRON IRQs (50 ms
- * awake, every 250 ms light-sleep timer wake), takes BOOT presses from the touch poller (and samples
+ * awake, every 500 ms light-sleep timer wake), takes BOOT presses from the touch poller (and samples
  * BOOT itself while that poller is parked), and runs sleep / wake / power off:
  *   sleep: panel off + panel sleep (the owner task, after present_quiesce), touch poller parked, no
  *          bridge polling, no recording / click, Wi-Fi stopped (after an in-flight Ask command, at most
  *          90 s), then on battery manual light sleep with timer + BOOT (GPIO0 low) wake sources.
  *   wake:  freeze-guard heartbeats re-armed, Wi-Fi rejoins in the background, panel back on, the last
  *          page repaints at once, touch stays suppressed until fingers / BOOT are released.
+ *          Still asleep on battery after WAVESHARE_AI_SLEEP_OFF_MIN: power off (AXP2101), PWR starts it.
  *   off:   countdown overlay 4..1, then 0, panel off, POWER_OFF, AXP2101 REG 0x10 bit0.
  * Pure parts: power_button.h, sleep_policy.h, power_ui.h, panel_power.h (host-tested). */
 #include <stdbool.h>
@@ -17,6 +18,7 @@
 #include "home_ui.h"
 #include "panel_power.h"
 #include "sleep_policy.h"
+#include "power_save.h"
 
 typedef struct {
   home_ui *ui;
@@ -34,6 +36,9 @@ bool power_main_boot(bool pressed);
 void power_main_activity(void);
 /* Touch poller: blocks here while asleep (no touch I2C, no input), returns at wake. */
 void power_main_touch_park(void);
+
+/* What the awake board may spend right now (power_save.h): screen, frame rate, touch poll, radio. */
+save_out power_save_now(void);
 
 /* Asleep (or going to sleep): workers pause bridge polling, recording and the completion click. */
 bool power_sleeping(void);

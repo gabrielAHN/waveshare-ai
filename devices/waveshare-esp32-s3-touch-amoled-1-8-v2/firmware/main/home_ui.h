@@ -552,7 +552,7 @@ static inline bool home_settings_has_keyboard(const home_ui*s){(void)s;return fa
 #define SPARKLE_FLICK_PX 80
 #define SPARKLE_FLICK_US 450000
 static inline const char*sparkle_style_name(int style){
- static const char*n[SP_STYLES]={"Sea","Sunset"};return n[sp_style_clamp(style)];
+ static const char*n[SP_STYLES]={"Sea","Sunset","Deep"};return n[sp_style_clamp(style)];
 }
 /* Switch to style (wrapping), crossfading from the current one at the scene clock. It lasts until you
  * leave the page; nothing is saved (SPEC3 Contract S). */
@@ -563,11 +563,11 @@ static inline void home_sparkle_style(home_ui*s,int style){
 }
 static inline void home_sparkle_swipe(home_ui*s,int dir){home_sparkle_style(s,s->input.scene.style+(dir<0?1:-1));}
 /* Entering the Sparkles page by any path (its tile, USB WLV1, any page switch) starts on the default
- * style 0 (Sea): no crossfade, no style label. home_sample checks before and after every sample; the USB
- * page select (home_wifi.c) calls it as it switches the page, so even the first frame is Sea. */
+ * style SP_STYLE_OPEN (Deep): no crossfade, no style label. home_sample checks before and after every sample;
+ * the USB page select (home_wifi.c) calls it as it switches the page, so even the first frame is Deep. */
 static inline void home_sparkle_entry(home_ui*s){
  bool open=s->page==SPARKLES;
- if(open&&!s->sparkle_open){sparkles_state*c=&s->input.scene;c->style=c->style_from=0;c->style_at=0;}
+ if(open&&!s->sparkle_open){sparkles_state*c=&s->input.scene;c->style=c->style_from=SP_STYLE_OPEN;c->style_at=0;}
  s->sparkle_open=open;
 }
 /* A closed tile opens its provider's Settings tab: that provider's QR at once when signed out there,

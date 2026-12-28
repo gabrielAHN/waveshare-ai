@@ -31,3 +31,5 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # Frame rate: 64-byte data-cache lines stream the PSRAM frames (render + panel stripes) faster; no
 # internal RAM cost (the cache size stays 32 KB).
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# Clock follows the load: 240 MHz while a task works, 80 MHz while all wait (power_main.c cpu_scaling).
+CONFIG_PM_ENABLE=y

@@ -68,10 +68,20 @@ menu "Waveshare AI device"
     config WAVESHARE_AI_AUTO_SLEEP_MIN
         int "Battery: auto sleep after this many minutes without input (0 = never)"
         range 0 120
-        default 0
+        default 2
         help
             On battery only, the board goes to sleep (panel off, Wi-Fi off, light sleep) after this
             many minutes without a touch or a button press. Never on USB power and never while an Ask
             turn is recording or running. 0 = never. A short press on the power or BOOT button wakes
             it. Host tests take it as -DWAVESHARE_AI_AUTO_SLEEP_MIN (main/sleep_policy.h).
+
+    config WAVESHARE_AI_SLEEP_OFF_MIN
+        int "Battery: power off after this many minutes asleep (0 = never)"
+        range 0 1440
+        default 10
+        help
+            Sleep stops the CPU and Wi-Fi, but the rest of the board still draws from the battery. After
+            this many minutes asleep on battery the board powers off completely; the power button (not
+            BOOT) starts it again. Never on USB power. With 5 % battery or less it powers off as soon as
+            it sleeps. Host tests take it as -DWAVESHARE_AI_SLEEP_OFF_MIN (main/sleep_policy.h).
 endmenu

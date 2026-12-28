@@ -33,13 +33,22 @@ endif()
 if(waveshare_PLUGIN_AI)
  list(APPEND owner_source "${waveshare_PLUGINS_DIR}/hermes/firmware/helper_voice.c")
 endif()
-idf_component_register(SRCS "${owner_source}" INCLUDE_DIRS ${waveshare_INCLUDE_DIRS} REQUIRES esp_driver_i2c qrcodegen esp_timer esp_psram esp_app_format esp_wifi esp_event esp_netif esp_http_client tcp_transport mbedtls bootloader_support espressif__mdns nvs_flash vfs esp_driver_usb_serial_jtag esp_hal_usb espressif__esp_lcd_touch espressif__esp_codec_dev waveshare__esp32_s3_touch_amoled_1_8)
+# Sparkles style Deep: its light-grid loop is written in Blood (plugins/hermes/firmware/blood) and checked in
+# as ESP32-S3 assembly (tools/blood_kernels.sh). -DBLOOD_KERNELS=OFF builds the C version instead.
+option(BLOOD_KERNELS "Draw Sparkles Deep with the Blood kernels" ON)
+if(waveshare_PLUGIN_SPARKLES AND BLOOD_KERNELS)
+ list(APPEND owner_source "${waveshare_PLUGINS_DIR}/hermes/firmware/sparkles_kernels.S" "${waveshare_PLUGINS_DIR}/hermes/firmware/sparkles_kernels_rt.c")
+endif()
+idf_component_register(SRCS "${owner_source}" INCLUDE_DIRS ${waveshare_INCLUDE_DIRS} REQUIRES esp_pm esp_driver_i2c qrcodegen esp_timer esp_psram esp_app_format esp_wifi esp_event esp_netif esp_http_client tcp_transport mbedtls bootloader_support espressif__mdns nvs_flash vfs esp_driver_usb_serial_jtag esp_hal_usb espressif__esp_lcd_touch espressif__esp_codec_dev waveshare__esp32_s3_touch_amoled_1_8)
 # Disclosed, build-gated test build (default OFF, not in the shipped firmware). -DVOICE_SELFTEST=ON
 # (`VOICE_SELFTEST=ON ./dev.sh`) accepts the CRC-checked WPK1 USB frames that replay power-key
 # presses, sleep and wake without touching the button (tests/board/power_probe.py); an injected
 # hold never powers the board off.
 if(VOICE_SELFTEST)
  target_compile_definitions(${COMPONENT_LIB} PRIVATE HELPER_VOICE_SELFTEST=1)
+endif()
+if(waveshare_PLUGIN_SPARKLES AND BLOOD_KERNELS)
+ target_compile_definitions(${COMPONENT_LIB} PRIVATE WAVESHARE_AI_BLOOD_KERNELS=1)
 endif()
 # plugins.h reads these explicit 0/1 switches (host tests pass the same -D flags).
 foreach(switch PROVIDER_HERMES PROVIDER_HOME_ASSISTANT PLUGIN_SPARKLES PLUGIN_AI PLUGIN_HOME_ASSISTANT)
@@ -50,6 +59,10 @@ if(DEFINED CONFIG_WAVESHARE_AI_AUTO_SLEEP_MIN)
  target_compile_definitions(${COMPONENT_LIB} PRIVATE WAVESHARE_AI_AUTO_SLEEP_MIN=${CONFIG_WAVESHARE_AI_AUTO_SLEEP_MIN})
 else()
  target_compile_definitions(${COMPONENT_LIB} PRIVATE WAVESHARE_AI_AUTO_SLEEP_MIN=0)
+endif()
+# Minutes asleep on battery until the board powers off (sleep_policy.h, 0 = never).
+if(DEFINED CONFIG_WAVESHARE_AI_SLEEP_OFF_MIN)
+ target_compile_definitions(${COMPONENT_LIB} PRIVATE WAVESHARE_AI_SLEEP_OFF_MIN=${CONFIG_WAVESHARE_AI_SLEEP_OFF_MIN})
 endif()
 target_compile_options(${COMPONENT_LIB} PRIVATE -O3)
 # IDF writes __FILE__ of project sources as ./main/...; give shared plugin sources a stable

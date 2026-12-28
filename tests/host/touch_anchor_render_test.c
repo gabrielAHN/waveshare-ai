@@ -6,7 +6,7 @@ static uint16_t pixels[SPARKLES_PIXELS];
 static unsigned char mask[SP_MASK_PIXELS];
 int main(void){
  home_ui s={0};s.page=SPARKLES;s.session_off=false;/* calm: touch only */
- home_sample(&s,1000000,false,0,0);
+ home_sample(&s,1000000,false,0,0);s.input.scene.style=s.input.scene.style_from=0;  /* Sea: this suite is about its touch sparkles */
  for(int i=1;i<=90;i++)home_sample(&s,1000000+i*10000,true,80,200);
  assert(s.input.scene.trail_count>=8);
  unsigned species=0;

@@ -1,0 +1,36 @@
+namespace sparkles_kernels
+
+// The light-grid loop of the Sparkles style Deep (../sparkles_deep.h).
+// tools/blood_kernels.sh compiles this file to ../sparkles_kernels.S for the ESP32-S3.
+// deep_light_c in sparkles_deep.h is the reference; test firmware compares the two (KERNEL_CHECK).
+// Lengths are checked once, before the loop. Inside it std.Unsafe reads through raw pointers: with
+// slices every cell would pay for its bounds checks.
+// The row loop (deep_row) stays in C: the same loop from Blood ran 28 % slower on the board, because the
+// Xtensa backend of clang spills registers in it.
+// Loop counters are u32 because the chip is 32-bit: a u64 counter costs a register pair per pixel.
+
+/// Light grid: the still glow plus each cell's share of the beam it lies in.
+/// Returns 1 without writing when a buffer is too short.
+@export("deep_light")
+@overflow(wrap)
+pub fn deep_light(
+    angle: std.ffi.Ptr<u16>, angle_n: u32, glow: std.ffi.Ptr<u8>, glow_n: u32, reach: std.ffi.Ptr<u8>, reach_n: u32,
+    beam: std.ffi.Ptr<u8>, beam_n: u32, out: std.ffi.MutPtr<u8>, n: u32,
+) -> u32 {
+    if n > 16384 || angle_n < n || glow_n < n || reach_n < n || beam_n != 1024 { return 1 }
+    provide { std.Unsafe } {
+        for i in 0..n {
+            let lit = beam.read_at((angle.read_at(i.to_u64()) & 1023).to_u64()).to_u32() * reach.read_at(i.to_u64()).to_u32()
+            let v = glow.read_at(i.to_u64()).to_u32() + (lit >> 8)
+            out.write_at(i.to_u64(), (if v > 255 { 255 } else { v }).to_u8())
+        }
+    }
+    0
+}
+
+/// Root for `--emit ir`: keeps the exports reachable.
+pub fn main() {
+    let none = std.ffi.Ptr.null<u8>()
+    let words = std.ffi.Ptr.null<u16>()
+    let _ = deep_light(words, 0, none, 0, none, 0, none, 0, std.ffi.MutPtr.null<u8>(), 0)
+}

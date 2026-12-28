@@ -17,12 +17,23 @@
 /* Battery auto sleep, minutes without a touch or button press (Kconfig CONFIG_WAVESHARE_AI_AUTO_SLEEP_MIN,
  * passed by this device's main/CMakeLists.txt; host tests may pass -DWAVESHARE_AI_AUTO_SLEEP_MIN=n). 0 = never. */
 #ifndef WAVESHARE_AI_AUTO_SLEEP_MIN
-#define WAVESHARE_AI_AUTO_SLEEP_MIN 0
+#define WAVESHARE_AI_AUTO_SLEEP_MIN 2
 #endif
 _Static_assert(WAVESHARE_AI_AUTO_SLEEP_MIN >= 0 && WAVESHARE_AI_AUTO_SLEEP_MIN <= 120, "WAVESHARE_AI_AUTO_SLEEP_MIN must be 0..120 minutes");
 
+/* Second stage, minutes asleep on battery (Kconfig CONFIG_WAVESHARE_AI_SLEEP_OFF_MIN). Light sleep stops the
+ * CPU and the radio, but the rest of the board stays powered: over one logged 55 min sleep the gauge went
+ * from 99 to 91 % with the chip awake for 0.4 % of it (a rough number: the cell voltage did not drop), and
+ * the cell has been found drained to the undervoltage cut-off. So a sleep that lasts turns the board off through the AXP2101; the power
+ * button starts it again (a normal boot, a few seconds). 0 = never. */
+#ifndef WAVESHARE_AI_SLEEP_OFF_MIN
+#define WAVESHARE_AI_SLEEP_OFF_MIN 10
+#endif
+_Static_assert(WAVESHARE_AI_SLEEP_OFF_MIN >= 0 && WAVESHARE_AI_SLEEP_OFF_MIN <= 1440, "WAVESHARE_AI_SLEEP_OFF_MIN must be 0..1440 minutes");
+#define SLEEP_OFF_LOW_PCT 5        /* asleep with this little left: off at once, before the cell is drained */
+
 #define SLEEP_POLL_AWAKE_MS 50     /* AXP2101 key IRQ poll while awake (and asleep without light sleep) */
-#define SLEEP_POLL_LIGHT_MS 250    /* light-sleep timer wake */
+#define SLEEP_POLL_LIGHT_MS 500    /* light-sleep timer wake */
 #define SLEEP_POLL_BOOT_MS 10      /* BOOT is down: debounce it before sleeping again */
 #define SLEEP_WIFI_KEEP_MS 90000u  /* asleep: keep Wi-Fi at most this long for an Ask command */
 #define SLEEP_TEST_MS 20000u       /* WPK1 4: light sleep for 20 s, then wake (wake=test) */
@@ -39,6 +50,8 @@ typedef struct {
   bool test;          /* WPK1 4: light sleep even on USB */
   bool boot_down;     /* BOOT is pressed right now (a low-level GPIO wake would fire at once) */
   bool quiet;         /* panel off, touch poller parked, Wi-Fi stopped */
+  int off_min;        /* asleep this long on battery: power off, 0 = never */
+  int pct;            /* battery percent when sleep began, -1 = unknown */
 } sleep_in;
 
 typedef struct {
@@ -46,11 +59,12 @@ typedef struct {
   bool stop_wifi;     /* asleep: stop Wi-Fi now (false = keep it for the in-flight Ask command) */
   bool light;         /* asleep: the next wait is a manual light sleep */
   int poll_ms;        /* next key poll / light-sleep timer */
+  bool power_off;     /* asleep: turn the board off through the PMU now */
   bool guard_paused;  /* freeze guard paused (esp_timer runs on through light sleep) */
 } sleep_out;
 
 static inline sleep_out sleep_decide(const sleep_in *in) {
-  sleep_out o = {false, false, false, SLEEP_POLL_AWAKE_MS, false};
+  sleep_out o = {false, false, false, SLEEP_POLL_AWAKE_MS, false, false};
   if (!in->asleep) {
     o.enter = in->auto_min > 0 && in->vbus_known && !in->vbus && !in->ask_turn && !in->ask_busy && !in->boot_down &&
               in->idle_ms >= (uint32_t)in->auto_min * 60000u;
@@ -61,6 +75,8 @@ static inline sleep_out sleep_decide(const sleep_in *in) {
   bool battery = in->vbus_known && !in->vbus;
   o.light = o.stop_wifi && in->quiet && !in->boot_down && (battery || in->test);
   o.poll_ms = in->boot_down ? SLEEP_POLL_BOOT_MS : (o.light ? SLEEP_POLL_LIGHT_MS : SLEEP_POLL_AWAKE_MS);
+  bool low = in->pct >= 0 && in->pct <= SLEEP_OFF_LOW_PCT;
+  o.power_off = o.light && !in->test && in->off_min > 0 && (low || in->asleep_ms >= (uint32_t)in->off_min * 60000u);
   return o;
 }
 /* Light sleep will be used once Wi-Fi is off (the POWER_SLEEP enter line's light=). */

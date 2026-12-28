@@ -1,0 +1,4 @@
+Package {
+    name: "sparkles_kernels"
+    ffi: Ffi { symbols: ["deep_light"] }
+}

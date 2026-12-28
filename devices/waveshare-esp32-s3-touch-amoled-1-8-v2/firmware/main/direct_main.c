@@ -137,6 +137,7 @@ static void touch_poll(void *arg){
   if(note.slide)ESP_LOGI(TAG,"HOME_SLIDE from=%d to=%d ms=%d",note.from,note.to,note.ms);
   /* Asleep: poll 10x slower (power saving); input stays suppressed until wake anyway. */
   xSemaphoreTake(input_lock,portMAX_DELAY);int poll_ms=panel_power_poll_ms(&power_state);xSemaphoreGive(input_lock);
+  if(poll_ms==10)poll_ms=power_save_now().touch_ms;
   power_main_touch_park();  /* asleep: parked here (no touch I2C) until the wake */
   if(poll_ms!=10)tick=xTaskGetTickCount();
   xTaskDelayUntil(&tick,pdMS_TO_TICKS(poll_ms));
@@ -202,7 +203,7 @@ static void owner(void *arg){
  ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io,&callbacks,NULL));
  /* CPU0, lowest priority: the PMU poll for Settings > Battery (needs input_lock; the PMU is set up above). */
  assert(xTaskCreatePinnedToCore(battery_poll,"battery",4096,NULL,1,NULL,0)==pdPASS);
- ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel,true));ESP_ERROR_CHECK(bsp_display_brightness_set(70));
+ ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel,true));ESP_ERROR_CHECK(bsp_display_brightness_set(SAVE_BRIGHT_USB));
  /* Internal pull-up as well: a floating BOOT line must never toggle the screen off by itself. */
  gpio_config_t boot_cfg={.pin_bit_mask=1ULL<<WAVESHARE_AI_BOOT_GPIO,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE,
                          .pull_down_en=GPIO_PULLDOWN_DISABLE,.intr_type=GPIO_INTR_DISABLE};
@@ -252,7 +253,7 @@ static void owner(void *arg){
  /* UI snapshots live in static PSRAM storage, keeping per-bot history and provider sign-in views
   * off this 16 KB stack. Only this task touches them. */
  static EXT_RAM_BSS_ATTR home_ui painted,screen;bool has_painted=false;helper_state painted_state=HV_IDLE;
- bool hardware_display_on=true;
+ bool hardware_display_on=true;int bright=SAVE_BRIGHT_USB;
  for(;;){
   int64_t start=esp_timer_get_time();
   BEAT(owner_beat);PHASE(owner_phase,PH_LOOP);
@@ -265,9 +266,8 @@ static void owner(void *arg){
    /* Wake reverses it: sleep-out, 120 ms, display on, and the last page repaints at once. */
    esp_err_t perr;
    if(display_on){perr=esp_lcd_panel_disp_sleep(panel,false);if(perr==ESP_OK){vTaskDelay(pdMS_TO_TICKS(120));perr=esp_lcd_panel_disp_on_off(panel,true);}
-    if(perr==ESP_OK)perr=bsp_display_brightness_set(70);}
+    if(perr==ESP_OK){bright=power_save_now().brightness;perr=bsp_display_brightness_set(bright);}}
    else{perr=bsp_display_brightness_set(0);if(perr==ESP_OK)perr=esp_lcd_panel_disp_on_off(panel,false);if(perr==ESP_OK)perr=esp_lcd_panel_disp_sleep(panel,true);}
-   home_wifi_power_save(!display_on);
    if(perr!=ESP_OK){ESP_LOGW(TAG,"PANEL_POWER_RETRY display=%s err=%s",display_on?"on":"off",esp_err_to_name(perr));vTaskDelay(pdMS_TO_TICKS(50));continue;}
    hardware_display_on=display_on;__atomic_store_n(&panel_hw_on,display_on,__ATOMIC_RELEASE);
    if(display_on){has_painted=false;last_page=-1;}
@@ -276,7 +276,12 @@ static void owner(void *arg){
             (unsigned)uxTaskGetStackHighWaterMark(NULL),ui.page,ui.helper.bot,ui.helper.state,!ui.session_off,ui.helper.id[0]!=0,(long long)start);
    xSemaphoreGive(input_lock);
   }
-  if(!display_on){vTaskDelay(pdMS_TO_TICKS(10));continue;}
+  if(!display_on){vTaskDelay(pdMS_TO_TICKS(50));continue;}
+  save_out save=power_save_now();
+  if(save.brightness!=bright){  /* dim / undim: a panel command, so no frame may be in flight */
+   PHASE(owner_phase,PH_POWER);present_quiesce();
+   if(bsp_display_brightness_set(save.brightness)==ESP_OK)bright=save.brightness;
+  }
   PHASE(owner_phase,PH_SNAPSHOT);
   xSemaphoreTake(input_lock,portMAX_DELAY);screen=ui;xSemaphoreGive(input_lock);screen.live_now_us=start;
   __atomic_store_n(&guard_page,(uint32_t)screen.page,__ATOMIC_RELAXED);
@@ -284,7 +289,7 @@ static void owner(void *arg){
    if(screen.page!=SETTINGS&&start-last_health>=1000000){direct_input health=screen.input;
     ESP_LOGI(TAG,"DIRECT_IDLE n=%u stamp_us=%lld page=%d touch_samples=%u touch_stamp_us=%lld touch_max_gap_us=%lld touch_errors=%u heap=%u",presents,(long long)start,screen.page,health.samples,(long long)health.stamp_us,(long long)health.max_interval_us,health.errors,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));last_health=start;
    }
-   vTaskDelay(pdMS_TO_TICKS(10));continue;
+   vTaskDelay(pdMS_TO_TICKS(save.still_ms));continue;
   }
   direct_input snap=screen.input;
   int64_t sample_age=esp_timer_get_time()-origin-snap.stamp_us;
@@ -336,6 +341,10 @@ static void owner(void *arg){
    * the board measures the gesture's frame interval from these rows (blob = the pull's motion kind:
    * 1 held, 2 spring back, 3 drop; 0 otherwise). */
   bool layer_moving=!home_layer_rest(&screen);
+#if WAVESHARE_AI_BLOOD_KERNELS&&defined(HELPER_VOICE_SELFTEST)
+  if(screen.page==SPARKLES&&screen.input.scene.style==SP_DEEP&&presents%60==0){int64_t us[2];unsigned bad=sp_deep_kernel_check(us);
+   ESP_LOGI(TAG,"KERNEL_CHECK differ=%u light_blood_us=%lld light_c_us=%lld",bad,(long long)us[0],(long long)us[1]);}
+#endif
   bool log_timing=layer_moving||(screen.page!=SETTINGS&&(presents<=5||presents%15==0||(screen.page==HELPER&&screen.helper.state!=painted_state)));
   painted_state=screen.helper.state;
   if(log_timing){
@@ -350,6 +359,8 @@ static void owner(void *arg){
    "DIRECT_TIMING n=%u stamp_us=%lld render_us=%lld water_us=%lld glint_us=%lld composite_us=%lld transfer_us=%lld interval_us=%lld sample_age_us=%lld touch_samples=%u touch_stamp_us=%lld touch_max_gap_us=%lld touch_errors=%u edges=%u heap=%u render_sum_us=%lld transfer_sum_us=%lld water_updates=%u page=%d live=%u strength_milli=%d hold_ms=%d usage_milli=%d density=%d live_level=%d session=%d helper_state=%d mic_level_milli=%u orbs_us=%lld bot=%d mic_block=%u slide=%d present_wait_us=%lld blob=%d",
    presents,(long long)stamp,(long long)(render_end-start),(long long)(sp_stages[1]-sp_stages[0]),(long long)(sp_stages[2]-sp_stages[1]),(long long)(sp_stages[3]-sp_stages[2]),(long long)transfer_us,(long long)(last_present?stamp-last_present:0),(long long)sample_age,latest.samples,(long long)latest.stamp_us,(long long)latest.max_interval_us,latest.errors,latest.edges,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(long long)render_sum,(long long)transfer_sum,sp_direct_water_updates,screen.page,home_live_points(&screen),(int)(screen.input.scene.strength*1000),(int)(screen.input.scene.hold*1000),(int)(screen.input.scene.usage*1000),home_live_density(&screen),home_live_density(&screen)-1,!screen.session_off,screen.page==HELPER?(int)screen.helper.state:-1,screen.helper.level_milli,(long long)(screen.page==HELPER?render_end-start:0),screen.page==HELPER?screen.helper.bot:-1,(unsigned)screen.helper.block,(int)screen.helper.slide,(long long)(stamp-render_end),home_blob_shown(&screen)?(int)screen.slide_kind:0);
   last_present=stamp;
+  /* Battery: pace the ambient animation. Never while a page moves; a touch ends the wait (power_save.h). */
+  if(save.frame_ms&&!layer_moving)while(esp_timer_get_time()-start<save.frame_ms*1000LL&&power_save_now().frame_ms)vTaskDelay(pdMS_TO_TICKS(10));
   /* Yield at least one tick: no bogus 60Hz deadline; measured completions are
    * the presentation rate. Poller can preempt CPU rendering at higher priority. */
   vTaskDelay(1);

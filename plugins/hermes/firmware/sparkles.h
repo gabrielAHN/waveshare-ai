@@ -1,5 +1,6 @@
 #pragma once
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
@@ -40,6 +41,9 @@ typedef struct {float x,y,born;} sp_trail_particle;
 typedef struct {float time,x,y,strength,touch_x,touch_y,theme,gradient,contact_start,hold,usage,anchor_x,anchor_y,reach;int quiet,density;
  sp_trail_particle trail[SP_TRAIL_MAX];unsigned trail_next,trail_count;
  int style,style_from;float style_at;
+ /* Style Deep: the open sessions, one bubble each. Set only on the copy that is being drawn
+  * (home_render.h), so they point into that frame's live_state. idle[i] = open but not working. */
+ const uint64_t*bubble_ids;const uint8_t*bubble_idle;unsigned bubble_count;
 } sparkles_state;
 typedef struct {float distance,x,y; unsigned steps;} sparkles_ray;
 typedef struct {float x,y,z;} sp_v3;
@@ -97,9 +101,10 @@ static inline float sp_value(float x,float y){
  float a=sp_noise_at(ix,iy),b=sp_noise_at(ix+1,iy),c=sp_noise_at(ix,iy+1),d=sp_noise_at(ix+1,iy+1);
  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
 }
+static inline void sp_mask_init(void){if(!sp_mask){sp_mask=malloc(SP_MASK_PIXELS);assert(sp_mask);}}
 static inline void sp_init(void){
- if(sp_ready)return;
- sp_noise=malloc(256*256);sp_mask=malloc(SP_MASK_PIXELS);assert(sp_noise&&sp_mask);
+ sp_mask_init();if(sp_ready)return;
+ sp_noise=malloc(256*256);assert(sp_noise);
  for(unsigned i=0;i<256*256;i++)sp_noise[i]=sp_hash(i+71)>>24;
  /* camera [-2.22,20.84,11.94], lookAt [-3.68,7.85,-4.34], fov 60.
     Preserve reference horizontal framing (616/431), fill portrait panel. */
@@ -368,20 +373,25 @@ static inline void sp_direct_tint(int *r,int *g,int *b,float theme,float gradien
  *b=(int)sp_clamp(*b+t*.55f-q*.55f,0,255);
 }
 static inline uint16_t sp_pack_lcd(unsigned r,unsigned g,unsigned b){return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
+#include "sparkles_deep.h"
 /* ---- Swipe styles (Sparkles page: swipe left = next, right = previous, wrapping; home_ui.h) ----
  * 0 Sea: light blue water with white star glints.
  * 1 Sunset: a dusk sky graded from violet (top) through coral to a golden horizon (bottom), with
  *   glowing paper lanterns that drift UP and sway instead of twinkling in place. Touch is the same
  *   cluster/hold/trail logic as Sea, but each point is a lantern floating up from where it was born.
  * A lantern = a warm halo in the glow colour + a lit-paper core (core colour where the mask is
- * strong). The water field still breathes faintly under Sunset (luminance scaled by gain/8). */
-#define SP_STYLES 2
+ * strong). The water field still breathes faintly under Sunset (luminance scaled by gain/8).
+ * 2 Deep: the sun seen from under dark water, one bubble per open session (sparkles_deep.h). The page
+ *   opens on it (SP_STYLE_OPEN). */
+#define SP_STYLES 3
+#define SP_STYLE_OPEN SP_DEEP
 #define SP_STYLE_FADE .45f
 #define SP_SUNSET 1
 typedef struct {short base[3],gain[3],glow[3],core[3],edge[3];} sp_palette;
 static const sp_palette sp_palettes[SP_STYLES]={
  {{149,187,201},{8,5,4},{247,246,230},{247,246,230},{242,240,238}},  /* Sea (base formula is exact below) */
- {{226,112,98},{3,2,2},{255,160,64},{255,238,196},{244,232,220}}};  /* Sunset: coral mid-sky (graded below) */
+ {{226,112,98},{3,2,2},{255,160,64},{255,238,196},{244,232,220}},   /* Sunset: coral mid-sky (graded below) */
+ {{18,20,22},{8,8,8},{226,236,242},{255,255,255},{226,236,242}}};   /* Deep: near-black water, white light */
 /* Sunset sky stops (top -> middle -> horizon) at t = y/(H-1) = 0, .55, 1. */
 static const short sp_sunset_sky[3][3]={{70,44,104},{226,112,98},{255,186,104}};
 static inline int sp_style_clamp(int style){return style<0?0:(style>=SP_STYLES?SP_STYLES-1:style);}
@@ -397,10 +407,14 @@ static inline void sp_style_rgb(int style,int l,int y,int*r,int*g,int*b){
  const short*a=sp_sunset_sky[lo],*c=sp_sunset_sky[lo+1];
  *r=(a[0]*(256-f)+c[0]*f)/256+l*p->gain[0]/8;*g=(a[1]*(256-f)+c[1]*f)/256+l*p->gain[1]/8;*b=(a[2]*(256-f)+c[2]*f)/256+l*p->gain[2]/8;
 }
-/* Water-base keyframe colour at row y (10 bits per channel, as sp_direct_base stores it). */
-static inline uint32_t sp_style_base(const sparkles_state*s,int l,int y,unsigned f){
- int r,g,b;sp_style_rgb(s->style,l,y,&r,&g,&b);
- if(f<256){int r0,g0,b0;sp_style_rgb(s->style_from,l,y,&r0,&g0,&b0);
+static inline void sp_style_at(int style,int l,int x,int y,int*r,int*g,int*b){
+ if(style!=SP_DEEP){sp_style_rgb(style,l,y,r,g,b);return;}
+ int v=sp_deep_light_at(x,y);*r=v*243/255;*g=v*250/255;*b=v;
+}
+/* Water-base keyframe colour at panel pixel x,y (10 bits per channel, as sp_direct_base stores it). */
+static inline uint32_t sp_style_base(const sparkles_state*s,int l,int x,int y,unsigned f){
+ int r,g,b;sp_style_at(s->style,l,x,y,&r,&g,&b);
+ if(f<256){int r0,g0,b0;sp_style_at(s->style_from,l,x,y,&r0,&g0,&b0);
   r=(r0*(int)(256-f)+r*(int)f)>>8;g=(g0*(int)(256-f)+g*(int)f)>>8;b=(b0*(int)(256-f)+b*(int)f)>>8;}
  r=r<0?0:(r>1023?1023:r);g=g<0?0:(g>1023?1023:g);b=b<0?0:(b>1023?1023:b);
  return (unsigned)r|((unsigned)g<<10)|((unsigned)b<<20);
@@ -453,7 +467,7 @@ static __attribute__((noinline)) void sp_composite(const sparkles_state*s,uint16
  if(water)for(int y=0;y<SPARKLES_H;y+=4)for(int x=0;x<SPARKLES_W;x+=4){
   unsigned ci=(y/4)*SP_DIRECT_BASE_W+x/4;
   int l=(int)sp_field_sample(sp_blur,x,y)-115;
-  uint32_t next=s->style||s->style_from?sp_style_base(s,l,y,style_f):(unsigned)(149+l)|((unsigned)(187+l*2/3)<<10)|((unsigned)(201+l/2)<<20);
+  uint32_t next=s->style||s->style_from?sp_style_base(s,l,x,y,style_f):(unsigned)(149+l)|((unsigned)(187+l*2/3)<<10)|((unsigned)(201+l/2)<<20);
   sp_direct_previous[ci]=previous?sp_direct_base[ci]:next;sp_direct_base[ci]=next;
  }
  for(int y=0;y<SPARKLES_H;y+=4)for(int x=0;x<SPARKLES_W;x+=4){
@@ -484,6 +498,15 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
  float wall_time=s->time;
  sparkles_state animated=*s;animated.time=sp_visual_time(s->time);
  animated.contact_start=sp_visual_time(s->contact_start);s=&animated;
+ /* Deep on its own is a separate, much smaller renderer; only a crossfade needs both. */
+ int deep=s->style==SP_DEEP;
+ if(deep||s->style_from==SP_DEEP){sp_mask_init();sp_deep_init();}
+ if(deep&&(s->style_from==SP_DEEP||wall_time-s->style_at>=SP_STYLE_FADE)){
+  SP_STAMP(0);sp_deep_water(wall_time);
+  SP_STAMP(1);memset(sp_mask,0,SP_MASK_PIXELS);sp_deep_bubbles(s,wall_time);
+  SP_STAMP(2);sp_deep_compose(out,stride);
+  SP_STAMP(3);sp_direct_water_time=-1;return;
+ }
  sp_init();memset(sp_mask,0,SP_MASK_PIXELS);
  int previous=sp_direct_water_time>=0&&wall_time>=sp_direct_water_time;
  int water=!previous||wall_time-sp_direct_water_time>=.125f;
@@ -494,6 +517,7 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
  }
  sp_direct_mix=water?0:(unsigned)(sp_smooth((wall_time-sp_direct_water_time)/.125f)*256);
  SP_STAMP(0);
+ if(water&&(deep||s->style_from==SP_DEEP))sp_deep_water(wall_time);
  if(water){
  float az=-2.8f-.5f*s->x,el=.85f+.3f*s->y;
  sp_v3 sun={sinf(el)*cosf(az),cosf(el),sinf(el)*sinf(az)};
@@ -528,6 +552,8 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
     at higher rates it simply reads as a denser shifting field of glints. */
  /* Sunset: the NEW style's lanterns from the swipe on (the palette crossfades underneath). */
  int style=sp_style_clamp(s->style);
+ if(deep){sp_deep_bubbles(s,wall_time);goto composite;}  /* bubbles only: touch parts them */
+ sp_deep_time=-1;  /* the next Deep frame starts with every bubble in place */
  float rotation=-6.2831853f/14*(.5f+.5f*sinf(s->time*.3f));
  float stretch=1+.6f*powf(fmaxf(sinf(s->time*3.14159265f),0),2);
  if(!s->quiet){
@@ -632,6 +658,7 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
   }
   sp_glint((int)gx,(int)gy,species==1?11.f:18.f,fade*.88f,species,rotation,stretch,.55f+.4f*fade);
  }
+ composite:
  SP_STAMP(2);
  sp_composite(s,out,stride,water,previous,sp_style_mix(s,wall_time));
  if(water){sp_direct_water_time=wall_time;++sp_direct_water_updates;}

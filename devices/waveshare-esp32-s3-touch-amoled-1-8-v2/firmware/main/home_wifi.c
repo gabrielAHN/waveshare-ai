@@ -147,10 +147,11 @@ static volatile bool wifi_started;
 static bool wifi_sleep_req,wifi_sleep_ack;
 void home_wifi_sleep(bool asleep){__atomic_store_n(&wifi_sleep_req,asleep,__ATOMIC_RELEASE);}
 bool home_wifi_is_asleep(void){return __atomic_load_n(&wifi_sleep_req,__ATOMIC_ACQUIRE)&&__atomic_load_n(&wifi_sleep_ack,__ATOMIC_ACQUIRE);}
-void home_wifi_power_save(bool asleep){
- if(!wifi_started)return;
- esp_err_t e=esp_wifi_set_ps(asleep?WIFI_PS_MIN_MODEM:WIFI_PS_NONE);
- ESP_LOGI("home_wifi","WIFI_PS %s code=%d",asleep?"min_modem":"none",e);
+static int wifi_ps=-1;  /* applied: 1 always on, 0 dozing, -1 unknown */
+void home_wifi_fast(bool fast){
+ if(!wifi_started||wifi_ps==(int)fast)return;
+ esp_err_t e=esp_wifi_set_ps(fast?WIFI_PS_NONE:WIFI_PS_MIN_MODEM);if(e==ESP_OK)wifi_ps=fast;
+ ESP_LOGI("home_wifi","WIFI_PS %s code=%d",fast?"none":"min_modem",e);
 }
 /* WGS1: gestures replayed as touch samples (bots_command.h, gesture_replay.h). */
 static gesture_cmd_parser gesture_parser;
@@ -233,7 +234,7 @@ static bool connect_saved(const home_credentials*c){
  e=esp_wifi_start();if(e!=ESP_OK){ESP_LOGW("home_wifi","STA start failed code=%d",e);return false;}
  /* USB-powered desk device: keep the radio awake so voice uploads are not paced by DTIM
   * wake-ups. TCP_MSS bounds each packet to the LAN path limit. */
- e=esp_wifi_set_ps(WIFI_PS_NONE);ESP_LOGI("home_wifi","WIFI_PS none code=%d",e);wifi_started=true;
+ e=esp_wifi_set_ps(WIFI_PS_MIN_MODEM);ESP_LOGI("home_wifi","WIFI_PS min_modem code=%d",e);wifi_ps=0;wifi_started=true;
  wifi_scan_config_t scan={.ssid=(uint8_t*)c->ssid};
  if(esp_wifi_scan_start(&scan,true)==ESP_OK){wifi_ap_record_t records[4];uint16_t count=4;if(esp_wifi_scan_get_ap_records(&count,records)==ESP_OK){ESP_LOGI("home_wifi","TARGET_SCAN matches=%u auth=%d channel=%u rssi=%d pairwise=%d group=%d",count,count?records[0].authmode:-1,count?records[0].primary:0,count?records[0].rssi:0,count?records[0].pairwise_cipher:-1,count?records[0].group_cipher:-1);
  if(count&&records[0].authmode==WIFI_AUTH_WPA3_PSK){wifi_config_t secure={0};if(esp_wifi_get_config(WIFI_IF_STA,&secure)==ESP_OK){secure.sta.pmf_cfg.required=true;esp_err_t updated=esp_wifi_set_config(WIFI_IF_STA,&secure);ESP_LOGI("home_wifi","WPA3_PMF_REQUIRED code=%d credential_match=%d",updated,memcmp(secure.sta.password,c->password,strlen(c->password))==0);}wipe(&secure,sizeof secure);}}}
@@ -369,7 +370,7 @@ static void wifi_worker(void*arg){
    * "Joining Wi-Fi" meanwhile). USB frames above keep working; everything below waits for the wake. */
   {static bool asleep_now;bool want=__atomic_load_n(&wifi_sleep_req,__ATOMIC_ACQUIRE);
    if(want!=asleep_now){
-    if(want){if(ready){esp_wifi_disconnect();esp_wifi_stop();wifi_started=false;}linked=false;deadline=0;status("Wi-Fi off while asleep",false);}
+    if(want){if(ready){esp_wifi_disconnect();esp_wifi_stop();wifi_started=false;wifi_ps=-1;}linked=false;deadline=0;status("Wi-Fi off while asleep",false);}
     else if(ready&&wanted){retries=0;status("Reconnecting...",false);bool started=connect_choice();deadline=esp_timer_get_time()+(started?25LL*1000*1000:3LL*1000*1000);}
     else{status(!ready?"Wi-Fi unavailable":"No saved network",false);}
     asleep_now=want;__atomic_store_n(&wifi_sleep_ack,want,__ATOMIC_RELEASE);

@@ -1152,8 +1152,10 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
    * to Hermes at all. */
   scene.density=s->session_off?0:home_live_density(s);
   scene.quiet=!s->session_off&&scene.density==0;
+  /* Deep draws every open session as its own bubble, so the per-session glows stay off there. */
+  scene.bubble_count=home_live_points(s);scene.bubble_ids=scene.bubble_count?s->live.ids:NULL;scene.bubble_idle=s->live.idle;
   if(!sparkles_render_direct(&scene,p,pixels))return 0;
-  home_live_overlay(s,p);
+  if(scene.style!=SP_DEEP)home_live_overlay(s,p);
   home_sparkle_label(s,p);
   return 1;
  }

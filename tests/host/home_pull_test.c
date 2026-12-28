@@ -171,7 +171,7 @@ static void conflicts_sparkles(void) {
   assert(s.page == HOME && s.input.scene.strength == 0 && s.input.scene.trail_count == 0 && s.input.scene.theme == theme);
   /* the quick sideways flick still changes the style, also from the zone */
   s = ready(SPARKLES); path(&s, 284, 360, 134, 362, 8, 10000, 0);
-  assert(s.page == SPARKLES && s.input.scene.style == 1);
+  assert(s.page == SPARKLES && s.input.scene.style == (SP_STYLE_OPEN + 1) % SP_STYLES);
   puts("C Sparkles: former lower-third strokes paint from the first point; bottom-edge UP = Home");
 }
 /* What a Settings action changes (the fields home_settings_do writes). */

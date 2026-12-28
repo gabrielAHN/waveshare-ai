@@ -316,6 +316,55 @@ def test_status_provider_malformed_or_injected_is_neutral(output):
     assert core.parse_status_provider(output) is None
 
 
+def _fresh_roster(monkeypatch):
+    monkeypatch.setitem(core._roster, "at", 0.0)
+    monkeypatch.setitem(core._roster, "rows", None)
+
+
+def test_roster_joins_every_running_gateway_and_is_cached(monkeypatch):
+    _fresh_roster(monkeypatch)
+    asked, now = [], [100.0]
+
+    async def fetch(home):
+        asked.append(home)
+        return {"a": [{"id": "s1", "status": "working"}], "b": None, "c": [{"id": "s2", "status": "idle"}]}[home]
+
+    def read():
+        return core.gateway_roster(fetch=fetch, homes=lambda: ["a", "b", "c"], clock=lambda: now[0])
+    assert [row["id"] for row in read()] == ["s1", "s2"]  # b: not running, never hides the others
+    now[0] += core.ROSTER_TTL_SECONDS / 2
+    read()
+    assert asked == ["a", "b", "c"]  # the bridge polls every second; the gateways are not asked again
+    now[0] += core.ROSTER_TTL_SECONDS
+    read()
+    assert len(asked) == 6
+
+
+def test_no_gateway_falls_back_to_the_dashboard_sessions(monkeypatch):
+    _fresh_roster(monkeypatch)
+
+    async def fetch(home):
+        return None
+    assert core.gateway_roster(fetch=fetch, homes=lambda: ["a"]) is None
+    monkeypatch.setattr(core, "gateway_roster", lambda: None)
+    monkeypatch.setattr(core, "_local_rpc", lambda method, params: {"sessions": [{"id": "x", "status": "idle"}]})
+    assert core._default_rpc("session.active_list", {}) == {"sessions": [{"id": "x", "status": "idle"}]}
+
+
+def test_gateway_and_dashboard_sessions_are_merged_once(monkeypatch):
+    monkeypatch.setattr(core, "gateway_roster", lambda: [{"id": "x", "status": "working"}])
+    monkeypatch.setattr(core, "_local_rpc", lambda method, params: {
+        "sessions": [{"id": "x", "status": "idle"}, {"id": "y", "status": "idle"}]})
+    body = core.usage_snapshot(include_tokens=False, rpc=core._default_rpc)
+    assert body["aggregate"]["sessions"] == 2 and body["aggregate"]["working"] == 1
+
+
+def test_working_sessions_survive_the_session_cap():
+    rows = [{"id": f"idle-{i}", "status": "idle"} for i in range(core.MAX_SESSIONS + 9)] + [{"id": "busy", "status": "working"}]
+    body = core.usage_snapshot(include_tokens=False, rpc=lambda method, params: {"sessions": rows})
+    assert body["aggregate"] | {"sessions": core.MAX_SESSIONS, "working": 1} == body["aggregate"]
+
+
 def test_default_rpc_refuses_session_usage():
     with pytest.raises(ValueError):
         core._default_rpc("session.usage", {})

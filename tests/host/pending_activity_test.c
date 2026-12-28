@@ -17,7 +17,8 @@ int main(void){
  s.live.count=1;s.live_now_us=LIVE_TTL_US+1;home_render(&s,out,SPARKLES_PIXELS);assert(energy()==0);
  s.live_now_us=2;s.session_off=true;home_render(&s,out,SPARKLES_PIXELS);assert(energy()>0);  /* off: own animation */
  assert(home_live_points(&s)==0&&home_live_density(&s)==0);  /* ...with no Hermes markers or level */
- home_sample(&s,1000000,false,0,0);home_sample(&s,1010000,true,180,200);
+ home_sample(&s,1000000,false,0,0);s.input.scene.style=s.input.scene.style_from=0;  /* Sea: this suite is about its touch sparkles */
+ home_sample(&s,1010000,true,180,200);
  home_sample(&s,1110000,true,180,200);home_render(&s,out,SPARKLES_PIXELS);assert(energy()>0);
  unsigned touch=energy();s.live.count=0;home_render(&s,out,SPARKLES_PIXELS);assert(energy()==touch);
  puts("pending real working activity rendered; no idle/offline/toggle-off glints: PASS");

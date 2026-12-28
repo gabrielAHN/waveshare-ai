@@ -11,6 +11,7 @@ static sleep_in awake_battery(void) {
   memset(&in, 0, sizeof in);
   in.vbus_known = true;
   in.auto_min = 5;
+  in.pct = -1;
   return in;
 }
 static sleep_in asleep_battery(void) {
@@ -36,7 +37,7 @@ static bool report_ok(const char *s) {
 
 int main(void) {
   /* 1. Awake: auto sleep only on battery, after auto_min minutes idle, never during an Ask turn. */
-  assert(WAVESHARE_AI_AUTO_SLEEP_MIN == 0);  /* default build: never */
+  assert(WAVESHARE_AI_AUTO_SLEEP_MIN == 2 && WAVESHARE_AI_SLEEP_OFF_MIN == 10);  /* default build */
   sleep_in in = awake_battery();
   in.idle_ms = 5 * 60000 - 1;
   sleep_out o = sleep_decide(&in);
@@ -62,10 +63,10 @@ int main(void) {
   in.idle_ms = 120u * 60000u;
   assert(sleep_decide(&in).enter);
 
-  /* 2. Asleep on battery, everything quiet: light sleep, 250 ms timer, guard paused, Wi-Fi off. */
+  /* 2. Asleep on battery, everything quiet: light sleep, 500 ms timer, guard paused, Wi-Fi off. */
   in = asleep_battery();
   o = sleep_decide(&in);
-  assert(!o.enter && o.light && o.stop_wifi && o.poll_ms == 250 && o.guard_paused);
+  assert(!o.enter && o.light && o.stop_wifi && o.poll_ms == 500 && o.guard_paused);
   /* Not quiet yet (panel / touch / Wi-Fi still stopping): no light sleep, 50 ms polls. */
   in.quiet = false;
   o = sleep_decide(&in);
@@ -88,7 +89,7 @@ int main(void) {
   in.vbus = true;
   in.test = true;
   o = sleep_decide(&in);
-  assert(o.light && o.poll_ms == 250);
+  assert(o.light && o.poll_ms == 500);
   assert(sleep_light_planned(true, true, true) && sleep_light_planned(false, true, false) && !sleep_light_planned(true, true, false) &&
          !sleep_light_planned(false, false, false));
 
@@ -121,7 +122,42 @@ int main(void) {
   in.asleep = false;
   assert(!sleep_decide(&in).guard_paused);
 
-  /* 5. X-Board-Sleep report. */
+  /* 5. A sleep that lasts on battery powers the board off; a nearly empty battery does so at once. */
+  in = asleep_battery();
+  in.off_min = 10;
+  in.asleep_ms = 10 * 60000 - 1;
+  assert(!sleep_decide(&in).power_off);
+  in.asleep_ms = 10 * 60000;
+  assert(sleep_decide(&in).power_off);
+  in.vbus = true;
+  assert(!sleep_decide(&in).power_off); /* USB power: never */
+  in.vbus = false;
+  in.vbus_known = false;
+  assert(!sleep_decide(&in).power_off); /* PMU not answering: never */
+  in.vbus_known = true;
+  in.boot_down = true;
+  assert(!sleep_decide(&in).power_off); /* someone is waking it */
+  in.boot_down = false;
+  in.quiet = false;
+  assert(!sleep_decide(&in).power_off); /* panel or Wi-Fi still stopping */
+  in.quiet = true;
+  in.test = true;
+  assert(!sleep_decide(&in).power_off); /* the WPK1 4 test always comes back */
+  in.test = false;
+  in.off_min = 0;
+  assert(!sleep_decide(&in).power_off); /* 0 = never, also when low */
+  in.pct = 1;
+  assert(!sleep_decide(&in).power_off);
+  in.off_min = 10;
+  in.asleep_ms = 1000;
+  in.pct = SLEEP_OFF_LOW_PCT + 1;
+  assert(!sleep_decide(&in).power_off);
+  in.pct = SLEEP_OFF_LOW_PCT;
+  assert(sleep_decide(&in).power_off);
+  in.asleep = false;
+  assert(!sleep_decide(&in).power_off); /* awake: only the user turns it off */
+
+  /* 6. X-Board-Sleep report. */
   char text[SLEEP_REPORT_MAX + 1];
   sleep_report r = {3723456, 14890, 4210, SLEEP_WAKE_PWR, false, 3912, 3870, 71, 68};
   assert(sleep_report_format(text, sizeof text, &r) > 0);

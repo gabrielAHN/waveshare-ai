@@ -411,9 +411,82 @@ def session_hash(sid: str) -> str:
     return hashlib.sha256(b"waveshare-sessions\0" + sid.encode("utf-8")).hexdigest()[:24]
 
 
+# Live chats belong to each profile's gateway process, not to the dashboard this plugin runs in, so the
+# roster is read from every running gateway with Hermes's own client (short connections: a standing
+# viewer would keep an idle gateway alive). The bridge polls every second; the gateways are asked less.
+ROSTER_TTL_SECONDS = 4.0
+ROSTER_TIMEOUT_SECONDS = 5.0
+_roster_lock = threading.Lock()
+_roster: Dict[str, Any] = {"at": 0.0, "rows": None}
+
+
+def _profile_homes() -> list:
+    from hermes_constants import get_default_hermes_root
+    root = Path(get_default_hermes_root())
+    profiles = root / "profiles"
+    named = sorted(p for p in profiles.iterdir() if p.is_dir() and not p.name.startswith(".")) if profiles.is_dir() else []
+    return [root, *named]
+
+
+async def _gateway_sessions(home: Path) -> Optional[list]:
+    """One profile's live sessions; None when its gateway is not running or does not answer."""
+    import asyncio
+
+    from hermes_cli.gateway_client import connect_gateway
+    from hermes_cli.gateway_runtime import discover_gateway_endpoint
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+    token = set_hermes_home_override(str(home))
+    try:
+        found = await asyncio.to_thread(discover_gateway_endpoint, home)
+        if found.state != "ready" or found.endpoint is None:
+            return None  # an explicit endpoint below: this read never starts a gateway
+        async with connect_gateway(endpoint=found.endpoint) as client:
+            rows = (await client.rpc("session.active_list", _timeout=ROSTER_TIMEOUT_SECONDS)).get("sessions")
+        return rows if isinstance(rows, list) else None
+    except Exception as exc:  # noqa: BLE001 — one profile's gateway never hides the others
+        logger.debug("gateway roster unavailable: %s", type(exc).__name__)
+        return None
+    finally:
+        reset_hermes_home_override(token)
+
+
+def gateway_roster(*, fetch=None, homes=None, clock=time.monotonic) -> Optional[list]:
+    """Live sessions of every running gateway, at most ROSTER_TTL_SECONDS old; None when none answers."""
+    import asyncio
+    fetch, homes = fetch or _gateway_sessions, homes or _profile_homes
+    with _roster_lock:
+        if _roster["at"] and clock() - _roster["at"] < ROSTER_TTL_SECONDS:
+            return _roster["rows"]
+
+        async def collect() -> list:
+            return [await fetch(home) for home in homes()]
+        try:
+            answers = asyncio.run(collect())
+        except Exception as exc:  # noqa: BLE001 — a Hermes without this client keeps the in-process roster
+            logger.debug("gateway roster unavailable: %s", type(exc).__name__)
+            answers = []
+        lists = [rows for rows in answers if rows is not None]
+        _roster["rows"] = [row for rows in lists for row in rows] if lists else None
+        _roster["at"] = clock()
+        return _roster["rows"]
+
+
 def _default_rpc(method: str, params: dict) -> Optional[dict]:
     if method not in ("session.active_list", "session.status"):
         raise ValueError("method not allowed")  # never session.usage (provider network calls)
+    if method == "session.active_list":
+        owned, local = gateway_roster(), _local_rpc(method, params)
+        if owned is None:
+            return local
+        seen = {row.get("id") for row in owned if isinstance(row, dict)}
+        rows = (local or {}).get("sessions")
+        return {"sessions": owned + [row for row in rows if isinstance(row, dict) and row.get("id") not in seen]
+                if isinstance(rows, list) else owned}
+    return _local_rpc(method, params)
+
+
+def _local_rpc(method: str, params: dict) -> Optional[dict]:
+    """The dashboard process's own sessions."""
     from tui_gateway import server
     response = server.handle_request({"jsonrpc": "2.0", "id": "waveshare-sessions", "method": method,
                                       "params": params})
@@ -430,6 +503,8 @@ def usage_snapshot(*, include_tokens: bool, rpc=_default_rpc) -> Dict[str, Any]:
     if not isinstance(rows, list):
         raise RuntimeError("session roster unavailable")
     sessions = []
+    # Working sessions first, so a long idle tail never pushes one off the board.
+    rows = sorted((row for row in rows if isinstance(row, dict)), key=lambda row: row.get("status") != "working")
     for row in rows[:MAX_SESSIONS]:
         if not isinstance(row, dict):
             continue

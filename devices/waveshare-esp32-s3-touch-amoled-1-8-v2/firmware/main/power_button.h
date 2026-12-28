@@ -1,7 +1,7 @@
 #pragma once
 /* Power button (AXP2101 PWRON key) and BOOT button: pure state machine, host-tested in
  * tests/host/power_button_test.c. The device side (power_main.c) feeds it AXP2101 REG 0x49 reads (every
- * 50 ms awake, every 250 ms light-sleep timer wake), BOOT samples and the WPK1 test frames, and acts
+ * 50 ms awake, every 500 ms light-sleep timer wake), BOOT samples and the WPK1 test frames, and acts
  * on what it returns.
  *
  *   PWR short press (released before the 1 s IRQLEVEL)  -> sleep / wake

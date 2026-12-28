@@ -341,7 +341,7 @@ static void worker(void*unused){
    ESP_LOGI("home_live","LIVE_SAMPLE phase=%d http=%d valid=%d format=WLS4 count=%u level=%d flags=%u bytes=%u request_us=%lld sequence=%u",phase,status,sample.valid,sample.count,sample.valid?(int)sample.level:-1,sample.flags,sample.valid?(unsigned)(8+sample.count*10):0u,(long long)elapsed,sequence);
   }
   ++sequence;last_state=phase;last_level=level;
-  vTaskDelay(pdMS_TO_TICKS(off||helper_busy||phase==2?500:1500));
+  vTaskDelay(pdMS_TO_TICKS(off||helper_busy||phase==2?500:power_save_now().live_ms));
  }
 }
 void home_live_start(home_ui*s,SemaphoreHandle_t mutex){state=s;state_lock=mutex;assert(xTaskCreatePinnedToCore(worker,"home_live",16384,NULL,2,NULL,0)==pdPASS);}
