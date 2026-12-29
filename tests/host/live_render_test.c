@@ -21,9 +21,9 @@ int main(void){home_ui s={.page=SPARKLES,.live_now_us=100};s.input.scene.time=3;
   for(int k=0;k<2;k++){
    h.live=(live_state){.count=1,.ids={11},.valid=true,.received_us=100,.flags=LIVE_FLAG_MEASURED,.level=(uint8_t)(k?2:0)};h.live.idle[0]=!k;h.live.idle_count=(uint16_t)!k;
    for(int f=0;f<60;f++){h.input.scene.time+=.066f;for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=0;home_live_overlay(&h,p);}
-   for(int i=0;i<SPARKLES_PIXELS;i++)lit[k]+=p[i]!=0;
+   int x0=368,x1=0;for(int i=0;i<SPARKLES_PIXELS;i++)if(p[i]){int x=i%368;x0=x<x0?x:x0;x1=x>x1?x:x1;}lit[k]=(unsigned)(x1-x0+1);
   }
-  printf("bubble px idle=%u working=%u\n",lit[0],lit[1]);assert(lit[0]>=60&&lit[1]>=lit[0]*3/2);
+  printf("bubble width idle=%u working=%u px\n",lit[0],lit[1]);assert(lit[0]>=10&&lit[1]>=lit[0]*3/2);
   home_ui a=h,b=h;a.live.level=1;b.live.level=4;assert(!home_visual_equal(&a,&b));}
  /* User rule (2026-09-29): Session sparkle OFF = the Sparkles animation plays by itself (not linked to
   * Hermes), ON = it follows the Hermes session. Off must animate even with no feed at all. */

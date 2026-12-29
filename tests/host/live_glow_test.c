@@ -60,12 +60,32 @@ static int repaints(home_ui*s,int n){
   if(!home_visual_equal(s,&b)){r++;assert(home_render(s,p,SPARKLES_PIXELS));}}
  return r;
 }
+/* The scene keeps its pace for weeks: a minute of 10 ms steps is a minute, and time never runs back. */
+static void clock_keeps_pace(void){
+ const float from[]={0,1000,131072,262144,345600,1048576,2097152};
+ for(unsigned i=0;i<sizeof from/sizeof*from;i++){
+  sparkles_state s={.time=from[i]};float last=s.time;
+  for(int k=0;k<6000;k++){sparkles_advance(&s,.01f,0,0,0);assert(s.time>=last);last=s.time;}
+  assert(fabsf(s.time-from[i]-60)<.3f);
+ }
+}
+/* A pressed icon and a landing one look different from one at rest, and Home repaints for them. */
+static void press_is_seen(void){
+ static uint16_t rest[SPARKLES_PIXELS];
+ for(int tile=0;tile<HOME_TILES;tile++)for(int k=-1;k<=1;k+=2){
+  home_ui a=busy(tile,0,3.f,0);a.live.count=0;home_ui b=a;b.tile_pop=.06f*k;
+  assert(!home_visual_equal(&a,&b)&&home_visual_equal(&a,&a));
+  assert(home_render(&a,rest,SPARKLES_PIXELS)&&home_render(&b,p,SPARKLES_PIXELS));
+  int n=0;for(int i=0;i<SPARKLES_PIXELS;i++)n+=p[i]!=rest[i];
+  assert(n>2000);
+ }
+}
 static void still_again(void){
- for(int how=0;how<5;how++){
-  home_ui s=busy(0,0,500.f+100*how,2);s.connected=s.saved=true;s.pair.state=PAIR_ENROLLED_UNPAIRED;s.pair.live_http=200;s.pair.live_ok=true;
+ for(int how=0;how<6;how++){   /* 5: like 0, after four days awake, where a float clock would no longer take 10 ms steps */
+  home_ui s=busy(0,0,how==5?345600.f:500.f+100*how,2);s.connected=s.saved=true;s.pair.state=PAIR_ENROLLED_UNPAIRED;s.pair.live_http=200;s.pair.live_ok=true;
   s.phone.st.valid=true;s.phone.st.state=PH_AUTHORIZED;s.phone.st.flags=PHONE_FLAG_REQUIRED;s.input.stamp_us=1000000;s.live.received_us=s.live_now_us=1000000;
   assert(repaints(&s,60)==60&&sp_deep_n==s.live.count);
-  if(how==0){s.live.count=0;s.live.received_us+=900000000;}     /* the last session closed */
+  if(how==0||how==5){s.live.count=0;s.live.received_us+=900000000;}     /* the last session closed */
   if(how==1)s.live.received_us=s.live_now_us-LIVE_TTL_US;        /* the feed went stale */
   if(how==2)s.session_off=true;                                  /* switched off in Settings */
   if(how==3){s.live.count=0;s.live.received_us+=900000000;s.tile=1;assert(repaints(&s,60)==0);s.tile=0;}   /* while another tile showed */
@@ -113,6 +133,6 @@ static void provider_glow(void){
  }
 }
 int main(void){
- confined_to_tile();same_bubbles();still_again();wanders_per_session();provider_glow();
+ confined_to_tile();same_bubbles();still_again();clock_keeps_pace();press_is_seen();wanders_per_session();provider_glow();
  puts("Sessions: the tile shows the Deep page's bubbles, only inside its glass; glows wander per session in the provider colour: PASS");
 }

@@ -35,7 +35,7 @@
 
 #define HI_BOX 192          /* the icon box */
 #define HI_X 88             /* its frame position while the tile rests */
-#define HI_Y 108
+#define HI_Y 130            /* the glass in the middle of the screen: tiles carry no name */
 #define HI_PX (HI_BOX*HI_BOX)
 #define HI_CX 96.f          /* glass body centre in the box */
 #define HI_CY 94.f

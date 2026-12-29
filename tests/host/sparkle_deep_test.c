@@ -20,7 +20,14 @@ static void sessions(int working, int idle) {
   for (int i = 0; i < working + idle; i++) { s.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77; s.live.idle[i] = i >= working; }
 }
 static unsigned open_bubbles(void) { unsigned n = 0; for (unsigned i = 0; i < sp_deep_n; i++) n += sp_deep_b[i].gone < 0; return n; }
-static unsigned long mask_sum(void) { unsigned long n = 0; for (int i = 0; i < SP_MASK_PIXELS; i++) n += sp_mask[i]; return n; }
+/* What the bubbles changed in the last Deep frame: its green channel against the same water without them. */
+static uint8_t drawn[SPARKLES_PIXELS];
+static unsigned long mask_sum(void) {
+  static uint16_t bare[SPARKLES_PIXELS]; unsigned long sum = 0; int n = sp_deep_sprite_n;
+  sp_deep_sprite_n = 0; sp_deep_compose(bare, SPARKLES_W); sp_deep_sprite_n = n;
+  for (int i = 0; i < SPARKLES_PIXELS; i++) { drawn[i] = (uint8_t)abs(((px[i] >> 5) & 63) - ((bare[i] >> 5) & 63)); sum += drawn[i]; }
+  return sum;
+}
 static const sp_deep_bubble *bubble(uint64_t id) {
   for (unsigned i = 0; i < sp_deep_n; i++) if (sp_deep_b[i].key == sp_deep_key(id)) return &sp_deep_b[i];
   return NULL;
@@ -36,60 +43,91 @@ static void finger(int ms, bool down, int x, int y) {   /* polled every 10 ms, d
 }
 static void fresh(void) { memset(&f, 0, sizeof f); f.page = SPARKLES; home_sparkle_entry(&f); f.input.stamp_us = 1000000; f.live.valid = true; finger(500, false, 0, 0); }
 static void box(int *x0, int *y0, int *x1, int *y1) {
-  *x0 = SP_MW; *y0 = SP_MH; *x1 = *y1 = -1;
-  for (int y = 0; y < SP_MH; y++) for (int x = 0; x < SP_MW; x++) if (sp_mask[y * SP_MW + x] > 24) {
+  mask_sum(); *x0 = SPARKLES_W; *y0 = SPARKLES_H; *x1 = *y1 = -1;
+  for (int y = 0; y < SPARKLES_H; y++) for (int x = 0; x < SPARKLES_W; x++) if (drawn[y * SPARKLES_W + x] > 6) {
     if (x < *x0) *x0 = x;
     if (x > *x1) *x1 = x;
     if (y < *y0) *y0 = y;
     if (y > *y1) *y1 = y; }
+}
+static bool same_sprites(const sp_deep_sprite *a, int n) {
+  if (n != sp_deep_sprite_n) return false;
+  for (int i = 0; i < n; i++) { const sp_deep_sprite *b = &sp_deep_sprites[i]; if (a[i].cx != b->cx || a[i].cy != b->cy || a[i].R != b->R || a[i].amp != b->amp) return false; }
+  return true;
 }
 static void fizz(void) {
   /* A quick tap that starts and ends between two frames still makes bubbles: around the finger first, then rising. */
   fresh(); assert(mask_sum() == 0);
   finger(30, true, 184, 300); finger(90, false, 0, 0);
   int x0, y0, x1, y1; box(&x0, &y0, &x1, &y1); assert(x1 > x0 && y1 > y0);
-  assert(x0 * 2 > 184 - 80 && x1 * 2 < 184 + 80 && y0 * 2 > 300 - 80 && y1 * 2 < 300 + 60);
+  assert(x0 > 184 - 80 && x1 < 184 + 80 && y0 > 300 - 80 && y1 < 300 + 60);
   unsigned long early = mask_sum(); finger(300, false, 0, 0); unsigned long later = mask_sum(); assert(later > early);  /* they come loose one after another */
   finger(800, false, 0, 0); { int a0, b0, a1, b1; box(&a0, &b0, &a1, &b1); assert(a1 > a0 && b0 < y0 - 10); }
   finger(1600, false, 0, 0); assert(mask_sum() == 0);                                            /* and nothing stays */
   /* The same moment is the same picture, however it was reached; a hold streams more than a tap. */
-  fresh(); finger(30, true, 100, 260); home_ui a = f; finger(600, false, 0, 0); static uint8_t keep[SP_MASK_PIXELS]; memcpy(keep, sp_mask, sizeof keep); unsigned long tap = mask_sum();
-  f = a; for (int k = 0; k < 10; k++) finger(60, false, 0, 0); assert(!memcmp(keep, sp_mask, sizeof keep));
-  fresh(); for (int k = 0; k < 12; k++) finger(60, true, 100, 260); assert(mask_sum() > tap);
+  fresh(); finger(30, true, 100, 260); home_ui a = f; finger(600, false, 0, 0);
+  static sp_deep_sprite keep[SP_DEEP_SPRITES]; int kept = sp_deep_sprite_n; assert(kept > 4); memcpy(keep, sp_deep_sprites, (size_t)kept * sizeof *keep);
+  f = a; for (int k = 0; k < 10; k++) finger(60, false, 0, 0); assert(same_sprites(keep, kept));
+  f = a; finger(1500, false, 0, 0); int tap = sp_deep_sprite_n;
+  fresh(); for (int k = 0; k < 25; k++) finger(60, true, 100, 260);
+  printf("after 1.5 s: tap %d, hold %d bubbles\n", tap, sp_deep_sprite_n);
+  assert(sp_deep_sprite_n > tap && sp_deep_sprite_n <= 16);      /* more, but never a tangle of rims */
   /* A long drag never re-bursts its oldest point: from frame to frame at most a few bubbles come or go. */
   fresh(); int most = 0, before = 0;
   for (int k = 0; k < 90; k++) {
     int x = 184 + (int)(100 * cosf(k * .2f)), y = 240 + (int)(100 * sinf(k * .2f)); finger(20, true, x, y);
     sparkles_state *c = &f.input.scene; int n = 0; float now = c->time;
-    memset(sp_mask, 0, SP_MASK_PIXELS); n = sp_deep_fizz(c, now); assert(n <= SP_DEEP_FIZZ_MAX);
+    sp_deep_sprite_n = 0; n = sp_deep_fizz(c, now); assert(n <= SP_DEEP_FIZZ_MAX);
     if (k > 45 && abs(n - before) > most) most = abs(n - before);
     before = n;
   }
-  printf("drag: %d bubbles, at most %d come or go per frame\n", before, most); assert(before > 20 && most <= 6);
-  /* A stroke longer than the ring: the oldest point left in it is not a new touch, so it brings one bubble, not a burst. */
+  printf("drag: %d bubbles, at most %d come or go per frame\n", before, most); assert(before > 6 && before <= 30 && most <= 4);
+  /* A stroke longer than the ring: the oldest point left in it is not a new touch, so it brings one bubble at most. */
   { sparkles_state c = {0}; c.trail_count = SP_TRAIL_MAX; c.trail_next = 5;
-    for (int i = 0; i < SP_TRAIL_MAX; i++) c.trail[(5 + i) % SP_TRAIL_MAX] = (sp_trail_particle){100 + i, 300, 10 + i * .016f};
-    float now = 10 + SP_TRAIL_MAX * .016f; int n = sp_deep_fizz(&c, now); assert(n > 40 && n <= SP_TRAIL_MAX);
-    c.trail_count = 1; assert(sp_deep_fizz(&c, c.trail[4].born + .6f) == 18); }           /* a touch with nothing before it does burst */
-  /* A tap is seen at once: a quarter of a second on, large bubbles of other shapes than a circle are at the finger. */
-  fresh(); finger(30, true, 184, 300); finger(230, false, 0, 0); { printf("tap light %lu\n", (unsigned long)mask_sum()); assert(mask_sum() > 12000); }
+    for (int i = 0; i < SP_TRAIL_MAX; i++) c.trail[(5 + i) % SP_TRAIL_MAX] = (sp_trail_particle){100 + i, 300, i ? 99.f : 10.f};
+    sp_deep_sprite_n = 0; assert(sp_deep_fizz(&c, 10.72f) <= 1);
+    c.trail_count = 1; c.trail_next = 6; assert(sp_deep_fizz(&c, 10.72f) == 10); }           /* a touch with nothing before it does burst */
+  /* A tap is seen at once: a quarter of a second on, a large bubble is at the finger. */
+  fresh(); finger(30, true, 184, 300); finger(230, false, 0, 0);
+  { int big = 0; for (int i = 0; i < sp_deep_sprite_n; i++) { const sp_deep_sprite *b = &sp_deep_sprites[i]; big += b->R > 10 && b->amp > .8f && fabsf(b->cx - 184) < 50 && fabsf(b->cy - 300) < 50; }
+    assert(big >= 1 && mask_sum() > 1500); }
+  /* Room for each other: hardly any two clearly visible ones cross rims, in a tap, a hold and a drag. */
+  { int pairs = 0, crossed = 0;
+    for (int how = 0; how < 3; how++) { fresh();
+      for (int k = 0; k < 40; k++) {
+        finger(60, how ? true : k == 0, how == 2 ? 184 + (int)(90 * cosf(k * .3f)) : 184, 300);
+        for (int i = 0; i < sp_deep_sprite_n; i++) for (int j = 0; j < i; j++) { const sp_deep_sprite *a1 = &sp_deep_sprites[i], *b = &sp_deep_sprites[j];
+          if (a1->amp < .5f || b->amp < .5f) continue;
+          pairs++; crossed += hypotf(a1->cx - b->cx, a1->cy - b->cy) < (a1->R + b->R) * .95f; } } }
+    printf("rims crossed: %d of %d pairs\n", crossed, pairs); assert(pairs > 500 && crossed * 50 < pairs); }
+  /* And room for the sessions: a finger dragged through working ones hardly ever puts a bubble across their rims. */
+  { int pairs = 0, crossed = 0; fresh();
+    f.live.count = 6; f.live.level = 2; for (int i = 0; i < 6; i++) f.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77;
+    for (int k = 0; k < 60; k++) finger(60, false, 0, 0);
+    for (int k = 0; k < 120; k++) {
+      finger(60, true, 184 + (int)(130 * cosf(k * .11f)), 250 + (int)(110 * sinf(k * .17f)));
+      for (int i = 0; i < sp_deep_sprite_n; i++) for (int j = 0; j < sp_deep_sprite_n; j++) { const sp_deep_sprite *big = &sp_deep_sprites[i], *b = &sp_deep_sprites[j];
+        if (big->R <= SP_DEEP_FIZZ_BIG || b->R > SP_DEEP_FIZZ_BIG || big->amp < .5f || b->amp < .5f) continue;   /* a working session and anything smaller */
+        float d = hypotf(big->cx - b->cx, big->cy - b->cy);
+        pairs++; crossed += d < (big->R + b->R) * .95f; } }
+    printf("session rims crossed: %d of %d pairs\n", crossed, pairs); assert(pairs > 500 && crossed * 100 < pairs); }
   /* Sizes: the cloud is smaller than any session, the few large ones smaller than a working one. */
   for (uint32_t k = 1; k < 4000; k++) assert(sp_deep_radius(sp_hash(k), 0, 1) > SP_DEEP_FIZZ_R && sp_deep_radius(sp_hash(k), 1, 1) > SP_DEEP_FIZZ_BIG);
   puts("fizz: a tap, a hold and a drag stir bubbles that rise and are gone; same moment, same picture");
 }
 /* Five kinds of outline, each sampled over time: never round-only, never torn, always inside its own reach. */
 static void shapes(void) {
-  int seen[SP_DEEP_KINDS] = {0}; uint8_t full[SP_DEEP_RING_STEPS]; memset(full, 255, sizeof full);
+  int seen[SP_DEEP_KINDS] = {0}; static sp_deep_tone full[SP_DEEP_Q]; memset(full, 255, sizeof full); float dk;
   for (uint32_t i = 1; i < 260; i++) {
     uint32_t k = sp_hash(i); int kind = sp_deep_kind(k); seen[kind]++;
     float lo = 9, hi = 0;
     for (int q = 0; q < 12; q++) {
-      sp_deep_shape h = sp_deep_shape_of(k, q * .7f, 9, 0, q & 1 ? 1 : 0); assert(h.kind == kind && h.ext > 1 && h.ext < 1.95f);
+      sp_deep_shape h = sp_deep_shape_of(k, q * .7f, 20, 0, q & 1 ? 1 : 0); assert(h.kind == kind && h.ext > 1 && h.ext < 1.95f);
       float reach_lo = 9, reach_hi = 0;
       for (int a = 0; a < 48; a++) {
         float c = cosf(a * .1309f), s1 = sinf(a * .1309f), r = 0; int outside = 0;
         for (float t = 0; t <= h.ext + .1f; t += .02f) {
-          bool in = sp_deep_shade(&h, full, t * c, t * s1, 0, -1, 1e6f) > 0;
+          bool in = sp_deep_shade(&h, full, t * c, t * s1, 0, -1, &dk) > 0;
           if (in) { r = t; if (kind != SP_DEEP_PAIR) assert(!outside); } else outside = 1;   /* one piece along every ray */
         }
         assert(r > .3f && r < h.ext); reach_lo = fminf(reach_lo, r); reach_hi = fmaxf(reach_hi, r);
@@ -98,39 +136,90 @@ static void shapes(void) {
     }
     if (kind == SP_DEEP_OVAL) assert(lo > 1.15f);
     if (kind == SP_DEEP_CAP) {                          /* a dome: taller above its middle than below, and wide */
-      sp_deep_shape h = sp_deep_shape_of(k, 3, 9, 0, 0); float up = 0, down = 0, side = 0;
+      sp_deep_shape h = sp_deep_shape_of(k, 3, 20, 0, 0); float up = 0, down = 0, side = 0;
       for (float t = 0; t < h.ext; t += .01f) {
-        if (sp_deep_shade(&h, full, 0, -t, 0, -1, 1e6f) > 0) up = t;
-        if (sp_deep_shade(&h, full, 0, t, 0, -1, 1e6f) > 0) down = t;
-        if (sp_deep_shade(&h, full, t, 0, 0, -1, 1e6f) > 0) side = t; }
+        if (sp_deep_shade(&h, full, 0, -t, 0, -1, &dk) > 0) up = t;
+        if (sp_deep_shade(&h, full, 0, t, 0, -1, &dk) > 0) down = t;
+        if (sp_deep_shade(&h, full, t, 0, 0, -1, &dk) > 0) side = t; }
       assert(up > down * 1.05f && side > down * 1.15f);
     }
     if (kind == SP_DEEP_LUMP) assert(lo > 1.1f);
     if (kind == SP_DEEP_PAIR) assert(lo > 1.3f);
     assert(hi > 1.05f);                                 /* everything wobbles */
-    sp_deep_shape tiny = sp_deep_shape_of(k, 1, 1.6f, 0, 0); assert(tiny.kind != SP_DEEP_PAIR && fabsf(tiny.a3x) + fabsf(tiny.a3y) < .05f);
+    sp_deep_shape tiny = sp_deep_shape_of(k, 1, 3, 0, 0); assert(tiny.kind != SP_DEEP_PAIR && fabsf(tiny.a3x) + fabsf(tiny.a3y) < .05f);
   }
   /* The widest moment of every bubble, pushed by a finger: its soft edge still closes on all sides. */
   float widest = 0;
   for (uint32_t i = 1; i < 260; i++) {
     uint32_t k = sp_hash(i); sp_deep_shape top = {0};
-    for (int q = 0; q < 400; q++) { sp_deep_shape h = sp_deep_shape_of(k, q * .11f, 9, 0, 1); if (h.ext > top.ext) top = h; }
+    for (int q = 0; q < 400; q++) { sp_deep_shape h = sp_deep_shape_of(k, q * .11f, 20, 0, 1); if (h.ext > top.ext) top = h; }
     widest = fmaxf(widest, top.ext);
     sp_deep_shape far = top; far.ext += .05f;            /* look past the reach, which would cut an open one off */
     for (int a = 0; a < 180; a++) { float c = cosf(a * .0349f), s1 = sinf(a * .0349f);
-      assert(sp_deep_shade(&far, full, top.ext * c, top.ext * s1, 0, -1, 1e6f) <= 0); }
+      assert(sp_deep_shade(&far, full, top.ext * c, top.ext * s1, 0, -1, &dk) <= 0); }
   }
   printf("widest reach %.3f of a radius\n", widest);
   for (int q = 0; q < SP_DEEP_KINDS; q++) assert(seen[q] > 20);
   printf("shapes: %d ovals, %d domes, %d lumps, %d pairs, %d beads\n", seen[0], seen[1], seen[2], seen[3], seen[4]);
 }
 
+/* The frame is what a plain loop over every pixel and every bubble gives: blocks, rows and lists change nothing. */
+static void plain_reference(void) {
+  static uint16_t got[SPARKLES_PIXELS + 2], want[SPARKLES_PIXELS]; static const uint32_t bayer[4] = {0x05010400u, 0x03070206u, 0x04000501u, 0x02060307u};
+  got[SPARKLES_PIXELS] = got[SPARKLES_PIXELS + 1] = 0xA5A5; int split = 0;
+  for (uint32_t round = 0; round < 24; round++) {
+    sp_deep_sprite_n = 0; int n = round < 20 ? (int)round * 3 : SP_DEEP_SPRITES * 2;
+    for (int i = 0; i < n; i++) {                                         /* anywhere, over every edge, any size */
+      uint32_t k = sp_hash(round * 1000u + (uint32_t)i + 1); float R = 1 + 34 * sp_random(k) * sp_random(k + 1);
+      sp_deep_shape h = sp_deep_shape_of(k, round * .37f, R, sp_random(k + 2) < .3f ? .7f : 0.f, sp_random(k + 3));
+      sp_deep_put(-50 + 468 * sp_random(k + 4), -50 + 548 * sp_random(k + 5), R, .1f + sp_random(k + 6), &h, SP_DEEP_SUN_X, SP_DEEP_SUN_Y); }
+    assert(sp_deep_sprite_n <= SP_DEEP_SPRITES);
+    if (n > SP_DEEP_SPRITES) assert(sp_deep_sprite_n == SP_DEEP_SPRITES);      /* full, and not one more */
+    sp_deep_compose(got, SPARKLES_W);
+    static int order[SP_DEEP_SPRITES]; int m = 0;                       /* drawn from the highest top edge down, then as noted */
+    for (int y = 0; y < SPARKLES_H; y++) for (int i = 0; i < sp_deep_sprite_n; i++) if (sp_deep_sprites[i].y0 == y) order[m++] = i;
+    assert(m == sp_deep_sprite_n);
+    for (int y = 0; y < SPARKLES_H; y++) for (int x = 0; x < SPARKLES_W; x++) {
+      const uint8_t *top = sp_deep_grid + (y >> 2) * SP_DEEP_W, *below = top + ((y >> 1) & 1) * SP_DEEP_W; int c = x >> 2;
+      unsigned left = (unsigned)top[c] + below[c], v = (x >> 1) & 1 ? (left + top[c + 1] + below[c + 1]) >> 2 : left >> 1;
+      uint8_t p = (uint8_t)v;
+      for (int i = 0; i < m; i++) { const sp_deep_sprite *b = &sp_deep_sprites[order[i]]; int xa, xb;
+        if (!sp_deep_span(b, y, &xa, &xb) || x < xa || x > xb) continue;
+        float u = ((float)xa + .5f - b->cx) * b->inv; for (int q = xa; q < x; q++) u += b->inv;      /* the same running sum */
+        float dark, l = sp_deep_shade(&b->h, b->look, u, ((float)y + .5f - b->cy) * b->inv, b->sx, b->sy, &dark) * b->amp;
+        if (l <= 0 && dark <= 0) continue;
+        int t = p, a = l >= 255 ? 255 : (int)l; t -= (t * (int)(dark * b->amp)) >> 8; t += ((255 - t) * a + 128) >> 8; assert(t >= 0 && t <= 255); p = (uint8_t)t; }
+      want[y * SPARKLES_W + x] = sp_deep_pal[p + ((bayer[(y >> 1) & 3] >> (((x >> 1) & 3) * 8)) & 7)];
+    }
+    for (int i = 0; i < SPARKLES_PIXELS; i++) if (got[i] != want[i]) { printf("round %u: pixel %d,%d is %04x, plain %04x\n", round, i % SPARKLES_W, i / SPARKLES_W, got[i], want[i]); assert(0); }
+    if (round == 9) for (int y = 0; y < SPARKLES_H; y += 2) for (int x = 0; x < SPARKLES_W; x += 2) { const uint16_t *c = got + y * SPARKLES_W + x; split += c[0] != c[1] || c[0] != c[SPARKLES_W]; }
+    assert(got[SPARKLES_PIXELS] == 0xA5A5 && got[SPARKLES_PIXELS + 1] == 0xA5A5);
+  }
+  printf("compose == plain loop; %d cells hold detail finer than 2 px\n", split); assert(split > 1000);
+  sp_deep_sprite_n = 0; sp_deep_shape h = sp_deep_shape_of(1, 0, 9, 0, 0);
+  sp_deep_put(NAN, 9, 9, 1, &h, 0, 0); sp_deep_put(9, NAN, 9, 1, &h, 0, 0); sp_deep_put(9, 9, NAN, 1, &h, 0, 0); sp_deep_put(9, 9, 9, NAN, &h, 0, 0); sp_deep_put(-99, 9, 9, 1, &h, 0, 0);
+  assert(!sp_deep_sprite_n);
+}
+/* Glass, not a drawn ring: a thin bright rim, a darker band inside it, and a centre that shows the water. */
+static void glass(void) {
+  for (float R = 12; R <= 36; R += 3) {
+    sp_deep_shape h = {.kind = SP_DEEP_OVAL, .ext = 1.12f}; const sp_deep_tone *look = sp_deep_look(R); float dark, best = 0, at = 0, rim = 0, band = 0;
+    for (float t = 0; t < h.ext; t += .002f) { float l = sp_deep_shade(&h, look, 0, -t, 0, -1, &dark); if (l > best) { best = l; at = t; } if (dark > band) band = dark; }
+    for (float t = .8f; t < h.ext; t += .002f) rim += sp_deep_shade(&h, look, t, 0, 0, -1, &dark) > 45 ? .002f * R : 0;
+    assert(best > 200 && at > .85f && at < 1.02f && band > 60 && rim < .5f + R * .09f);
+    assert(sp_deep_shade(&h, look, 0, 0, 0, -1, &dark) < 16 && dark < 16);
+    float side = sp_deep_shade(&h, look, at, 0, 0, -1, &dark); assert(best > side * 1.8f);        /* brightest toward the sun */
+  }
+  puts("glass: thin rim, dark band inside, clear centre, lit from the sun");
+}
+
 int main(void) {
-  shapes();
+  s.page = SPARKLES; sp_deep_init();
+  shapes(); glass();
   s.page = SPARKLES; home_sparkle_entry(&s); assert(s.input.scene.style == SP_DEEP);
   /* No session: water and light only, whatever the finger does. */
   sessions(0, 0); run(1); assert(open_bubbles() == 0 && mask_sum() == 0);
-  assert(!sp_noise);                    /* Deep never allocates the noise water of Sea and Sunset */
+  assert(!sp_noise && !sp_mask);        /* Deep allocates neither the noise water nor the glint mask of Sea and Sunset */
   s.input.scene.strength = 1; run(.5f); assert(sp_deep_n == 0 && mask_sum() == 0); s.input.scene.strength = 0;
   /* The sun is at the top centre, the floor is dark. */
   assert(light(184, 56) > light(184, 430) && light(184, 56) > light(20, 430));
@@ -159,8 +248,10 @@ int main(void) {
   /* Kernels refuse short buffers without writing. */
   { uint8_t a[4] = {0}, o[4] = {9, 9, 9, 9}; uint16_t w[4] = {0}; uint32_t out[4] = {7, 7, 7, 7};
     assert(deep_light(w, 4, a, 3, a, 4, a, SP_DEEP_BEAMS, o, 4) == 1 && o[0] == 9);
-    assert(deep_row(a, 2, a, 2, a, 4, w, SP_DEEP_PAL, 0, out, 4) == 1 && out[0] == 7);
-    assert(deep_row(a, 4, a, 4, a, 3, w, SP_DEEP_PAL, 0, out, 3) == 1 && out[0] == 7); }
+    assert(deep_row(a, 2, a, 2, w, SP_DEEP_PAL, 0, out, 4) == 1 && out[0] == 7);
+    assert(deep_row(a, 4, a, 4, w, SP_DEEP_PAL, 0, out, 3) == 1 && out[0] == 7);
+    assert(deep_row(a, 4, a, 4, w, 4, 0, out, 4) == 1 && out[0] == 7); }
+  plain_reference();
   fizz();
   /* Crossfades to and from the other styles draw. */
   for (int k = 0; k < SP_STYLES + 1; k++) { home_sparkle_style(&s, 1); run(.8f); }

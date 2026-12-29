@@ -44,6 +44,7 @@ typedef struct {float time,x,y,strength,touch_x,touch_y,theme,gradient,contact_s
  /* Style Deep: the open sessions, one bubble each. Set only on the copy that is being drawn
   * (home_render.h), so they point into that frame's live_state. idle[i] = open but not working. */
  const uint64_t*bubble_ids;const uint8_t*bubble_idle;unsigned bubble_count;
+ float time_rest;                 /* seconds not yet in `time` (sparkles_advance) */
 } sparkles_state;
 typedef struct {float distance,x,y; unsigned steps;} sparkles_ray;
 typedef struct {float x,y,z;} sp_v3;
@@ -136,7 +137,9 @@ static inline sparkles_ray sparkles_trace(const sparkles_state*s,float u,float v
  return sp_trace(s,sp_rays[y*SPARKLES_GW+x]);
 }
 static inline void sparkles_advance(sparkles_state*s,float dt,float x,float y,int down){
- dt=fmaxf(0,dt);s->time+=dt;
+ /* A float clock loses 10 ms steps after three days awake (2^18 s) and would stand still: what a step does not add
+  * waits in time_rest, so the scene keeps its pace, in coarser steps. */
+ dt=fmaxf(0,dt);s->time_rest+=dt;float before=s->time;s->time+=s->time_rest;s->time_rest-=s->time-before;
  /* Reference touch moves the sun, not ripples. Spring-like easing is bounded. */
  float k=1.f-expf(-dt*5.f);if(dt==0 && down)k=1;
  s->x+=(sp_clamp(down?x:0,-1,1)-s->x)*k;s->y+=(sp_clamp(down?y:0,-1,1)-s->y)*k;
@@ -500,10 +503,10 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
  animated.contact_start=sp_visual_time(s->contact_start);s=&animated;
  /* Deep on its own is a separate, much smaller renderer; only a crossfade needs both. */
  int deep=s->style==SP_DEEP;
- if(deep||s->style_from==SP_DEEP){sp_mask_init();sp_deep_init();}
+ if(deep||s->style_from==SP_DEEP)sp_deep_init();
  if(deep&&(s->style_from==SP_DEEP||wall_time-s->style_at>=SP_STYLE_FADE)){
   SP_STAMP(0);sp_deep_water(wall_time);
-  SP_STAMP(1);memset(sp_mask,0,SP_MASK_PIXELS);sp_deep_bubbles(s,wall_time);
+  SP_STAMP(1);sp_deep_bubbles(s,wall_time);
   SP_STAMP(2);sp_deep_compose(out,stride);
   SP_STAMP(3);sp_direct_water_time=-1;return;
  }
@@ -552,7 +555,7 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
     at higher rates it simply reads as a denser shifting field of glints. */
  /* Sunset: the NEW style's lanterns from the swipe on (the palette crossfades underneath). */
  int style=sp_style_clamp(s->style);
- if(deep){sp_deep_bubbles(s,wall_time);goto composite;}  /* the session bubbles and the finger's fizz */
+ if(deep){sp_deep_bubbles(s,wall_time);goto composite;}  /* the session bubbles and the finger's fizz: drawn over the mix below */
  sp_deep_time=-1;  /* the next Deep frame starts with every bubble in place */
  float rotation=-6.2831853f/14*(.5f+.5f*sinf(s->time*.3f));
  float stretch=1+.6f*powf(fmaxf(sinf(s->time*3.14159265f),0),2);
@@ -661,6 +664,7 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
  composite:
  SP_STAMP(2);
  sp_composite(s,out,stride,water,previous,sp_style_mix(s,wall_time));
+ if(deep)sp_deep_over(out,stride,NULL,NULL);
  if(water){sp_direct_water_time=wall_time;++sp_direct_water_updates;}
  SP_STAMP(3);
 }

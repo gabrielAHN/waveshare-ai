@@ -71,7 +71,7 @@ typedef enum {
  TC_SCROLL,        /* chat scroll bar */
  TC_BOT_DOT,       /* Ask header: the other bots' dots */
  TC_HOME_BG,       /* Home background behind the tiles */
- TC_HOME_INK,      /* Home tile label + Material icon ink (HC_TEXT) */
+ TC_HOME_INK,      /* ink readable on every Home tile's paper (HC_TEXT); ready tiles have no words */
  TC_TILE_OFF_PAPER,/* a closed (Hermes-required) tile */
  TC_TILE_OFF_INK,
  TC_TILE_OFF_PILL, /* the tile's status pill */

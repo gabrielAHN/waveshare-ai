@@ -119,11 +119,11 @@ static void render(void){
  int sp=tile_of(SPARKLES);
  home_ui l=board();l.tile=sp;home_render(&l,A,SPARKLES_PIXELS);
  assert(A[200*368+18]==tile_paper(sp));                       /* not greyed out: its own shade */
- assert(count(A,32,388,340,418,HOME_TILE_OFF_PILL)>300);          /* the status pill */
- assert(count(A,32,388,340,418,HH_ORANGE)>0);                     /* the spinner head */
+ assert(count(A,32,346,340,376,HOME_TILE_OFF_PILL)>300);          /* the status pill */
+ assert(count(A,32,346,340,376,HH_ORANGE)>0);                     /* the spinner head */
  home_ui l2=l;l2.input.scene.time+=0.5f;assert(!home_visual_equal(&l,&l2));   /* spinner turns */
  home_ui on=board();live(&on,200,1);on.tile=sp;home_render(&on,B,SPARKLES_PIXELS);
- assert(count(B,32,388,340,418,HOME_TILE_OFF_PILL)==0);
+ assert(count(B,32,346,340,376,HOME_TILE_OFF_PILL)==0);
  /* A state change repaints even when nothing else moved. */
  home_ui off=on;live(&off,0,30);assert(!home_visual_equal(&on,&off));
  home_ui on2=on;on2.input.scene.time+=0.5f;

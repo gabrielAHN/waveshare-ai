@@ -117,36 +117,27 @@ static inline void home_live_star(uint16_t*p,int cx,int cy,int len,uint16_t col,
    p[y*368+x]=sp_blend565(p[y*368+x],col,a);
   }}
 }
+#define HOME_PILL_Y 346     /* why a tile is not ready, under its icon */
 /* The Sparkles tile's bubbles: the Deep page's own list and shapes (sparkles_deep.h), the page's area laid over the
  * glass, so opening the tile finds every bubble where it was. They follow the icon's pose in a swipe. */
-#define HOME_BUBBLE_SCALE (1.15f*HI_BODY/368.f)   /* a little larger than the page's scale: it is a small picture */
+#define HOME_BUBBLE_SCALE (1.2f*HI_BODY/368.f)   /* a little larger than the page's scale: it is a small picture */
+static bool home_tile_glass(int x,int y,const void*pose){return home_icon_inside(x,y,pose);}
 static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
  unsigned count=home_live_points(s);if((!count&&!sp_deep_n)||!home_live_tile_visible(s))return;   /* the last one still pops */
  int tile=home_tile_index(SPARKLES);
  home_icon_pose q=home_icon_pose_at((tile-s->tile)*368+s->drag_offset,tile==s->tile?s->tile_pop:0.f);
  float now=s->input.scene.time,crowd=sp_deep_crowd(count),k=(float)HI_BODY*q.scale,mid=q.cy+(HI_CY-HI_BOX*.5f)*q.scale,dim=1.f-q.fade*(1.f/32.f);
- uint16_t silver=sp_pack_lcd(243,250,255);
  sp_deep_step(s->live.ids,s->live.idle,count,now,crowd);
+ sp_deep_sprite_n=0;
  for(unsigned i=0;i<sp_deep_n;i++){
   const sp_deep_bubble*b=&sp_deep_b[i];float r=sp_deep_radius(b->key,b->work,crowd),px,py,a;
   sp_deep_place(b,now,r,&px,&py,&a);
   if(b->gone>=0){float u=b->gone*(1.f/SP_DEEP_POP);r*=1+.55f*u;a*=(1-u)*(1-u);}
-  float R=r*HOME_BUBBLE_SCALE*q.scale,cx=q.cx+(px*(1.f/368.f)-.5f)*k,cy=mid+(py*(1.f/448.f)-.5f)*k;a*=dim;
-  if(a<=.01f||R<1)continue;
-  sp_deep_shape h=sp_deep_shape_of(b->key,now,R,.4f*sp_deep_softness(b),0);   /* so small, a soft one would be lost */
-  const uint8_t*lut=sp_deep_lut(R);
-  float out=R*h.ext,inv=1.f/R,hs=fmaxf(.17f,.95f*inv),hk=1.f/(hs*hs),sx=q.cx-cx,sy=mid+HI_DEEP_SUN*q.scale-cy,sl=1.f/sqrtf(sx*sx+sy*sy+1.f);
-  int xa=(int)(cx-out),xb=(int)(cx+out)+1,ya=(int)(cy-out),yb=(int)(cy+out)+1;
-  xa=xa<0?0:xa;ya=ya<0?0:ya;xb=xb>367?367:xb;yb=yb>447?447:yb;sx*=sl;sy*=sl;
-  /* The glass is convex: with all four corners inside, every pixel between them is. */
-  bool within=home_icon_inside(xa,ya,&q)&&home_icon_inside(xb,ya,&q)&&home_icon_inside(xa,yb,&q)&&home_icon_inside(xb,yb,&q);
-  for(int y=ya;y<=yb;y++){uint16_t*row=p+y*368;float v=(y-cy)*inv;
-   for(int x=xa;x<=xb;x++){
-    float l=sp_deep_shade(&h,lut,(x-cx)*inv,v,sx,sy,hk)*a;
-    if(l<4.f||(!within&&!home_icon_inside(x,y,&q)))continue;   /* only inside the glass */
-    row[x]=sp_blend565(row[x],silver,l>=255.f?255u:(unsigned)l);
-   }}
+  float size=r*HOME_BUBBLE_SCALE*q.scale;
+  sp_deep_shape h=sp_deep_shape_of(b->key,now,size,.4f*sp_deep_softness(b),0);   /* so small, a soft one would be lost */
+  sp_deep_put(q.cx+(px*(1.f/368.f)-.5f)*k,mid+(py*(1.f/448.f)-.5f)*k,size,a*dim,&h,q.cx,mid+HI_DEEP_SUN*q.scale);
  }
+ sp_deep_over(p,368,home_tile_glass,&q);   /* only inside the glass */
 }
 static inline void home_live_overlay(const home_ui*s,uint16_t*p){
  if(s->page==HOME){home_tile_bubbles(s,p);return;}
@@ -1268,22 +1259,19 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
    /* One plugin row per tile (tile_plugins.h). A Hermes-required tile (Ask, Sensor) is drawn grey
     * while closed and a tap opens the fix (home_ui.h home_tap); a Hermes-optional tile (Sparkles)
     * keeps its colours and only shows its link state in the pill. */
-   const tile_plugin*tp=&home_tiles[i];
    tile_status st=sts[i];
-   bool off=st.blocks&&st.state!=TILE_ON;
    home_icon_put(p,i,x,&specs[i],paper,i==s->tile?s->tile_pop:0.f);
-   /* The name rides 1:1 with the finger, ahead of its icon, and is gone half a page out, so two names never mix. */
+   /* The icon says which service it is; only a tile that is not ready has words, centred below it. They ride 1:1 with
+    * the finger, ahead of the icon, and are gone half a page out, so two never mix. */
    unsigned gone=(unsigned)(abs(x)*64/368);if(gone>=32)continue;
 #define HOME_FADED(c) hi_mix565((c),hi_spread(paper),gone)
-   uint16_t ink=HOME_FADED(off?HOME_TILE_OFF_INK:HC_TEXT);
-   home_text(p,x+32,332,tp->name,3,ink);
    if(st.state!=TILE_ON&&st.label[0]){const char*why=st.label;bool loading=st.state==TILE_LOADING;
     /* "No Wi-Fi" / "Set up Hermes" / "Sign in" / "Hermes unavailable"; while loading a small spinner
      * leads "Joining Wi-Fi" / "Checking sign-in" / "Connecting to Hermes". */
-    int w=(int)strlen(why)*9+36+(loading?24:0);
-    home_rect(p,x+32,388,w,30,15,HOME_FADED(HOME_TILE_OFF_PILL));
-    if(loading)home_spinner(p,x+56,403,9,s->input.scene.time,HOME_FADED(HH_ORANGE),HOME_FADED(theme_c(TC_TILE_SPIN)));
-    home_text(p,x+50+(loading?24:0),395,why,1,HOME_FADED(HOME_TILE_OFF_INK));}
+    int w=(int)strlen(why)*9+36+(loading?24:0),px=x+(368-w)/2;
+    home_rect(p,px,HOME_PILL_Y,w,30,15,HOME_FADED(HOME_TILE_OFF_PILL));
+    if(loading)home_spinner(p,px+24,HOME_PILL_Y+15,9,s->input.scene.time,HOME_FADED(HH_ORANGE),HOME_FADED(theme_c(TC_TILE_SPIN)));
+    home_text(p,px+18+(loading?24:0),HOME_PILL_Y+7,why,1,HOME_FADED(HOME_TILE_OFF_INK));}
 #undef HOME_FADED
   }
  }

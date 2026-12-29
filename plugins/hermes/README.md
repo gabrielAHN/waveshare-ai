@@ -10,8 +10,8 @@ each selected profile's stock Gadget SDK gateway. It is the default plugin build
 These are firmware host renders with scripted placeholder activity, names and replies, not photos.
 Sparkles shows open/working sessions. It opens on **Deep**: sunlight falling through dark water with one
 bubble per open session, large and rising while the session works, small and still while it is idle. Touch the
-water and bubbles of every shape rise from your finger. The Sparkles tile on Home shows the same scene, small, with
-the same bubbles.
+water and bubbles of every shape rise from your finger, making room for each other. The Sparkles tile on Home shows
+the same scene, small, with the same bubbles. Home tiles carry no names, only a word when one is not ready.
 Swipe sideways for Sea (pictured) and Sunset. Ask holds for 400 ms, records 16 kHz PCM16, then carries the
 turn through the selected profile's stock SDK. The SDK remains the sole voice listener.
 

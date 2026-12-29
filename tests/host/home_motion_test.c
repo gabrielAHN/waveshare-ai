@@ -212,9 +212,9 @@ static void parallax(void) {
   /* The icon 100 px on: 80 px (0.8x) across, smaller and lower by its pose; the next one is on its way in. */
   s.drag_offset = -100; assert(home_render(&s, f1, N));
   home_icon_pose q = home_icon_pose_at(-100, 0);
-  assert(q.cx == 104.f && q.scale < .95f && q.scale > HI_FAR_SCALE && q.cy > 204.f && q.fade > 0 && q.fade < HI_FADE_MAX);
+  assert(q.cx == 104.f && q.scale < .95f && q.scale > HI_FAR_SCALE && q.cy > 226.f && q.fade > 0 && q.fade < HI_FADE_MAX);
   uint16_t paper = f1[50 * 368 + 184]; int x0 = 368, x1 = 0, y0 = 448, y1 = 0;
-  for (int y = 90; y < 320; y++) for (int x = 0; x < 200; x++) if (abs(((f1[y * 368 + x] >> 5) & 63) - ((paper >> 5) & 63)) > 8) {
+  for (int y = 90; y < 340; y++) for (int x = 0; x < 200; x++) if (abs(((f1[y * 368 + x] >> 5) & 63) - ((paper >> 5) & 63)) > 8) {
     if (x < x0) x0 = x;
     if (x > x1) x1 = x;
     if (y < y0) y0 = y;

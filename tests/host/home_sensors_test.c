@@ -441,7 +441,7 @@ int main(void) {
   s.phone_ha.st = both;
   home_render(&s, p, SPARKLES_PIXELS);
   save(dir, "8-home-tile");
-  assert(p[10 * 368 + 10] == tile_paper(2) && count_color(88, 108, 280, 300, tile_paper(2)) < 192 * 192 - 6000);  /* the glass icon covers the art box */
+  assert(p[10 * 368 + 10] == tile_paper(2) && count_color(88, 130, 280, 322, tile_paper(2)) < 192 * 192 - 6000);  /* the glass icon covers the art box */
   assert(!home_tile_disabled(&s, 1) && !home_tile_disabled(&s, 2));
   const phone_status hermes_only = {.valid = true, .state = PH_AUTHORIZED, .flags = PHONE_FLAG_REQUIRED, .name = "sam"};
   const phone_status refused = {.valid = true, .state = PH_REFUSED, .flags = PHONE_FLAG_REQUIRED, .name = "sam"};
@@ -450,8 +450,8 @@ int main(void) {
   memset(&s, 0, sizeof s); s.phone.st = out; s.phone_ha.st = out; s.tile = 2; s.connected = true; s.pair.state = PAIR_ENROLLED_UNPAIRED;
   assert(home_tile_disabled(&s, 1) && home_tile_disabled(&s, 2) && !home_tile_disabled(&s, 0) && !home_tile_disabled(&s, 3));
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "9-home-tile-signed-out");
-  assert(p[10 * 368 + 10] == HOME_TILE_OFF_PAPER && count_color(88, 108, 280, 300, HC_TEXT) == 0);
-  assert(count_color(40, 388, 160, 418, HOME_TILE_OFF_INK) > 100);                 /* "Sign in" */
+  assert(p[10 * 368 + 10] == HOME_TILE_OFF_PAPER && count_color(88, 130, 280, 322, HC_TEXT) == 0);
+  assert(count_color(130, 346, 238, 376, HOME_TILE_OFF_INK) > 100);                 /* "Sign in" */
   home_tap(&s, 184, 200);
   assert(s.page == SETTINGS && s.settings_tab == SETTINGS_HOME_ASSISTANT && s.phone_ha.showing && s.phone_ha.want_start);
   assert(!s.phone.showing && !s.phone.want_start);

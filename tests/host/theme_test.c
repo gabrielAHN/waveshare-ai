@@ -199,11 +199,11 @@ int main(void){
    label+=px[y*368+x]==theme_color_of(m,a,TA_ON);fill+=px[y*368+x]==theme_color_of(m,a,TA_FILL);}
   assert(label>300&&fill>label*4);
  }
- /* Home, every tile, Dark: black page, light labels, no leftovers; a closed tile stays readable */
+ /* Home, every tile, Dark: black page, no leftovers; a closed tile stays readable */
  for(int t=0;t<HOME_TILES;t++){
   home_ui s;working(&s);s.tile=t;s.theme_mode=THEME_DARK;assert(home_render(&s,px,SPARKLES_PIXELS));
-  assert(px[4*368+4]==0&&px[440*368+184]==0&&leftovers_outside(px,88,108,280,300)==0&&count565(px,theme_color_of(THEME_DARK,0,TC_HOME_INK))>200);
-  s.connected=false;s.saved=true;assert(home_render(&s,px,SPARKLES_PIXELS));assert(leftovers_outside(px,88,108,280,300)==0&&px[4*368+4]==0);  /* loading pills */
+  assert(px[4*368+4]==0&&px[440*368+184]==0&&leftovers_outside(px,88,130,280,322)==0);
+  s.connected=false;s.saved=true;assert(home_render(&s,px,SPARKLES_PIXELS));assert(leftovers_outside(px,88,130,280,322)==0&&px[4*368+4]==0);  /* loading pills */
  }
  /* Sensor page, Dark: black page, status hues kept (never the accent), no leftovers */
  {home_ui s;working(&s);s.page=SENSORS;s.input.stamp_us=now;s.sensors.attempts=1;s.sensors.http=200;
@@ -277,10 +277,10 @@ int main(void){
     assert(c>=4.5);
     seen[t]=theme_565(want);
     if(t>=HOME_TILES)continue;
-    /* drawn: the paper edge to edge (corners and the label row), the dark label on it */
+    /* drawn: the paper edge to edge (corners and below the icon), and no words on it */
     home_ui s;working(&s);s.tile=t;s.accent=(uint8_t)a;assert(home_render(&s,px,SPARKLES_PIXELS));
     assert(px[10*368+10]==seen[t]&&px[440*368+360]==seen[t]&&px[300*368+20]==seen[t]);
-    assert(count565(px,theme_color_of(THEME_LIGHT,a,TC_HOME_INK))>200);
+    for(int y=HI_Y+HI_BOX;y<448;y++)for(int x=0;x<368;x++)assert(px[y*368+x]==seen[t]);
    }
    for(int t=0;t<4;t++)for(int u=0;u<t;u++)assert(seen[t]!=seen[u]);   /* four different shades */
    for(int t=4;t<8;t++)assert(seen[t]==seen[t-4]);                       /* then they repeat */
