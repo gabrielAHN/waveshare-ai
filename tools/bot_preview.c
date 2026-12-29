@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
         if (a < BOT_RT_NAP) {   /* a trick (the games with the point, while Hermes works) */
           b.routine = a + 1; b.routine_s = u * bot_routine_len[a + 1];
           if (bot_trick_game(b.routine)) { b.mood = BOT_WORK; b.point = 1; }
-        } else if (a == 13) { b.run = f < 5 ? -1 : 1; b.run_s = f * .1f; }   /* the bot switch: left, then right */
+        } else if (a == 13) { b.run = true; b.run_s = f * .2f; b.face = f < 5 ? 0 : BOT_PI; }   /* the bot switch: left, then right */
         else if (a == 14) { b.mood = BOT_HAPPY; b.mood_t = u * BOT_CHEER_S; b.cheer_s = .001f + u * BOT_CHEER_S; }
         else if (a == 15) { b.wake_s = .001f + u * BOT_WAKE_S; b.wake_from = 1; }
         else if (a == 16) b.tap_s = .001f + u * BOT_TAP_S;

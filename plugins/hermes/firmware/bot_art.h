@@ -38,7 +38,7 @@
  * celebrates (a jump and a spin, then the happy wag);
  * error is sad (droopy ears, sad brows, a tear, tail down); disabled sleeps (Zz) in greys; loading
  * dozes in colour (eyes shut, a slow nod, Zz). A tap on him: ears perk, a little bounce and a heart; the hold arming: he leans in
- * (ears up, head down to listen); a command sent: a nod. The bot switch: pose.run, he runs in place. */
+ * (ears up, head down to listen); a command sent: a nod. The bot switch: pose.run, he gallops. */
 #include <math.h>
 #include <string.h>
 #include "soft_shapes.h"
@@ -65,8 +65,9 @@ typedef struct {
   float routine_s;
   float point;       /* the glowing point (the command he plays with while Hermes works): its size 0..1 */
   uint16_t accent;   /* its colour (the theme's accent; 0 = a warm orange) */
-  int run;           /* running in place for the bot switch: -1 to the left, +1 to the right, 0 not; run_s = its clock */
+  bool run;          /* the bot switch: he runs (the page moves him); run_s = the clock of his legs */
   float run_s;
+  float face;        /* turned this far to the other side: 0 = facing left, his own way, pi = right (the mirror image) */
   float idle_s, wake_s, wake_from;    /* nap after BOT_NAP_S quiet; waking from a nap wake_from deep */
   float cheer_s, tap_s, lean, nod_s;  /* celebrate, tap reaction, hold lean-in 0..1, the send nod */
   float breath_s;    /* seconds he has been still: breathing starts from rest (never meets another move) */
@@ -392,6 +393,7 @@ typedef struct {
   float dizzy;            /* the clock of the stars round his head (0: none) */
   float scratch;          /* a hind leg out to the side and up to his ear 0..1 */
   float ball_x, ball_y;   /* a game: the middle of the point, art cells as on screen (x: grid column, y: art row) */
+  float fly;              /* running: stretched out in the air 0..1 */
   int8_t hydrant;         /* rows of the hydrant that are out of the ground (0: none) */
   int8_t wave_x, wave_y;  /* the far front paw held up beside him: its top left cell (wave_y 0: the leg is down) */
   int8_t rolled, kick;    /* 1 on his side, 2 on his back; which pair of paws kicks out */
@@ -527,19 +529,23 @@ static inline void bot_work_loop(float t, bot_motion *o) {
   o->mouth = k >= 2 ? BOT_MOUTH_SMILE : BOT_MOUTH_W;
   if (k == 3) { o->mouth = BOT_MOUTH_OPEN; o->open = 1; }
 }
-/* Running in place (the app's running loop, four frames at 5 a second): a bounding gait, paws taking turns.
- * dir -1 = to the left (the way he is drawn), +1 = to the right (the mirror image). */
-static inline void bot_run_loop(float s, int dir, bot_motion *o) {
-  static const float jump[4] = {1.6f, .6f, 1.6f, .6f}, pl[4] = {1, 0, 0, 1}, pr[4] = {0, 1, 1, 0};
+/* Running (the app's running loop, four frames at 5 a second, drawn out into a gallop because here he really covers
+ * ground): he crouches, pushes off tall with his front paws up, flies stretched out with his ears up and his tail
+ * straight behind him, and lands on his front paws. To the left, the way he is drawn (bot_pose.face turns him). */
+static inline void bot_run_loop(float s, bot_motion *o) {
+  static const struct { float bow, stand, fly, jump, hy, ears, wag, droop; } gait[4] = {
+      {.0f, .0f, .0f, .0f, 1, 1, 0, .25f},        /* the crouch */
+      {.0f, .45f, .55f, 1.9f, 0, -1, .6f, .15f},  /* off: up on his hind legs, front paws reaching */
+      {.0f, .0f, 1.f, 3.2f, 1, -2, 1, .22f},      /* the flight: stretched, tail straight behind */
+      {.50f, .0f, .15f, .3f, -1, 0, 1, .15f}};    /* down on his front paws, head low, rump still up */
   const int k = bot_step(s * 5.f, 4);
   bot_motion_rest(o);
-  o->jump = jump[k]; o->paw_l = pl[k]; o->paw_r = pr[k];
-  o->bow = k & 1 ? .35f : .15f; o->by = k & 1 ? 0.f : -1.f;
-  o->hx = -1.f; o->hy = k & 1 ? 0.f : 1.f;
-  o->ear_f = o->ear_n = k & 1 ? 0.f : -1.f;
-  o->wag = k & 1 ? .9f : -.9f;
-  o->mouth = BOT_MOUTH_SMILE; o->brows = BOT_BROW_UP;
-  o->turn = dir > 0 ? BOT_PI : 0;
+  o->bow = gait[k].bow; o->fx.stand = gait[k].stand; o->fx.fly = gait[k].fly; o->jump = gait[k].jump;
+  o->hx = -1.f; o->hy = gait[k].hy;
+  o->ear_f = o->ear_n = gait[k].ears;
+  o->wag = gait[k].wag; o->droop = gait[k].droop;
+  o->brows = BOT_BROW_UP;
+  o->mouth = k == 1 || k == 2 ? BOT_MOUTH_OPEN : BOT_MOUTH_SMILE; o->open = k == 2;
 }
 static inline float bot_trick(int rt, float s, const bot_pose *b, bot_motion *o);  /* bot_tricks.h */
 /* One mood's motion at its clock mt (tricks, nap and celebrate included where they belong). */
@@ -682,8 +688,9 @@ static inline bot_motion bot_animate(const bot_pose *b) {
     bot_mix(&m, &a, bot_smooth(b->blend_t / BOT_BLEND_S));
   }
   bot_events(b, &m);
-  if (b->run) bot_run_loop(b->run_s, b->run, &m);   /* the bot switch: whatever the mood */
+  if (b->run) bot_run_loop(b->run_s, &m);   /* the bot switch: whatever the mood */
   else if (b->gaze > 0 && !m.fx.whole) m.turn += BOT_PI;   /* (a trick is mirrored whole when it is drawn) */
+  if (!m.fx.whole) m.turn += b->face;
   return m;
 }
 /* Screen px per cell across (a turn shows him squashed: 3/4, then 1/2 the width) and whether the
@@ -728,12 +735,18 @@ static const bot_body bot_stand = {
     {25.4f, 40.3f, 3.2f, 1.7f}, {26.6f, 36.4f, 2.2f, 4.f}, {11.8f, 40.2f, 2.6f, 1.7f}, {17.f, 40.2f, 3.1f, 1.7f},
     {17.6f, 23.2f, 14.6f, 13.1f}, {29.2f, 24.2f, 4.9f, 3.4f},
     {10, 31, 13, 39}, {15, 31, 19, 39}, -1, -1, -1.5f, -3.5f, 36};
-static inline void bot_body_mix(bot_body *o, float bow, float lie, float stand) {
-  const float *s = (const float *)&bot_sit, *b = (const float *)&bot_bow, *l = (const float *)&bot_lie, *u = (const float *)&bot_stand;
+/* Running only: stretched out in the air (bot_trick_fx.fly), front paws reaching, a hind leg behind him. */
+static const bot_body bot_fly = {
+    {17.f, 26.4f, 7.5f, 5.f}, {19.5f, 29.4f, 9.6f, 5.4f}, {27.8f, 28.4f, 6.4f, 5.2f}, {31.f, 30.8f, 4.2f, 3.8f},
+    {38.6f, 36.f, 3.f, 1.8f}, {35.2f, 33.8f, 3.4f, 2.2f}, {6.8f, 34.4f, 2.6f, 1.7f}, {9.4f, 36.8f, 2.9f, 1.7f},
+    {17.8f, 23.6f, 14.8f, 12.7f}, {28.8f, 23.4f, 4.6f, 3.2f},
+    {7, 33, 15, 35}, {10, 35, 19, 37}, -1, 0, 0, -3, 44};
+static inline void bot_body_mix(bot_body *o, float bow, float lie, float stand, float fly) {
+  const float *s = (const float *)&bot_sit, *b = (const float *)&bot_bow, *l = (const float *)&bot_lie, *u = (const float *)&bot_stand, *f = (const float *)&bot_fly;
   float *d = (float *)o;
-  for (int i = 0; i < BOT_BODY_FLOATS; i++) d[i] = s[i] + bow * (b[i] - s[i]) + lie * (l[i] - s[i]) + stand * (u[i] - s[i]);
+  for (int i = 0; i < BOT_BODY_FLOATS; i++) d[i] = s[i] + bow * (b[i] - s[i]) + lie * (l[i] - s[i]) + stand * (u[i] - s[i]) + fly * (f[i] - s[i]);
 }
-static inline void bot_body_at(bot_body *o, float bow, float lie) { bot_body_mix(o, bow, lie, 0); }
+static inline void bot_body_at(bot_body *o, float bow, float lie) { bot_body_mix(o, bow, lie, 0, 0); }
 /* Where his body and head sit this frame (cells, vs sitting at rest; the sprite's jump is separate):
  * whole cells -- the pixel-art frames. tuck = how far the far ear tucks in behind his cheek (lying). */
 static inline void bot_offsets(const bot_motion *m, const bot_body *B, int *bx, int *by, int *hx, int *hy, int *tuck) {
@@ -829,7 +842,7 @@ static inline void bot_draw_grid(bot_grid *g, const bot_pose *b, const bot_motio
   memset(g->p, 0, sizeof g->p);
   g->clipped = 0;
   bot_body B;
-  bot_body_mix(&B, m->bow, m->lie, m->fx.stand);
+  bot_body_mix(&B, m->bow, m->lie, m->fx.stand, m->fx.fly);
   uint8_t wear = dress->wear;
   bool shirt = bot_wears_shirt(wear);
   int bx, by, hx, hy, tuck;
@@ -1102,7 +1115,7 @@ static inline void bot_art_draw(uint16_t *p, const bot_pose *b) {
   if (b->run) {   /* running for the bot switch: only the run, whatever the mood or what he was doing */
     memset(&run, 0, sizeof run);
     run.look = b->look; run.cx = b->cx; run.cy = b->cy; run.u = b->u; run.t = b->t; run.mood = BOT_IDLE;
-    run.grey = b->grey; run.shadow = b->shadow; run.compact = b->compact; run.run = b->run; run.run_s = b->run_s;
+    run.grey = b->grey; run.shadow = b->shadow; run.compact = b->compact; run.run = true; run.run_s = b->run_s; run.face = b->face;
     b = &run;
   }
   bot_colors c = bot_colors_of(b);

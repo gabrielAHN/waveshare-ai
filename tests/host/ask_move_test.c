@@ -48,14 +48,27 @@ static void sideways(void) {
       assert(dir > 0 ? w.high <= 0 && w.low < -250 : w.low >= 0 && w.high > 250);   /* in from the other side, never past its place */
       assert(w.s > .5f && w.s < 1.f);
       /* he runs that way all along, and stands still before he has arrived for good */
-      int legs = 0, still = 0;
+      int legs = 0, still = 0, seen = 0;
+      float face = 0;
+      for (int i = 0; i < 30; i++) ask_move_tick(&n, 1e-4f, 300);
       while (n.phase != ASK_STILL) {
-        if (ask_move_tick(&n, .01f, 300)) ask_move_come(&n, 300);
+        const float was = n.legs, before = n.face; const bool came = n.phase == ASK_ARRIVE;
+        if (ask_move_tick(&n, .01f, 300)) { ask_move_come(&n, 300); continue; }
         if (n.phase == ASK_STILL) break;
         assert(!ask_move_flies(&n));
-        if (ask_move_runs(&n)) { assert(ask_move_runs(&n) == dir && !still); legs++; } else still++;
+        if (ask_move_runs(&n)) {
+          assert(ask_move_runs(&n) == dir && !still); legs++;
+          assert(n.legs - was >= .0099f * ASK_LEGS_MIN && n.legs - was <= .01f * ASK_LEGS_MAX + 1e-4f);   /* his legs go with the ground he covers */
+          seen |= 1 << ((int)(n.legs * 5) % 4);
+          if (came) assert(n.face == (dir > 0 ? ASK_PI : 0));   /* he comes in facing the way he runs */
+        } else still++;
+        assert(fabsf(n.face - before) < ASK_PI * .01f / ASK_TURN_S + 1e-3f);   /* he turns, he never flips */
+        if (n.face > face) face = n.face;
       }
-      assert(legs > 30 && still > 5 && still < 20);
+      assert(legs > 30 && still > 5 && still < 20 && seen == 15);
+      assert(dir > 0 ? face > 3.1f : face == 0);
+      for (int i = 0; i < 30; i++) assert(!ask_move_tick(&n, .01f, 300));
+      assert(n.phase == ASK_STILL && n.face == 0 && n.at == 0);   /* and stands as he always stands */
       printf("sideways %+d %s: %.2f s\n", dir, fast ? "fast" : "slow", (double)w.s);
     }
   /* a fast finger sends him off faster; no finger at all (USB, a command) starts from his place */

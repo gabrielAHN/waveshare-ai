@@ -362,7 +362,7 @@ static void scheduler(void) {
   CHECK(half > 0 && half < 1 && s.h.kot.point == 1, "work begins: the point %.2f then %.2f\n", half, s.h.kot.point);
   puts("scheduler: bags, games only while working, his own only idle, nothing while touched, dropped at once, cheer, the point");
 }
-/* 3. The run pose: in place, facing the way he runs (right = the mirror image), whatever the mood. */
+/* 3. The run pose: four steps, facing the way he runs (right = the mirror image, through turn frames), whatever the mood. */
 static void run_pose(void) {
   static bot_grid left, right;
   static const bot_mood moods[] = {BOT_IDLE, BOT_LISTEN, BOT_THINK, BOT_WORK, BOT_HAPPY, BOT_SAD, BOT_SLEEP};
@@ -370,14 +370,13 @@ static void run_pose(void) {
     for (int k = 0; k < 8; k++)
       for (int w = 0; w < WEARS; w++) {
         bot_pose b = pose_of(LOOK0 + w, chat, false);
-        b.run_s = k * .1f + .01f;
-        b.run = -1;
+        b.run = true; b.run_s = k * .2f + .01f; b.face = 0;
         bot_motion ml = bot_animate(&b);
         left = *grid_of(&b);
         int ox, oy;
         CHECK(!outside(&b, &ox, &oy), "run left chat=%d k=%d: outside the box at %d,%d\n", chat, k, ox, oy);
         check_cells(&left, b.look, NULL, "run left");
-        b.run = 1;
+        b.face = BOT_PI;
         bot_motion mr = bot_animate(&b);
         right = *grid_of(&b);
         CHECK(!outside(&b, &ox, &oy), "run right chat=%d k=%d: outside the box at %d,%d\n", chat, k, ox, oy);

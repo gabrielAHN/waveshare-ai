@@ -78,9 +78,11 @@ celebrates). Each trick starts and ends on his resting pose. The rolled and turn
 a shirt (striped or plain) on his body with sleeves on his front legs, the hood under his chin, down his
 back or bunched under his neck on his back, the collar where his neck is.
 
-**Running.** For the bot switch the page can set `bot_pose.run` (-1 running left, +1 right) with its own
-clock `run_s`: he runs in place (the app's running loop, facing that way, whatever his mood) while the
-page moves him.
+**Running.** Swipe to another bot and he gallops off the page, changes out of sight and gallops in from the
+other side in that bot's clothes (`ask_move.h`). The page moves him and sets `bot_pose.run`; `run_s` is the
+clock of his legs, which go with the ground he covers, and `face` turns him round (0 = facing left, pi =
+right) through turn frames, never with a flip. The run is the app's running loop drawn out into a gallop:
+crouch, push off, flight, landing, whatever his mood.
 
 **Nap.** After 2 minutes on the Ask page with no touch and no activity, he lies down with his head on
 his paws, closes his eyes, breathes slowly and lets Zz drift up. Any touch on the page, or any
