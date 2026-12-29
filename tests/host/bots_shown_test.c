@@ -177,11 +177,13 @@ static void ask(void) {
   assert(bots_show(&s.bots_off, &s.bots, 1, false));
   idle(&s, 100);
   assert(s.helper.shown == 5u && s.helper.bot == 0);
-  drag(&s, 300, 120, 150);
+  drag(&s, 300, 120, 150); idle(&s, 1200);
   assert(s.helper.bot == 2);                     /* Atlas is skipped */
-  drag(&s, 300, 120, 150);
-  assert(s.helper.bot == 2);                     /* the end */
-  drag(&s, 90, 270, 150);
+  drag(&s, 300, 120, 150); idle(&s, 1200);
+  assert(s.helper.bot == 0);                     /* after the last one the first again */
+  drag(&s, 90, 270, 150); idle(&s, 1200);
+  assert(s.helper.bot == 2);
+  drag(&s, 90, 270, 150); idle(&s, 1200);
   assert(s.helper.bot == 0);
   /* The bot in use is hidden: Ask moves to a neighbour that shows, and saves it. */
   home_ui u = board(3);

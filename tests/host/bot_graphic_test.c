@@ -148,14 +148,14 @@ static void press_hold_release(void) {
     /* A horizontal swipe that starts on the bot switches bots (never records). */
     sample(&s, true, (int)cx, (int)cy);
     for (int x = (int)cx; x > (int)cx - 56 && x > 0; x -= 8) sample(&s, true, x, (int)cy);  /* the compact bot sits near the left edge */
-    sample(&s, false, 0, 0);
+    sample(&s, false, 0, 0); idle(&s, 1200);
     assert(s.helper.bot == 1 && !s.helper.want_record);
   }
   /* Swipe from the top still starts a new chat on the same bot. */
   home_ui s = runnable("atlas");
   chat_history(&s);
   for (int i = 0; i <= 20; i++) sample(&s, true, 184, 30 + i * 10);
-  sample(&s, false, 0, 0);
+  sample(&s, false, 0, 0); idle(&s, 1200);
   assert(!s.helper.chat && !s.helper.log.used && s.helper.bot == 0);
   puts("press/hold/release on the graphic: arm 0.4 s, short = cancel, long = send, tap = nothing, swipe = next bot, top swipe = new chat");
 }
@@ -193,9 +193,9 @@ static void stop_by_tap(void) {
   /* Running shows Hermes' live phrase on the status row (and "Tap to stop" without one). */
   helper_view r; memset(&r, 0, sizeof r); r.chat = true; r.state = HV_RUNNING; strcpy(r.id, h.id);
   for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = fr2[i] = 0x0841;
-  helper_chat_controls(&r, fr, BOT_LOOK_HELPER, "");
+  helper_chat_info(&r, fr, BOT_LOOK_HELPER, "");
   helper_note(&r, "Searching the web");
-  helper_chat_controls(&r, fr2, BOT_LOOK_HELPER, "");
+  helper_chat_info(&r, fr2, BOT_LOOK_HELPER, "");
   helper_box row = {HELPER_CARD_X, HELPER_STATUS_Y, HELPER_CARD_X + HELPER_CARD_W, HELPER_STATUS_Y + HELPER_CARD_H};  /* the live card */
   assert(changed(fr, fr2, row) > 100 && !strcmp(helper_status(&r), "Searching the web"));
   r.note[0] = 0; assert(!strcmp(helper_status(&r), "Tap to stop"));
@@ -250,7 +250,7 @@ static void moods_and_looks(void) {
   helper_restore_bot(&s.helper, 1); idle(&s, 30);
   assert(home_render(&s, fr, SPARKLES_PIXELS));
   orbs_render(&s.helper.orbs, base); memcpy(fr2, base, sizeof base);
-  helper_render_overlay(&s.helper, fr2, HELPER_CHAT_CLIP, BOT_LOOK_GENERIC, ""); helper_shift(fr2, (int)s.helper.slide); helper_bot_header(fr2, &s.helper, "research");
+  helper_render_overlay(&s.helper, fr2, HELPER_CHAT_CLIP, BOT_LOOK_GENERIC, ""); helper_bot_header(fr2, &s.helper, "research");
   assert(changed(fr, fr2, b) == 0);
   /* disabled: a sleeping bot in greys (no warm accent), loading: dozing in colour */
   i.block = BR_EXHAUSTED; bot_only(fr, &i, 0);

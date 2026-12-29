@@ -127,18 +127,18 @@ static void conflicts_ask(void) {
   /* chat scrolling (older messages) in the chat, above the zone */
   s = with_chat(); s.helper.scroll_max = 500; path(&s, 184, 150, 184, 290, 10, 10000, 0); idle(&s, 100);
   assert(s.page == HELPER && s.helper.scroll > 0 && s.helper.cont && s.helper.chat);
-  /* the pull-up new chat, also when it starts in the zone (WGS1 1 starts at y 300) */
-  s = with_chat(); path(&s, 184, 280, 184, 150, 8, 10000, 0); idle(&s, 100);
-  assert(s.page == HELPER && new_chat(&s));
-  s = with_chat(); path(&s, 184, 330, 184, 180, 8, 10000, 0); idle(&s, 100);
-  assert(s.page == HELPER && new_chat(&s));
-  /* the top pull-down new chat (top band 72, released >= 190) */
-  s = with_chat(); path(&s, 184, 20, 184, 212, 12, 16000, 0); idle(&s, 300);
+  /* a drag up reads newer messages, also when it starts in the zone: never a new chat, never Home */
+  s = with_chat(); unsigned used = s.helper.log.used; path(&s, 184, 280, 184, 150, 8, 10000, 0); idle(&s, 600);
+  assert(s.page == HELPER && s.helper.cont && s.helper.log.used == used);
+  s = with_chat(); path(&s, 184, 330, 184, 180, 8, 10000, 0); idle(&s, 600);
+  assert(s.page == HELPER && s.helper.cont && s.helper.log.used == used);
+  /* the pull down from the top is the new chat (HELPER_TOP_BAND, HELPER_DOWN_PX) */
+  s = with_chat(); s.helper.scroll_max = 500; path(&s, 184, 20, 184, 212, 12, 16000, 0); idle(&s, 600);
   assert(s.page == HELPER && new_chat(&s));
   /* a bottom-edge pull is Home: nothing recorded, the chat kept */
-  s = with_chat(); unsigned used = s.helper.log.used; path(&s, bx, 440, bx, 224, 18, 10000, 0);
+  s = with_chat(); path(&s, bx, 440, bx, 224, 18, 10000, 0);
   assert(s.page == HOME && s.helper.log.used == used && !s.helper.want_record && s.helper.state == HV_DONE);
-  puts("C Ask: zone hold arms at the original down (400 ms), tap, Stop, swipes, scroll, pull-up, top pull");
+  puts("C Ask: zone hold arms at the original down (400 ms), tap, Stop, swipes, scroll, top pull");
 }
 static void conflicts_sparkles(void) {
   /* a still finger in the zone paints once it is classified (<= 150 ms); its first point is where the
@@ -448,9 +448,9 @@ static void notes_wgs1(void) {
     replay(&q, GESTURE_OPEN_ASK); idle(&q, 400);
     assert(q.page == HELPER && q.tile == 1 && q.helper.cont && q.helper.chat);
   }
-  /* WGS1 1 (page-owned pull-up from y 300) and 15 (top pull) are still new chats */
-  home_ui q = with_chat(); replay(&q, GESTURE_NEW); idle(&q, 100); assert(q.page == HELPER && new_chat(&q));
-  q = with_chat(); replay(&q, GESTURE_TOP_NEW); idle(&q, 100); assert(q.page == HELPER && new_chat(&q));
+  /* WGS1 1 (a drag up from y 300) reads newer messages; 15 (the pull from the top) is the new chat */
+  home_ui q = with_chat(); replay(&q, GESTURE_NEWER); idle(&q, 600); assert(q.page == HELPER && q.helper.cont && q.helper.chat);
+  q = with_chat(); replay(&q, GESTURE_TOP_NEW); idle(&q, 600); assert(q.page == HELPER && new_chat(&q));
   puts("I notes: HOME_PULL start wait_ms, HOME_GESTURE offset/speed/drag_ms/anim_ms, HOME_PULL end ms; WGS1 3/5/1/15");
 }
 #endif

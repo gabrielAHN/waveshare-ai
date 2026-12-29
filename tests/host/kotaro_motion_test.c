@@ -240,7 +240,7 @@ static void reactions(void) {
   s.helper.state = HV_IDLE;
   idle(&s, .5f);
   s.helper.memo[1].state = HV_DONE;
-  helper_select(&s.helper, 1, 0);
+  helper_select(&s.helper, 1);
   idle(&s, .1f);
   CHECK(s.helper.state == HV_DONE && !s.helper.kot.cheer_s, "a restored reply celebrates\n");
   /* tap: ears perk, a bounce, a heart */

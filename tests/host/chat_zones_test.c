@@ -1,15 +1,16 @@
 /* Continued talk: the chat bubbles and the controls (status row, the compact bot with its listening
- * pulse, working orbit and stop badge, and the listening level bars) must never paint the same pixel, in any state or
- * animation phase, with a full conversation on screen. Renders each part alone over the same orbs. */
+ * pulse, working orbit and stop badge, and the round mic in its light) must never paint the same pixel, in any state or
+ * animation phase, with a full conversation on screen. Renders each part alone over the same orbs. On its way to
+ * another chat (ask_move.h) the chat keeps clear of its own info row; what comes down is gone before the mic. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include "home_render.h"
 static uint16_t base[SPARKLES_PIXELS], chat[SPARKLES_PIXELS], ctl[SPARKLES_PIXELS], head[SPARKLES_PIXELS];
-static int shared(helper_view *h, int *row) {
+static int shared(helper_view *h, int *row, bool mic) {
   orbs_render(&h->orbs, base);
   memcpy(chat, base, sizeof base); helper_chat(chat, h, HELPER_CHAT_CLIP);
-  memcpy(ctl, base, sizeof base); helper_chat_controls(h, ctl, BOT_LOOK_CODING, "");
+  memcpy(ctl, base, sizeof base); helper_chat_info(h, ctl, BOT_LOOK_CODING, ""); if (mic) ask_draw_mic(ctl, h);
   memcpy(head, base, sizeof base); helper_bot_header(head, h, "Helper");
   int n = 0;
   for (int i = 0; i < SPARKLES_PIXELS; i++) {
@@ -38,13 +39,19 @@ int main(void) {
     helper_note(&h, cases[c].st == HV_ERROR ? "Could not reach Hermes" : "");
     h.reveal = (float)strlen(h.reply); h.user_in = h.bot_in = 1;
     h.level_milli = 1000;
-    for (int i = 0; i < HELPER_WAVE; i++) h.wave[i] = 250;  /* loudest bars */
-    for (int pull = 0; pull <= 90; pull += 90)
+    h.orbs.level = h.orbs.gather = 1;   /* the brightest light */
+    for (int way = 0; way < 4; way++)
       for (int scroll = 0; scroll <= 400; scroll += 200)
         for (int f = 0; f < 24; f++) {  /* orbit / halo / dots phases */
-          h.orbs.time = f * 0.137f; h.pull = pull; h.scroll = scroll;
-          int row = -1, n = shared(&h, &row);
-          if (n) { fprintf(stderr, "%s pull=%d scroll=%d f=%d: %d shared px, first at y=%d\n", cases[c].name, pull, scroll, f, n, row); return 1; }
+          h.orbs.time = f * 0.137f; h.scroll = scroll;
+          h.move = (ask_move){.phase = way ? ASK_DRAG : ASK_STILL, .down = way == 3, .at = way == 1 ? -9.f * f : (way == 2 ? 9.f * f : (way == 3 ? 6.f * f : 0))};
+          int row = -1, n = shared(&h, &row, !way);
+          if (n) { fprintf(stderr, "%s way=%d scroll=%d f=%d: %d shared px, first at y=%d\n", cases[c].name, way, scroll, f, n, row); return 1; }
+          if (way == 3) {   /* down: below the line where it is gone there is only light and the mic */
+            memcpy(chat, base, sizeof base); helper_render_overlay(&h, chat, HELPER_CHAT_CLIP, BOT_LOOK_CODING, "");
+            memcpy(ctl, base, sizeof base); ask_draw_mic(ctl, &h);
+            if (h.move.at >= 28) for (int i = HELPER_SINK_Y * 368; i < SPARKLES_PIXELS; i++) if (chat[i] != ctl[i]) { fprintf(stderr, "%s pulled %.0f px: the old chat shows at y=%d, by the mic\n", cases[c].name, (double)h.move.at, i / 368); return 1; }
+          }
           checked++;
         }
   }

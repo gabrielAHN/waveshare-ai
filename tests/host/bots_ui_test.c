@@ -17,6 +17,8 @@ static void drag(home_ui *s, int x0, int x1, int y) {
   sample(s, true, x1, y);
   sample(s, false, x1, y);
 }
+/* a swipe, and all that follows from it: he has left, the next one stands in his place */
+static void swipe_to(home_ui *s, int x0, int x1, int y) { drag(s, x0, x1, y); idle(s, 1200); assert(s->helper.move.phase == ASK_STILL); }
 static void hold_mic(home_ui *s, int ms) {  /* hold the bot graphic */
   float fx, fy, u; helper_bot_place(&s->helper, &fx, &fy, &u); int x = (int)fx, y = (int)fy;
   for (int i = 0; i < ms / 10; i++) sample(s, true, x, y);
@@ -53,42 +55,50 @@ static int differs(const uint16_t *a, const uint16_t *b, int x0, int y0, int x1,
 }
 
 int main(void) {
-  /* --- Swipe left/right cycles helper -> atlas -> coding, clamped with a rubber band at the ends. */
+  /* --- A swipe brings the next bot (helper -> atlas -> coding), and after the last one the first again. He leaves with
+   * the finger, is changed once, out of sight, and the next one comes in from the other side (ask_move.h). */
   home_ui s = runnable_home();
   assert(s.helper.bot == 0);
   drag(&s, 300, 120, 150);
-  assert(s.helper.bot == 1 && s.helper.state == HV_IDLE && !s.helper.want_record && s.helper.bot_save);
-  assert(s.helper.slide > 100);  /* the new bot slides in from the right */
+  assert(s.helper.move.phase == ASK_LEAVE && s.helper.move.dir == -1 && s.helper.move.at < -100);
+  assert(s.helper.bot == 0 && !s.helper.bot_save && helper_header_bot(&s.helper) == 1);   /* the name at the top is the next one's */
+  for (int n = 0; s.helper.bot == 0; n++) { sample(&s, false, 0, 0); assert(n < 60); }
+  assert(s.helper.bot == 1 && s.helper.move.phase == ASK_ARRIVE && s.helper.move.at > HELPER_BOT_X);   /* from the right */
+  assert(s.helper.state == HV_IDLE && !s.helper.want_record && s.helper.bot_save);
   idle(&s, 800);
-  assert(s.helper.slide == 0);
+  assert(s.helper.move.phase == ASK_STILL && s.helper.move.at == 0 && helper_header_bot(&s.helper) == 1);
+  swipe_to(&s, 300, 120, 150); assert(s.helper.bot == 2);
+  swipe_to(&s, 300, 120, 150); assert(s.helper.bot == 0);
+  swipe_to(&s, 60, 300, 150); assert(s.helper.bot == 2);
+  swipe_to(&s, 60, 300, 150); assert(s.helper.bot == 1);
+  swipe_to(&s, 60, 300, 150); assert(s.helper.bot == 0);
+  /* Under the swipe threshold: he goes back. */
   s.helper.bot_save = false;
-  drag(&s, 300, 120, 150);
-  assert(s.helper.bot == 2);
-  s.helper.bot_save = false;
-  /* Rubber band past the last bot: content follows at 1/3 (capped), springs back, no change. */
+  swipe_to(&s, 200, 170, 150);
+  assert(s.helper.bot == 0 && !s.helper.bot_save);
+  /* A touch while he leaves is meant for the one that comes: the change is made at once. */
+  drag(&s, 300, 120, 150); assert(s.helper.move.phase == ASK_LEAVE && s.helper.bot == 0);
+  sample(&s, true, 184, 200); assert(s.helper.bot == 1);
+  sample(&s, false, 184, 200); idle(&s, 1200); assert(s.helper.bot == 1 && s.helper.move.phase == ASK_STILL);
+  /* The only bot there is follows a third of the way (capped) and goes back: no change. */
+  s = runnable_home(); s.bots.data.count = 1; idle(&s, 50);
   sample(&s, true, 300, 150);
   for (int x = 300; x > 60; x -= 8) sample(&s, true, x, 150);
-  assert(s.helper.swiping && s.helper.slide < 0 && s.helper.slide >= -HELPER_NUDGE_PX);
+  assert(s.helper.swiping && s.helper.move.at < -20 && s.helper.move.at >= -HELPER_NUDGE_PX && helper_header_bot(&s.helper) == 0);
   sample(&s, false, 60, 150);
-  assert(s.helper.bot == 2 && !s.helper.bot_save && s.helper.slide < 0);
+  assert(s.helper.move.phase == ASK_BACK);
   idle(&s, 800);
-  assert(s.helper.slide == 0);
-  drag(&s, 60, 300, 150); drag(&s, 60, 300, 150);
-  assert(s.helper.bot == 0);
-  drag(&s, 60, 300, 150);
-  assert(s.helper.bot == 0);  /* clamped at the first bot */
-  /* Under the swipe threshold: springs back. */
-  drag(&s, 200, 170, 150);
-  assert(s.helper.bot == 0);
+  assert(s.helper.bot == 0 && !s.helper.bot_save && s.helper.move.phase == ASK_STILL);
   /* Mostly-vertical drags are not bot swipes. */
+  s = runnable_home();
   sample(&s, true, 200, 100); for (int y = 100; y < 300; y += 8) sample(&s, true, 205, y); sample(&s, false, 205, 300);
+  idle(&s, 1200);
   assert(s.helper.bot == 0);
 
   /* --- Swipe vs hold on the bot itself. */
   s = runnable_home();
-  drag(&s, HELPER_BOT_X + 30, HELPER_BOT_X - 90, HELPER_BOT_Y);  /* starts ON the bot, quick horizontal */
+  swipe_to(&s, HELPER_BOT_X + 30, HELPER_BOT_X - 90, HELPER_BOT_Y);  /* starts ON the bot, quick horizontal */
   assert(s.helper.bot == 1 && s.helper.state == HV_IDLE && !s.helper.want_record && !s.helper.want_send);
-  idle(&s, 600);
   /* A slow drift within the 12 px slop still records after 0.4 s. */
   sample(&s, true, HELPER_BOT_X, HELPER_BOT_Y);
   for (int i = 0; i < 45; i++) sample(&s, true, HELPER_BOT_X + i / 5, HELPER_BOT_Y);
@@ -96,7 +106,7 @@ int main(void) {
   /* While listening, horizontal travel never switches bots (and never slides the page). */
   for (int x = HELPER_BOT_X; x > HELPER_BOT_X - 120; x -= 8) sample(&s, true, x, HELPER_BOT_Y);
   for (int i = 0; i < 40; i++) sample(&s, true, HELPER_BOT_X - 120, HELPER_BOT_Y);
-  assert(s.helper.bot == 1 && !s.helper.swiping && s.helper.slide == 0 && s.helper.state == HV_LISTENING);
+  assert(s.helper.bot == 1 && !s.helper.swiping && s.helper.move.phase == ASK_STILL && s.helper.state == HV_LISTENING);
   sample(&s, false, HELPER_BOT_X - 120, HELPER_BOT_Y);
   assert(s.helper.state == HV_TRANSCRIBING && s.helper.want_send);
   /* Moving > 12 px before the arm delay cancels the arm: no recording at all. */
@@ -114,7 +124,7 @@ int main(void) {
   assert(s.page == HOME && s.helper.bot == 0);
   /* A horizontal drag in the retired lower third remains a bot swipe. */
   s = runnable_home();
-  drag(&s, 300, 100, 400);
+  swipe_to(&s, 300, 100, 400);
   assert(s.page == HELPER && s.helper.bot == 1);
 
   /* --- No switching while busy (listening / sending / running / stopping). */
@@ -124,7 +134,7 @@ int main(void) {
     s.helper.state = busy[k];
     s.helper.chat = true;
     drag(&s, 300, 60, 150);
-    assert(s.helper.bot == 0 && s.helper.slide == 0 && !s.helper.bot_save);
+    assert(s.helper.bot == 0 && s.helper.move.phase == ASK_STILL && !s.helper.bot_save);
     assert(!helper_swipe(&s.helper, HELPER_SWIPE_NEXT, 0) && s.helper.bot == 0);
   }
   s = runnable_home();
@@ -136,14 +146,14 @@ int main(void) {
   s = runnable_home();
   hold_mic(&s, 1200);
   done_command(&s, "helper question", "helper answer");
-  drag(&s, 300, 100, 150);
+  swipe_to(&s, 300, 100, 150);
   assert(s.helper.bot == 1 && !s.helper.transcript[0] && !s.helper.reply[0] && !s.helper.chat && s.helper.state == HV_IDLE);
   hold_mic(&s, 1200);
   done_command(&s, "atlas question", "atlas answer");
-  drag(&s, 100, 300, 150);
+  swipe_to(&s, 100, 300, 150);
   assert(s.helper.bot == 0 && !strcmp(s.helper.transcript, "helper question") && !strcmp(s.helper.reply, "helper answer"));
   assert(s.helper.chat && s.helper.state == HV_DONE && !helper_revealing(&s.helper) && s.helper.bot_in == 1.f);
-  drag(&s, 300, 100, 150);
+  swipe_to(&s, 300, 100, 150);
   assert(!strcmp(s.helper.reply, "atlas answer") && !s.helper.id[0]);
   /* A stale result for another command id never lands on the restored bot. */
   voice_command late = {.status = VOICE_RUNNING};
@@ -155,11 +165,11 @@ int main(void) {
   /* --- Persisted selection: restore sets the index without animation or a save request. */
   s = runnable_home();
   helper_restore_bot(&s.helper, bots_restore(2));
-  assert(s.helper.bot == 2 && s.helper.slide == 0 && !s.helper.bot_save && s.helper.orbs.tint == 2);
+  assert(s.helper.bot == 2 && s.helper.move.phase == ASK_STILL && !s.helper.bot_save && s.helper.orbs.tint == 2);
   helper_restore_bot(&s.helper, bots_restore(9));
   assert(s.helper.bot == 0);
   /* The worker persists whenever a swipe commits (bot_save), exactly once per change. */
-  drag(&s, 300, 100, 150);
+  swipe_to(&s, 300, 100, 150);
   assert(s.helper.bot_save && s.helper.bot == 1);
 
   /* --- Disabled mic: no quota / sign-in / plugin update block recording (touch AND the USB hook). */
@@ -168,13 +178,13 @@ int main(void) {
     s = runnable_home();
     bool avail = reasons[k] == BR_UNLABELLED;
     s.bots.data = frame3(true, BR_NONE, avail, reasons[k], true, BR_NONE, 7800);
-    drag(&s, 300, 100, 150);
+    swipe_to(&s, 300, 100, 150);
     assert(s.helper.bot == 1 && s.helper.block == reasons[k]);
     hold_mic(&s, 1500);
     assert(s.helper.state == HV_IDLE && !s.helper.want_record && !s.helper.want_send);
     assert(helper_command(&s.helper, t, HELPER_CMD_PRESS) && s.helper.state == HV_IDLE && !s.helper.want_record);
     /* Swiping to an available bot re-enables the mic. */
-    drag(&s, 300, 100, 150);
+    swipe_to(&s, 300, 100, 150);
     assert(s.helper.bot == 2 && s.helper.block == BR_NONE);
     hold_mic(&s, 1200);
     assert(s.helper.state == HV_TRANSCRIBING && s.helper.want_send);
@@ -211,7 +221,7 @@ int main(void) {
           s = runnable_home();
           helper_restore_bot(&s.helper, bot);
           s.helper.state = (helper_state)st; s.helper.chat = chat; s.helper.block = (unsigned char)blk;
-          s.helper.slide = (float)((bot - 1) * 150);
+          s.helper.move = (ask_move){.phase = bot == 1 ? ASK_STILL : ASK_DRAG, .down = bot == 2 && blk % 2, .at = (float)((bot - 1) * 150)};
           strcpy(s.helper.transcript, "a question"); strcpy(s.helper.reply, "an answer that wraps onto more than one line of the bubble");
           s.helper.reveal = 20;
           assert(home_render(&s, a + 1, SPARKLES_PIXELS));
@@ -256,13 +266,14 @@ int main(void) {
         assert(R >= G - 10 && G >= B - 10 && R >= 200);
       }
   }
-  /* Slide transition shifts the content; the fixed header does not move. */
+  /* On the way to another bot the chat moves; the light, the name at the top and the mic do not. */
   s = runnable_home();
   assert(home_render(&s, b, SPARKLES_PIXELS));
-  s.helper.slide = 120;
+  s.helper.move = (ask_move){.phase = ASK_DRAG, .at = 120};
   assert(home_render(&s, c, SPARKLES_PIXELS));
-  assert(differs(b, c, 0, 100, 368, 400) > 5000);
+  assert(differs(b, c, 0, 100, 368, HELPER_BOT_TEXT_Y + 20) > 5000);
+  assert(!differs(b, c, 0, 0, 368, HELPER_DOTS_Y + 10) && !differs(b, c, 0, ASK_ROW_CY - ASK_GLOW_R, 368, 448));
   free(a); free(b); free(c);
-  puts("bot swipe (clamp, rubber band, slide), swipe-vs-hold, busy lock, per-bot memory, NVS restore, mic gate (no quota/sign-in/plugin), layout: PASS");
+  puts("bot swipe (he leaves, the next one comes, round and round; the only one stays), swipe-vs-hold, busy lock, per-bot memory, NVS restore, mic gate (no quota/sign-in/plugin), layout: PASS");
   return 0;
 }

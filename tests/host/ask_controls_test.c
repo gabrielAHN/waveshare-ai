@@ -92,19 +92,18 @@ static int zones(void) {
               memset(&h, 0, sizeof h);
               h.nbots = 3; h.chat = chat; h.cont = chat;
               set_state(&h, cases[c].st, cases[c].block);
-              h.level_milli = (unsigned)lv; h.orbs.time = f * 0.31f; h.orbs.level = lv / 1000.f;
-              for (int i = 0; i < HELPER_WAVE; i++) h.wave[i] = 250;
+              h.level_milli = (unsigned)lv; h.orbs.time = f * 0.31f; h.orbs.level = lv / 1000.f; h.orbs.gather = cases[c].st == HV_LISTENING;
               for (int i = 0; i < steps; i++) { char s[40]; snprintf(s, sizeof s, "Reading file number %d of the project", i + 1); ask_steps_push(&h.steps, s); }
               if (cases[c].st == HV_ERROR) helper_note(&h, "Could not reach Hermes");
               if (cases[c].st == HV_LISTENING) h.holding = true;
               for (int i = 0; i < SPARKLES_PIXELS; i++) base[i] = 0x2104;
-              /* three layers: bot, control row, caption / card (+ the level bars in the welcome layout) */
+              /* three layers: bot, control row, caption / card */
               for (int k = 0; k < 3; k++) memcpy(layer[k], base, sizeof base);
               helper_draw_bot(layer[0], &h, BOT_LOOK_HELPER);
               ask_draw_mic(layer[1], &h);
               if (chat) ask_draw_card(layer[2], &h, helper_status(&h)[0] ? helper_status(&h) : "Hold the mic to talk", HH_TEXT);
-              else if (cases[c].block) { helper_block_text bt = helper_block_lines(&h, "resets in 2h 00m"); helper_welcome_blocked(layer[2], &bt); }
-              else { ask_caption(layer[2], 184, HELPER_BOT_TEXT_Y - 6, "Hold the mic to talk to Hermes", HH_TEXT); if (cases[c].st == HV_LISTENING) helper_side_wave(layer[2], &h, HELPER_BOT_Y, HELPER_WAVE_GAP_BIG, 6); }
+              else if (cases[c].block) { helper_block_text bt = helper_block_lines(&h, "resets in 2h 00m"); helper_welcome_blocked(layer[2], 0, 0, &bt); }
+              else ask_caption(layer[2], 184, HELPER_BOT_TEXT_Y - 6, "Hold the mic to talk to Hermes", HH_TEXT);
               int my, mnx, mxx;
               for (int k = 0; k < 3; k++) {
                 int n = diff_count(layer[k], &my, &mnx, &mxx);

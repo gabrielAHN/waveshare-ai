@@ -12,8 +12,8 @@ static inline void gesture_replay(home_ui*ui,unsigned g,int64_t*clock){
   /* 15: the top pull, from the top band down to the centre = new chat */
   for(int k=0;k<=12;k++){home_sample(ui,t,true,184,20+16*k);t+=16000;}
   home_sample(ui,t,false,0,0);   /* released with no point, like the panel */
- }else if(g==GESTURE_NEW||g==GESTURE_OLDER){
-  /* 1: pull the newest message up = new chat; 2: drag the chat down = older messages */
+ }else if(g==GESTURE_NEWER||g==GESTURE_OLDER){
+  /* 1: drag the chat up = newer messages; 2: drag it down = older ones */
   int y0=g==GESTURE_OLDER?140:300,y1=g==GESTURE_OLDER?300:140;
   for(int k=0;k<=8;k++){home_sample(ui,t,true,184,y0+(y1-y0)*k/8);t+=10000;}
   home_sample(ui,t,false,184,y1);

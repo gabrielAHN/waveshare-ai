@@ -62,7 +62,7 @@ typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, 
  * starts recording after HELPER_ARM_US. A drag never records; its first px settle what it is:
  *  - sideways: another bot (let go past HELPER_SWIPE_PX), the last one followed by the first. With only
  *    one bot on the page it just gives a little (rubber band);
- *  - down, from the top of the page or where nothing older is left to read: a new chat (let go past
+ *  - down, from the top of the page or on one with nothing to scroll: a new chat (let go past
  *    HELPER_DOWN_PX);
  *  - up or down in a longer chat: reading back. What the page does then: ask_move.h. */
 #define HELPER_ARM_US (400LL * 1000)
@@ -470,10 +470,11 @@ static inline int helper_header_bot(const helper_view *h) {
   int to = helper_turn_bot(h, h->tdx < 0 ? 1 : -1);
   return to < 0 ? h->bot : to;
 }
-/* A drag down pulls a new chat when it can mean nothing else: from the top of the page, or where no older message
- * is left to read. Never from the control row (from there it goes Home). */
+/* A drag down pulls a new chat when it can mean nothing else: from the top of the page, or anywhere on a page with
+ * nothing to scroll. In a longer chat it reads back, so one flick too many there never costs the chat. Never from
+ * the control row (from there it goes Home). */
 static inline bool helper_can_pull(const helper_view *h) {
-  return helper_can_switch(h) && h->ty0 < ASK_SIDE_Y && (h->ty0 < HELPER_TOP_BAND || !h->chat || h->scroll >= h->scroll_max);
+  return helper_can_switch(h) && h->ty0 < ASK_SIDE_Y && (h->ty0 < HELPER_TOP_BAND || !h->chat || h->scroll_max <= 0);
 }
 
 /* The voice over the room, 0..1. A reading (voice_wire.h) is loudness in dB, so a quiet room has one too, and

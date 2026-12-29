@@ -4,8 +4,8 @@
  * thresholds, conflicts, linked geometry, notes, WGS1 3) and home_blob_test.c (pixels); here:
  *  - Opening a tile: the page slides up over Home (ease-out, 220 ms); a touch ends a slide at once.
  *  - Bottom rows: the reserved 28 px strip takes no page tap; Home's own carousel remains unchanged.
- *  - Ask: the pull DOWN from the top band (y < 72, released at y >= 190) starts a new chat, as does
- *    the pull-up from the newest message; USB WGS1 15 replays the top pull.
+ *  - Ask: the pull DOWN from the top band (y < 72; anywhere, when there is nothing to scroll) by 110 px or
+ *    more starts a new chat; USB WGS1 15 replays it.
  *  - Home carousel: 1:1 drag, 0.35x rubber band past the ends, flick (>= 0.35 px/ms over the last 80 ms
  *    and >= 24 px) = one tile, else the nearest tile; the settle lasts 120..300 ms by distance and
  *    starts at the finger's speed; the tiles move as pages, 1:1, translation only.
@@ -80,36 +80,37 @@ static void bottom_taps(void) {
   }
   puts("C bottom rows: reserved strip takes no Sensor/Settings/Home-card tap");
 }
-/* ---- E. Ask: the top pull (y < 72, released at y >= 190) is a new chat again; so is the pull-up. ---- */
+/* ---- E. Ask: the pull down is a new chat: from the top band (y < 72), or anywhere with nothing to scroll. ---- */
 static void ask_new_chat(void) {
   home_ui s = with_chat();
-  path(&s, 184, 40, 184, 230, 12, 16000, 0); idle(&s, 300);       /* from inside the 72 px top band */
+  path(&s, 184, 40, 184, 230, 12, 16000, 0); idle(&s, 600);       /* from inside the 72 px top band */
   assert(s.page == HELPER && new_chat(&s) && s.helper.bot == 0);
-  s = with_chat(); path(&s, 184, 20, 184, 212, 12, 16000, 0); idle(&s, 300);
-  assert(s.page == HELPER && new_chat(&s));
-  s = with_chat(); path(&s, 184, 71, 184, 191, 12, 16000, 0); idle(&s, 300);
-  assert(s.page == HELPER && new_chat(&s));                        /* the band's last row, to y 191 */
-  /* nothing until the release, and a short pull (not down to y 190) keeps the chat */
+  s = with_chat(); s.helper.scroll_max = 500; path(&s, 184, 20, 184, 212, 12, 16000, 0); idle(&s, 600);
+  assert(s.page == HELPER && new_chat(&s));                        /* a long chat too */
+  s = with_chat(); s.helper.scroll_max = 500; path(&s, 184, 71, 184, 191, 12, 16000, 0); idle(&s, 600);
+  assert(s.page == HELPER && new_chat(&s));                        /* the band's last row */
+  /* nothing until the release, and a short pull (under 110 px) keeps the chat */
   s = with_chat(); unsigned used = s.helper.log.used;
   hold_path(&s, 184, 20, 184, 212, 12, 16000, 0);
-  assert(chat_kept(&s, used));
-  lift(&s); assert(new_chat(&s));
-  s = with_chat(); path(&s, 184, 20, 184, 180, 12, 16000, 10); idle(&s, 300);
-  assert(s.page == HELPER && chat_kept(&s, used));
-  /* a drag that starts below the band scrolls the chat (older messages), never a new chat */
-  s = with_chat(); path(&s, 184, 72, 184, 262, 12, 16000, 0); idle(&s, 300);
-  assert(s.page == HELPER && chat_kept(&s, used));
-  /* a top pull that drifts sideways is not a new chat */
-  s = with_chat(); for (int k = 0; k <= 12; k++) sample(&s, true, 184 + 14 * k, 20 + 8 * k);
-  lift(&s); idle(&s, 300);
-  assert(s.page == HELPER && s.helper.cont && s.helper.log.used == used);
-  /* the bottom-edge UP Home pull keeps the chat */
+  assert(chat_kept(&s, used) && s.helper.pulling && s.helper.move.at > 60 && s.helper.move.ready > 0);
+  lift(&s); idle(&s, 600); assert(new_chat(&s));
+  s = with_chat(); path(&s, 184, 20, 184, 128, 12, 16000, 10); idle(&s, 600);
+  assert(s.page == HELPER && chat_kept(&s, used) && s.helper.move.phase == ASK_STILL);
+  /* below the band: a chat with older messages scrolls, one with nothing to scroll is pulled */
+  s = with_chat(); s.helper.scroll_max = 500; path(&s, 184, 72, 184, 262, 12, 16000, 0); idle(&s, 600);
+  assert(s.page == HELPER && chat_kept(&s, used) && s.helper.scroll > 0);
+  s = with_chat(); path(&s, 184, 72, 184, 262, 12, 16000, 0); idle(&s, 600);
+  assert(s.page == HELPER && new_chat(&s));
+  /* a drag from the top band that goes mostly sideways is a bot swipe: the chat it leaves is kept */
+  s = with_chat(); for (int k = 0; k <= 12; k++) sample(&s, true, 184 - 14 * k, 20 + 8 * k);
+  lift(&s); idle(&s, 1200);
+  assert(s.page == HELPER && s.helper.bot == 1 && s.helper.memo[0].cont && s.helper.memo[0].log.used == used);
+  /* the bottom-edge UP Home pull keeps the chat, and so does any drag up in it */
   s = with_chat(); path(&s, 184, 440, 184, 224, 18, 10000, 0); idle(&s, 600);
   assert(s.page == HOME && chat_kept(&s, used));
-  /* the pull-up from the newest message is still a new chat */
-  s = with_chat(); path(&s, 184, 280, 184, 150, 8, 10000, 0); idle(&s, 100);
-  assert(s.page == HELPER && new_chat(&s));
-  puts("E Ask: top pull = new chat (band 72, release >= 190); pull-up = new chat; the Home pull = Home");
+  s = with_chat(); path(&s, 184, 280, 184, 100, 8, 10000, 0); idle(&s, 600);
+  assert(s.page == HELPER && chat_kept(&s, used));
+  puts("E Ask: the pull from the top (band 72, 110 px) = new chat, anywhere with nothing to scroll; up never; the Home pull = Home");
 }
 /* ---- G. Carousel: 1:1, rubber band 0.35x, flick, nearest, settle 120..300 ms from the finger. ---- */
 static void carousel(void) {
@@ -402,16 +403,13 @@ static void wgs1(void) {
     replay(&s, GESTURE_OPEN_ASK); idle(&s, 400);
     assert(s.page == HELPER && s.tile == 1 && home_layer_rest(&s) && s.helper.cont && s.helper.chat);  /* WGS1 5 */
   }
-  home_ui s = with_chat(); replay(&s, GESTURE_NEW); idle(&s, 100);
-  assert(s.page == HELPER && new_chat(&s));                                          /* WGS1 1 */
-  s = with_chat(); replay(&s, GESTURE_TOP_NEW); idle(&s, 100);
+  home_ui s = with_chat(); unsigned used = s.helper.log.used; replay(&s, GESTURE_NEWER); idle(&s, 600);
+  assert(s.page == HELPER && chat_kept(&s, used));                                   /* WGS1 1 */
+  s = with_chat(); s.helper.scroll_max = 500; replay(&s, GESTURE_TOP_NEW); idle(&s, 600);
   assert(s.page == HELPER && new_chat(&s));                                          /* WGS1 15 */
-  /* 15 is the top pull, not the pull-up: it works with no chat on screen (the pull-up needs one) */
-  s = ready(HELPER); s.helper.cont = true; replay(&s, GESTURE_TOP_NEW); idle(&s, 100);
-  assert(s.page == HELPER && !s.helper.cont && !strcmp(s.helper.note, "New chat"));
-  s = ready(HELPER); s.helper.cont = true; replay(&s, GESTURE_NEW); idle(&s, 100);
-  assert(s.page == HELPER && s.helper.cont);
-  puts("L WGS1 3 = the Home pull, 5 = open Ask, 1 = pull-up, 15 = top pull new chat");
+  s = ready(HELPER); s.helper.cont = true; replay(&s, GESTURE_TOP_NEW); idle(&s, 600);
+  assert(s.page == HELPER && !s.helper.cont && !strcmp(s.helper.note, "New chat"));   /* also with no chat on the page */
+  puts("L WGS1 3 = the Home pull, 5 = open Ask, 1 = newer messages, 15 = top pull new chat");
 }
 /* ---- M. Settings safe area: the bottom 28 rows stay empty (rounded panel); no gesture band. ---- */
 static void safe_area(void) {
@@ -421,7 +419,7 @@ static void safe_area(void) {
 #ifdef HOME_BOTTOM_EDGE_Y
   assert(!"HOME_BOTTOM_EDGE_Y is gone: the Home pull starts in a zone, not a band");
 #endif
-  assert(SET_HOME_BAND == 28 && SET_BOTTOM_Y == 420 && HOME_PULL_ZONE_Y == 420 && HELPER_TOP_BAND == 72 && HELPER_TOP_NEW_Y == 190);
+  assert(SET_HOME_BAND == 28 && SET_BOTTOM_Y == 420 && HOME_PULL_ZONE_Y == 420 && HELPER_TOP_BAND == 72 && HELPER_DOWN_PX == 110);
   assert(set_safe_px(184, 419) && !set_safe_px(184, 420) && !set_safe_px(184, 447));
   assert(set_safe_px(184, 16) && set_safe_px(184, 20) && !set_safe_px(184, 15));
   assert(!set_safe_px(16, 419) && !set_safe_px(351, 419));   /* rounded bottom corners */

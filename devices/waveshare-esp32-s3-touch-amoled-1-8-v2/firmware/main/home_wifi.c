@@ -191,6 +191,7 @@ static void feed_gesture(unsigned char byte){
  xSemaphoreTake(lock,portMAX_DELAY);
  int64_t t=ui->input.stamp_us+1;
  gesture_replay(ui,g,&t);  /* gesture_replay.h: the touch samples a finger would make */
+ helper_settle(&ui->helper);  /* the report below is about the chat that comes, not the one on its way out */
  if(g==GESTURE_SPARKLE_NEXT||g==GESTURE_SPARKLE_PREV){
   int page=ui->page,style=ui->input.scene.style;
   xSemaphoreGive(lock);

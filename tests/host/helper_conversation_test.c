@@ -5,9 +5,9 @@
 /* Conversation on the Ask page:
  *  - after a reply, the next mic hold CONTINUES the same Hermes session (cont=1 -> X-Thread continue)
  *    and earlier turns stay on screen (log);
- *  - a vertical drag scrolls back through the conversation (full long replies readable);
- *  - pulling the newest message up past HELPER_NEW_PX and releasing starts a NEW session;
- *  - switching bots and leaving Home/returning keep each bot's conversation until that swipe-up. */
+ *  - a vertical drag scrolls back through the conversation (full long replies readable) and never ends it;
+ *  - a pull down from the top (anywhere, when there is nothing to scroll) and letting go starts a NEW session;
+ *  - switching bots and leaving Home/returning keep each bot's conversation until that pull. */
 static int64_t t = 1000000;
 static uint16_t px[SPARKLES_PIXELS];
 static void sample(home_ui *s, bool down, int x, int y) { t += 10000; home_sample(s, t, down, x, y); }
@@ -90,18 +90,21 @@ int main(void) {
   assert(!s.helper.want_record && s.helper.state == HV_DONE);
   for (int i = 0; i < 20 && s.helper.scroll; i++) drag(&s, 184, 290, 184, 90);
   assert(s.helper.scroll == 0 && s.helper.cont);  /* over-scrolling down never resets the chat */
-  drag(&s, 184, 200, 184, 160);                   /* a small pull at the newest springs back */
-  assert(s.helper.cont && s.helper.log.used);
+  drag(&s, 184, 300, 184, 90); idle(&s, 600);     /* nor does a long drag up from the newest message */
+  assert(s.helper.scroll == 0 && s.helper.move.phase == ASK_STILL && s.helper.cont && s.helper.log.used);
+  /* Reading back, one flick too many past the oldest message never costs the chat either. */
+  for (int i = 0; i < 40; i++) { drag(&s, 184, 90, 184, 290); paint(&s); }
   idle(&s, 600);
-  assert(s.helper.pull == 0 && s.helper.cont && s.helper.log.used);
+  assert(s.helper.scroll == s.helper.scroll_max && s.helper.cont && s.helper.log.used);
+  for (int i = 0; i < 40 && s.helper.scroll; i++) drag(&s, 184, 290, 184, 90);
 
   /* Switch bot: atlas has its own (empty) conversation; helper's is kept. */
   size_t helper_used = s.helper.log.used;
-  drag(&s, 300, 150, 120, 150);
+  drag(&s, 300, 150, 120, 150); idle(&s, 1200);
   assert(s.helper.bot == 1 && !s.helper.cont && !s.helper.log.used && !s.helper.reply[0]);
   turn(&s, "atlas q", "atlas a");
   assert(s.helper.cont);
-  drag(&s, 80, 150, 280, 150);
+  drag(&s, 80, 150, 280, 150); idle(&s, 1200);
   assert(s.helper.bot == 0 && s.helper.cont && s.helper.log.used == helper_used && s.helper.reply[0]);
   /* Home and back: still the same conversation. */
   for (int i = 0; i <= 12; i++) sample(&s, true, 184, 440 - i * 18);   /* bottom-UP Home pull to centre */
@@ -110,15 +113,15 @@ int main(void) {
   s.page = HELPER; s.bots.data.received_us = t;
   assert(s.helper.bot == 0 && s.helper.cont && s.helper.log.used == helper_used);
 
-  /* User rule (2026-09-29): a swipe from the TOP edge down to the centre = new session on the SAME
-   * bot. It starts above the chat (the pill/dots band), so a scroll from inside the chat still reads
-   * older messages. It works with or without a chat on screen, and never swaps the bot. */
+  /* User rule: a swipe from the top down = new session on the SAME bot. It starts above the chat (the
+   * pill/dots band), so a scroll from inside the chat still reads older messages. It works with or
+   * without a chat on screen, and never swaps the bot. */
   {
     int bot = s.helper.bot;
     size_t used = s.helper.log.used;
     for (int k = 0; k <= 12; k++) sample(&s, true, 184, 20 + 16 * k);   /* 20 -> 212 */
     assert(s.helper.log.used == used);                                  /* nothing until release */
-    sample(&s, false, 0, 0);
+    sample(&s, false, 0, 0); idle(&s, 1200);
     assert(s.helper.bot == bot && !s.helper.cont && !s.helper.log.used && !s.helper.chat);
     assert(!strcmp(s.helper.note, "New chat") && s.page == HELPER);
     turn(&s, "again", "again answer");
@@ -126,29 +129,30 @@ int main(void) {
     /* a short top pull (not to the centre) springs back and keeps the chat */
     used = s.helper.log.used;
     for (int k = 0; k <= 6; k++) sample(&s, true, 184, 20 + 10 * k);
-    sample(&s, false, 0, 0);
-    assert(s.helper.cont && s.helper.log.used == used);
-    /* a top swipe that drifts sideways is not a new chat and not a bot swap */
-    for (int k = 0; k <= 12; k++) sample(&s, true, 184 + 14 * k, 20 + 8 * k);
-    sample(&s, false, 0, 0);
-    assert(s.helper.cont && s.helper.log.used == used);
+    sample(&s, false, 0, 0); idle(&s, 800);
+    assert(s.helper.cont && s.helper.log.used == used && s.helper.move.phase == ASK_STILL);
+    /* what a drag is gets settled once: a pull that drifts sideways later on is no bot swap */
+    for (int k = 0; k <= 12; k++) sample(&s, true, 184 + (k > 4 ? 16 * (k - 4) : 0), 20 + 7 * k);
+    sample(&s, false, 0, 0); idle(&s, 800);
+    assert(s.helper.cont && s.helper.log.used == used && s.helper.bot == bot);
   }
-  /* Swipe up (pull the newest message up and release) = new session. */
-  drag(&s, 184, 280, 184, 150);
+  /* This chat fits on the page, there is nothing to scroll: the pull works from anywhere in it. */
+  paint(&s); assert(s.helper.scroll_max == 0);
+  drag(&s, 184, 150, 184, 290); idle(&s, 1200);
   assert(!s.helper.cont && !s.helper.log.used && !s.helper.transcript[0] && !s.helper.reply[0] && !s.helper.chat);
   assert(!strcmp(s.helper.note, "New chat"));
   paint(&s);
   turn(&s, "fresh", "fresh answer");
   assert(s.helper.cont && !log_records(&s.helper.log, 'U'));
   /* atlas kept its own conversation through helper's reset. */
-  drag(&s, 300, 150, 120, 150);
+  drag(&s, 300, 150, 120, 150); idle(&s, 1200);
   assert(s.helper.bot == 1 && s.helper.cont && !strcmp(s.helper.reply, "atlas a"));
 
   /* Not while a reply is running: no new chat, no scroll-driven session change. */
   s = runnable(); turn(&s, "q", "a");
   hold_mic(&s, 1200); s.helper.want_record = s.helper.want_send = false; s.helper.net_busy = true;
-  drag(&s, 184, 280, 184, 120);
-  assert(s.helper.cont && s.helper.state == HV_TRANSCRIBING);
+  drag(&s, 184, 20, 184, 220); idle(&s, 600);
+  assert(s.helper.cont && s.helper.state == HV_TRANSCRIBING && s.helper.move.phase == ASK_STILL);
   s.helper.net_busy = false;
 
   /* The history keeps the newest turns when full; it never overflows. */
@@ -157,6 +161,6 @@ int main(void) {
   assert(s.helper.log.used <= HELPER_LOG_MAX && s.helper.log.used > HELPER_LOG_MAX - 400);
   assert(strstr(s.helper.log.data + s.helper.log.used - 200, "x"));
   paint(&s);
-  puts("conversation: continue on hold, history, scroll full reply, swipe-up new chat, per-bot + Home keep: PASS");
+  puts("conversation: continue on hold, history, scroll full reply, pull-down new chat, per-bot + Home keep: PASS");
   return 0;
 }
