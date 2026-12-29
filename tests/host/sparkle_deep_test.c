@@ -20,11 +20,11 @@ static void sessions(int working, int idle) {
   for (int i = 0; i < working + idle; i++) { s.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77; s.live.idle[i] = i >= working; }
 }
 static unsigned open_bubbles(void) { unsigned n = 0; for (unsigned i = 0; i < sp_deep_n; i++) n += sp_deep_b[i].gone < 0; return n; }
-/* What the bubbles changed in the last Deep frame: its green channel against the same water without them. */
+/* What the bubbles and the mist changed in the last Deep frame: its green channel against the same water without them. */
 static uint8_t drawn[SPARKLES_PIXELS];
 static unsigned long mask_sum(void) {
-  static uint16_t bare[SPARKLES_PIXELS]; unsigned long sum = 0; int n = sp_deep_sprite_n;
-  sp_deep_sprite_n = 0; sp_deep_compose(bare, SPARKLES_W); sp_deep_sprite_n = n;
+  static uint16_t bare[SPARKLES_PIXELS]; unsigned long sum = 0; int n = sp_deep_sprite_n, m = sp_deep_speck_n;
+  sp_deep_sprite_n = sp_deep_speck_n = 0; sp_deep_compose(bare, SPARKLES_W); sp_deep_sprite_n = n; sp_deep_speck_n = m;
   for (int i = 0; i < SPARKLES_PIXELS; i++) { drawn[i] = (uint8_t)abs(((px[i] >> 5) & 63) - ((bare[i] >> 5) & 63)); sum += drawn[i]; }
   return sum;
 }
@@ -110,7 +110,7 @@ static void fizz(void) {
         if (big->R <= SP_DEEP_FIZZ_BIG || b->R > SP_DEEP_FIZZ_BIG || big->amp < .5f || b->amp < .5f) continue;   /* a working session and anything smaller */
         float d = hypotf(big->cx - b->cx, big->cy - b->cy);
         pairs++; crossed += d < (big->R + b->R) * .95f; } }
-    printf("session rims crossed: %d of %d pairs\n", crossed, pairs); assert(pairs > 500 && crossed * 100 < pairs); }
+    printf("session rims crossed: %d of %d pairs\n", crossed, pairs); assert(pairs > 500 && crossed * 1000 < pairs); }
   /* Sizes: the cloud is smaller than any session, the few large ones smaller than a working one. */
   for (uint32_t k = 1; k < 4000; k++) assert(sp_deep_radius(sp_hash(k), 0, 1) > SP_DEEP_FIZZ_R && sp_deep_radius(sp_hash(k), 1, 1) > SP_DEEP_FIZZ_BIG);
   puts("fizz: a tap, a hold and a drag stir bubbles that rise and are gone; same moment, same picture");
@@ -122,7 +122,7 @@ static void shapes(void) {
     uint32_t k = sp_hash(i); int kind = sp_deep_kind(k); seen[kind]++;
     float lo = 9, hi = 0;
     for (int q = 0; q < 12; q++) {
-      sp_deep_shape h = sp_deep_shape_of(k, q * .7f, 20, 0, q & 1 ? 1 : 0); assert(h.kind == kind && h.ext > 1 && h.ext < 1.95f);
+      sp_deep_shape h = sp_deep_shape_of(k, q * .7f, 20, 0, q & 1 ? 1 : 0, 0); assert(h.kind == kind && h.ext > 1 && h.ext < 1.95f);
       float reach_lo = 9, reach_hi = 0;
       for (int a = 0; a < 48; a++) {
         float c = cosf(a * .1309f), s1 = sinf(a * .1309f), r = 0; int outside = 0;
@@ -136,7 +136,7 @@ static void shapes(void) {
     }
     if (kind == SP_DEEP_OVAL) assert(lo > 1.15f);
     if (kind == SP_DEEP_CAP) {                          /* a dome: taller above its middle than below, and wide */
-      sp_deep_shape h = sp_deep_shape_of(k, 3, 20, 0, 0); float up = 0, down = 0, side = 0;
+      sp_deep_shape h = sp_deep_shape_of(k, 3, 20, 0, 0, 0); float up = 0, down = 0, side = 0;
       for (float t = 0; t < h.ext; t += .01f) {
         if (sp_deep_shade(&h, full, 0, -t, 0, -1, &dk) > 0) up = t;
         if (sp_deep_shade(&h, full, 0, t, 0, -1, &dk) > 0) down = t;
@@ -146,13 +146,13 @@ static void shapes(void) {
     if (kind == SP_DEEP_LUMP) assert(lo > 1.1f);
     if (kind == SP_DEEP_PAIR) assert(lo > 1.3f);
     assert(hi > 1.05f);                                 /* everything wobbles */
-    sp_deep_shape tiny = sp_deep_shape_of(k, 1, 3, 0, 0); assert(tiny.kind != SP_DEEP_PAIR && fabsf(tiny.a3x) + fabsf(tiny.a3y) < .05f);
+    sp_deep_shape tiny = sp_deep_shape_of(k, 1, 3, 0, 0, 0); assert(tiny.kind != SP_DEEP_PAIR && fabsf(tiny.a3x) + fabsf(tiny.a3y) < .05f);
   }
   /* The widest moment of every bubble, pushed by a finger: its soft edge still closes on all sides. */
   float widest = 0;
   for (uint32_t i = 1; i < 260; i++) {
     uint32_t k = sp_hash(i); sp_deep_shape top = {0};
-    for (int q = 0; q < 400; q++) { sp_deep_shape h = sp_deep_shape_of(k, q * .11f, 20, 0, 1); if (h.ext > top.ext) top = h; }
+    for (int q = 0; q < 400; q++) { sp_deep_shape h = sp_deep_shape_of(k, q * .11f, 20, 0, 1, 0); if (h.ext > top.ext) top = h; }
     widest = fmaxf(widest, top.ext);
     sp_deep_shape far = top; far.ext += .05f;            /* look past the reach, which would cut an open one off */
     for (int a = 0; a < 180; a++) { float c = cosf(a * .0349f), s1 = sinf(a * .0349f);
@@ -168,10 +168,10 @@ static void plain_reference(void) {
   static uint16_t got[SPARKLES_PIXELS + 2], want[SPARKLES_PIXELS]; static const uint32_t bayer[4] = {0x05010400u, 0x03070206u, 0x04000501u, 0x02060307u};
   got[SPARKLES_PIXELS] = got[SPARKLES_PIXELS + 1] = 0xA5A5; int split = 0;
   for (uint32_t round = 0; round < 24; round++) {
-    sp_deep_sprite_n = 0; int n = round < 20 ? (int)round * 3 : SP_DEEP_SPRITES * 2;
+    sp_deep_sprite_n = sp_deep_speck_n = 0; int n = round < 20 ? (int)round * 3 : SP_DEEP_SPRITES * 2;
     for (int i = 0; i < n; i++) {                                         /* anywhere, over every edge, any size */
       uint32_t k = sp_hash(round * 1000u + (uint32_t)i + 1); float R = 1 + 34 * sp_random(k) * sp_random(k + 1);
-      sp_deep_shape h = sp_deep_shape_of(k, round * .37f, R, sp_random(k + 2) < .3f ? .7f : 0.f, sp_random(k + 3));
+      sp_deep_shape h = sp_deep_shape_of(k, round * .37f, R, sp_random(k + 2) < .3f ? .7f : 0.f, sp_random(k + 3), sp_random(k + 7));
       sp_deep_put(-50 + 468 * sp_random(k + 4), -50 + 548 * sp_random(k + 5), R, .1f + sp_random(k + 6), &h, SP_DEEP_SUN_X, SP_DEEP_SUN_Y); }
     assert(sp_deep_sprite_n <= SP_DEEP_SPRITES);
     if (n > SP_DEEP_SPRITES) assert(sp_deep_sprite_n == SP_DEEP_SPRITES);      /* full, and not one more */
@@ -196,7 +196,7 @@ static void plain_reference(void) {
     assert(got[SPARKLES_PIXELS] == 0xA5A5 && got[SPARKLES_PIXELS + 1] == 0xA5A5);
   }
   printf("compose == plain loop; %d cells hold detail finer than 2 px\n", split); assert(split > 1000);
-  sp_deep_sprite_n = 0; sp_deep_shape h = sp_deep_shape_of(1, 0, 9, 0, 0);
+  sp_deep_sprite_n = 0; sp_deep_shape h = sp_deep_shape_of(1, 0, 9, 0, 0, 0);
   sp_deep_put(NAN, 9, 9, 1, &h, 0, 0); sp_deep_put(9, NAN, 9, 1, &h, 0, 0); sp_deep_put(9, 9, NAN, 1, &h, 0, 0); sp_deep_put(9, 9, 9, NAN, &h, 0, 0); sp_deep_put(-99, 9, 9, 1, &h, 0, 0);
   assert(!sp_deep_sprite_n);
 }
@@ -211,6 +211,89 @@ static void glass(void) {
     float side = sp_deep_shade(&h, look, at, 0, 0, -1, &dark); assert(best > side * 1.8f);        /* brightest toward the sun */
   }
   puts("glass: thin rim, dark band inside, clear centre, lit from the sun");
+}
+
+/* The way of the reference footage (measured from its frames): out of the cloud at the lower left, up to the top right
+ * corner, about 30 degrees to the right of straight up, faster toward the top. Sessions and mist go the same way. */
+static float speck_x(const sp_deep_speck *s) { int f = s->kind >> 4 & 3; return s->x - sp_deep_stamp_from[s->kind & 15][f] + f * .25f; }
+static float speck_y(const sp_deep_speck *s) { int f = s->kind >> 6; return s->y - sp_deep_stamp_from[s->kind & 15][f] + f * .25f; }
+static void flow(void) {
+  assert(sp_deep_path(SPARKLES_H * .95f) < SPARKLES_W * .3f && sp_deep_path(0) > SPARKLES_W * .9f);
+  for (float y = 0; y < SPARKLES_H; y += 1) assert(sp_deep_path(y) > sp_deep_path(y + 1) && sp_deep_lean(y) > .1f && sp_deep_lean(y) < .95f);
+  sessions(5, 3); run(30);
+  int outs = 0, steps = 0, right = 0; float dx = 0, dy = 0, slow = 0, fast = 0; int slow_n = 0, fast_n = 0, away[8] = {0}, longest = 0;
+  for (int k = 0; k < 3000; k++) {
+    sp_deep_bubble was[8]; unsigned n = sp_deep_n; assert(n == 8); memcpy(was, sp_deep_b, sizeof was); frame(.066f);
+    for (unsigned i = 0; i < n; i++) { const sp_deep_bubble *a = &was[i], *b = &sp_deep_b[i]; assert(a->key == b->key);
+      float r = sp_deep_size(b, t0, 1), x, y, alpha; sp_deep_place(b, t0, r, &x, &y, &alpha);              /* a session is never out of sight for long */
+      away[i] = x - r > SPARKLES_W || y + r < 0 ? away[i] + 1 : 0; longest = away[i] > longest ? away[i] : longest;
+      if (b->work < .9f) { assert(b->y > SPARKLES_H * .45f); continue; }                  /* idle: stays in the cloud */
+      if (b->y > a->y + 100) { outs++; assert((a->y < -30 || a->x > SPARKLES_W + 30) && a->y < SPARKLES_H * .35f && a->x > SPARKLES_W * .75f && b->y > SPARKLES_H * .7f && b->x < SPARKLES_W * .65f); continue; }
+      assert(b->y <= a->y);                                                                /* never back down */
+      if (a->y > 0 && a->y < SPARKLES_H * .75f) { steps++; right += b->x >= a->x; dx += b->x - a->x; dy += a->y - b->y; }
+      float v = (a->y - b->y) / .066f;
+      if (a->y > SPARKLES_H * .7f) { slow += v; slow_n++; } else if (a->y > 0 && a->y < SPARKLES_H * .2f) { fast += v; fast_n++; } }
+  }
+  float angle = atan2f(dx, dy) * 57.3f; slow /= slow_n; fast /= fast_n;
+  printf("sessions: %d trips, %.0f degrees to the right, %.0f px/s at the bottom, %.0f at the top, %d%% of steps to the right, out of sight %.1f s at most\n", outs, angle, slow, fast, right * 100 / steps, longest * .066f);
+  assert(longest * .066f < 2);
+  assert(outs > 20 && angle > 24 && angle < 40 && fast > slow * 1.5f && right * 100 > steps * 85);
+  /* The mist: a cloud low on the left, the stream along the path; matched from one moment to the next it goes up and right. */
+  static sp_deep_speck one[SP_DEEP_SPECKS]; const sp_deep_view page = {0, 0, 1, 1, 1, 1}; int up = 0, seen = 0, low = 0, low_left = 0, high = 0, high_right = 0;
+  for (int q = 0; q < 40; q++) {
+    float now = 100 + q * 7.3f; sp_deep_mist(&page, now, 1, 1, 1); int n = sp_deep_speck_n; memcpy(one, sp_deep_specks, sizeof one); sp_deep_mist(&page, now + .1f, 1, 1, 1);
+    assert(n > 500 && n <= SP_DEEP_SPECKS);
+    for (int i = 0; i < n; i++) { float x = speck_x(&one[i]), y = speck_y(&one[i]);
+      if (y > SPARKLES_H * .55f) { low++; low_left += x < SPARKLES_W * .5f; }
+      if (y > SPARKLES_H * .4f) continue;
+      high++; high_right += x > SPARKLES_W * .6f;
+      int near = 0, to = -1; for (int j = 0; j < sp_deep_speck_n; j++) if (fabsf(speck_x(&sp_deep_specks[j]) - x) < 5 && fabsf(speck_y(&sp_deep_specks[j]) - y) < 5) { near++; to = j; }
+      if (near == 1) { seen++; up += speck_y(&sp_deep_specks[to]) < y && speck_x(&sp_deep_specks[to]) > x; } }
+  }
+  printf("mist: %d%% of the low ones left, %d%% of the high ones right, %d of %d go up and right\n", low_left * 100 / low, high_right * 100 / high, up, seen);
+  assert(low_left * 100 > low * 65 && high_right * 100 > high * 88 && seen > 500 && up * 100 > seen * 90);
+  /* Full with a working session, thin with idle ones, none without. */
+  sp_deep_mist(&page, 50, 1, 1, 1); int full = sp_deep_speck_n; sp_deep_mist(&page, 50, .3f, 1, 1); int thin = sp_deep_speck_n; sp_deep_mist(&page, 50, 0, 1, 1);
+  assert(thin > 50 && thin * 2 < full && sp_deep_speck_n == 0);
+  sessions(0, 2); run(4); assert(sp_deep_speck_n > 50 && sp_deep_speck_n * 2 < full); sessions(0, 0); run(2); assert(sp_deep_speck_n == 0 && mask_sum() == 0);
+}
+/* Sessions stay countable: over five minutes their rims hardly ever cross. */
+static void apart(void) {
+  static const int cases[][2] = {{2, 0}, {5, 3}, {8, 6}};
+  for (unsigned c = 0; c < 3; c++) { int n = cases[c][0] + cases[c][1]; long pairs = 0, crossed = 0; sessions(cases[c][0], cases[c][1]); sp_deep_time = -1;
+    for (int k = 0; k < 4500; k++) { t0 += .066f; sp_deep_step(s.live.ids, (const uint8_t *)s.live.idle, (unsigned)n, t0, sp_deep_crowd((unsigned)n));
+      float x[16], y[16], r[16], a;
+      for (int i = 0; i < n; i++) { r[i] = sp_deep_size(&sp_deep_b[i], t0, sp_deep_crowd((unsigned)n)); sp_deep_place(&sp_deep_b[i], t0, r[i], &x[i], &y[i], &a);
+        for (int j = 0; j < i; j++) { pairs++; crossed += hypotf(x[i] - x[j], y[i] - y[j]) < .85f * (r[i] + r[j]); } } }
+    printf("%d working, %d idle: %ld of %ld pairs clearly cross\n", cases[c][0], cases[c][1], crossed, pairs); assert(crossed * 200 < pairs); }
+}
+/* Specks: the frame is what a plain loop draws, over every edge, and nothing else is touched. */
+static void specks(void) {
+  static uint16_t got[SPARKLES_PIXELS + 2], want[SPARKLES_PIXELS]; const uint16_t silver = sp_pack_lcd(243, 250, 255); got[SPARKLES_PIXELS] = got[SPARKLES_PIXELS + 1] = 0xA5A5;
+  for (uint32_t round = 0; round < 6; round++) {
+    sp_deep_sprite_n = sp_deep_speck_n = 0;
+    for (uint32_t i = 0; i < SP_DEEP_SPECKS * 5 / 4 + 200; i++) { uint32_t k = sp_hash(round * 5000u + i + 1);
+      sp_deep_dot(-14 + 396 * sp_random(k), -14 + 476 * sp_random(k + 1), 6 * sp_random(k + 2), sp_random(k + 3) < .1f ? (int)(2.99f * sp_random(k + 4)) : -1, sp_random(k + 5) * 1.2f); }
+    assert(sp_deep_speck_n == SP_DEEP_SPECKS); int n = sp_deep_speck_n;                     /* full, and not one more */
+    sp_deep_compose(got, SPARKLES_W); sp_deep_speck_n = 0; sp_deep_compose(want, SPARKLES_W); sp_deep_speck_n = n;
+    for (int top = 0; top < SPARKLES_H; top++) for (int i = 0; i < n; i++) if (sp_deep_dot_top(&sp_deep_specks[i]) == top)
+      for (int y = top; y < SPARKLES_H && y <= sp_deep_dot_end(&sp_deep_specks[i]); y++) sp_deep_dot_row(&sp_deep_specks[i], y, want + y * SPARKLES_W, silver, NULL, NULL);
+    assert(!memcmp(got, want, sizeof want) && got[SPARKLES_PIXELS] == 0xA5A5 && got[SPARKLES_PIXELS + 1] == 0xA5A5);
+  }
+  sp_deep_speck_n = 0; sp_deep_dot(NAN, 9, 2, -1, 1); sp_deep_dot(9, NAN, 2, -1, 1); sp_deep_dot(9, 9, 2, -1, 0); sp_deep_dot(1e9f, 9, 2, -1, 1); assert(!sp_deep_speck_n);
+  /* a point of light when tiny; larger ones are brighter at the rim than in the middle, with a dark line round them */
+  const int8_t *tiny = sp_deep_stamp + sp_deep_stamp_at[0], *ring = sp_deep_stamp + sp_deep_stamp_at[7]; int w = sp_deep_stamp_w[0], v = sp_deep_stamp_w[7], best = 0, least = 0, brightest = 0;
+  for (int q = 0; q < 16; q++) { int top = 0; for (int i = 0; i < w * w; i++) top = tiny[q * w * w + i] > top ? tiny[q * w * w + i] : top; assert(top > 80); brightest = top > brightest ? top : brightest; }
+  for (int i = 0; i < v * v; i++) { best = ring[i] > best ? ring[i] : best; least = ring[i] < least ? ring[i] : least; }
+  int middle = ring[-sp_deep_stamp_from[7][0] * (v + 1)]; assert(brightest > 115 && middle > 0 && best > middle * 3 / 2 && least < -20);
+  /* wherever in a pixel it sits, it is drawn there: its light balances on the spot it was put, and no edge is cut off */
+  for (int kind = 0; kind < SP_DEEP_STAMPS; kind++) for (int q = 0; q < 16; q++) {
+    float px = 100 + (q & 3) * .25f, py = 80 + (q >> 2) * .25f, sum = 0, mx = 0, my = 0; sp_deep_speck_n = 0; sp_deep_dot(px, py, 1 + kind * .5f, kind > 7 ? kind - 8 : -1, 1);
+    const sp_deep_speck *s1 = sp_deep_specks; int side = sp_deep_stamp_w[kind]; const int8_t *p = sp_deep_stamp + sp_deep_stamp_at[kind] + (s1->kind >> 4) * side * side;
+    assert(sp_deep_speck_n == 1 && (s1->kind & 15) == kind && speck_x(s1) == px && speck_y(s1) == py);
+    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) if (p[y * side + x] > 0) { float l = p[y * side + x]; sum += l; mx += l * (s1->x + x + .5f); my += l * (s1->y + y + .5f); }
+    assert(fabsf(mx / sum - px) < .13f && fabsf(my / sum - py) < .13f); }
+  sp_deep_speck_n = 0;
 }
 
 int main(void) {
@@ -230,12 +313,18 @@ int main(void) {
     unsigned want = (unsigned)(cases[k][0] + cases[k][1]); if (want > SP_DEEP_MAX) want = SP_DEEP_MAX;
     assert(open_bubbles() == want && mask_sum() > 0);
   }
-  /* A new session enters from below; a closed one pops and is gone. */
+  /* A new session comes out of the cloud, small at first; a closed one pops and is gone. */
   sessions(2, 0); run(2); sessions(3, 0); frame(.066f);
-  const sp_deep_bubble *b = bubble(s.live.ids[2]); assert(b && b->y > SPARKLES_H);
+  const sp_deep_bubble *b = bubble(s.live.ids[2]); assert(b && b->y > SPARKLES_H * .7f && b->y < SPARKLES_H * .9f && b->x < SPARKLES_W * .65f);
+  { float small = sp_deep_size(b, t0, 1); run(2.5f); b = bubble(s.live.ids[2]); assert(b && sp_deep_size(b, t0, 1) > small * 2); }
   sessions(2, 0); frame(.066f); b = bubble(3ull * 0x1234567ull + 77); assert(b && b->gone >= 0 && open_bubbles() == 2);
   run(SP_DEEP_POP + .2f); assert(!bubble(3ull * 0x1234567ull + 77) && sp_deep_n == 2);
   /* A working session rises (and comes round again); an idle one hovers and is smaller. */
+  sessions(2, 0); for (int k = 0; k < 900 && !(bubble(s.live.ids[1])->y < 150 && bubble(s.live.ids[1])->y > 90); k++) frame(.066f);
+  /* One that goes idle high up does not sink: it leaves with the stream and is in the cloud again. */
+  { uint64_t id = s.live.ids[1]; float y = bubble(id)->y, x = 0; int back = 0; assert(y < 150); sessions(1, 1);
+    for (int k = 0; k < 300; k++) { frame(.066f); float y1 = bubble(id)->y; if (y1 > y + 100) { back++; assert((y < -30 || x > SPARKLES_W + 30) && y1 > SPARKLES_H * .5f); } else assert(y1 < y + .5f); y = y1; x = bubble(id)->x; }
+    assert(back == 1 && fabsf(y - sp_deep_depth(sp_deep_key(id))) < 12); }
   sessions(1, 1); run(6);
   { const uint64_t w = s.live.ids[0], i = s.live.ids[1]; float y0 = bubble(w)->y, i0 = bubble(i)->y; int fell = 0;
     for (int k = 0; k < 600; k++) { frame(.066f); float y1 = bubble(w)->y; fell += y1 > y0; y0 = y1; assert(fabsf(bubble(i)->y - i0) < 12); }
@@ -251,7 +340,7 @@ int main(void) {
     assert(deep_row(a, 2, a, 2, w, SP_DEEP_PAL, 0, out, 4) == 1 && out[0] == 7);
     assert(deep_row(a, 4, a, 4, w, SP_DEEP_PAL, 0, out, 3) == 1 && out[0] == 7);
     assert(deep_row(a, 4, a, 4, w, 4, 0, out, 4) == 1 && out[0] == 7); }
-  plain_reference();
+  plain_reference(); specks(); flow(); apart();
   fizz();
   /* Crossfades to and from the other styles draw. */
   for (int k = 0; k < SP_STYLES + 1; k++) { home_sparkle_style(&s, 1); run(.8f); }

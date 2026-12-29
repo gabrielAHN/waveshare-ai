@@ -128,10 +128,11 @@ static inline hi_ctx hi_ctx_of(const home_icon_spec*sp){
 /* The Deep page's still picture (its own functions, so the two cannot drift apart) with the sun near the top of
  * the glass, the page's width across it. */
 #define HI_DEEP_SCALE (368.f/HI_BODY)
-#define HI_DEEP_SUN (-58.f)     /* the sun's place in the glass, y from its centre */
+#define HI_DEEP_SUN (-50.f)     /* the sun's place in the glass, y from its centre */
+#define HI_DEEP_SUN_X ((SP_DEEP_SUN_X-184.f)/HI_DEEP_SCALE)   /* and x: where the page has it */
 #define HI_DEEP_TIME 21.4f      /* the moment whose beams it shows */
 static inline void hi_deep(const hi_ctx*k,float fx,float fy,hi_rgb*c){
- float glow,reach;int beam=sp_deep_backdrop(SP_DEEP_SUN_X+fx*HI_DEEP_SCALE,SP_DEEP_SUN_Y+(fy-HI_DEEP_SUN)*HI_DEEP_SCALE,&glow,&reach);
+ float glow,reach;int beam=sp_deep_backdrop(184.f+fx*HI_DEEP_SCALE,SP_DEEP_SUN_Y+(fy-HI_DEEP_SUN)*HI_DEEP_SCALE,&glow,&reach);
  float v=255.f*hi_clamp01(glow+reach*sp_deep_beam_at(beam,HI_DEEP_TIME));
  *c=hi_c(k,v*(243.f/255.f),v*(250.f/255.f),v);
 }
