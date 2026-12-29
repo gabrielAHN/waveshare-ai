@@ -72,21 +72,14 @@ static inline uint16_t home_live_provider_color(uint8_t provider){
   default:return sp_pack_lcd(128,128,128);
  }
 }
-/* Session glows (user rule 2026-09-29: "dots outside of the sparkle tile ... should only be in the
- * tile, and ... move around per session like the sparkle or glow animation for the provider color").
- * Home: the glows live only inside the Sparkles tile's glass icon (clipped to its rounded-square body)
- * and move with the tile during a swipe. The Sparkles page: the whole screen. Each working session
- * wanders its own smooth path (two sine terms per axis, frequencies and phases from its id), a soft
- * glow in its provider colour whose size follows the RANGE OF USE (the live token level 0..5, bridge
- * DensityTracker, 60 s window) and whose core twinkles with a small four-point star. */
+/* Open sessions on Home: the Sparkles tile shows the same bubbles as the Deep page it opens, one per session, only
+ * inside its glass (home_tile_bubbles). On the Sea and Sunset styles of the Sparkles page every session is a soft
+ * glow in its provider colour that wanders the whole screen on its own smooth path (two sine terms per axis,
+ * frequencies and phases from its id); its size follows the RANGE OF USE (the live token level 0..5, bridge
+ * DensityTracker, 60 s window) and its core twinkles with a small four-point star. */
 static inline bool home_live_tile_visible(const home_ui*s){
  int tile=home_tile_index(SPARKLES);if(tile<0)return false;
  int x=(tile-s->tile)*368+s->drag_offset;return s->page!=HOME||(x>-368&&x<368);
-}
-static inline void home_live_glow_area(const home_ui*s,int*x0,int*y0,int*w,int*h){
- int tile=home_tile_index(SPARKLES);if(tile<0)tile=0;
- if(s->page==HOME){*x0=HI_X+home_icon_x((tile-s->tile)*368+s->drag_offset)+HI_BODY_X;*y0=HI_Y+HI_BODY_Y;*w=*h=HI_BODY;}  /* the glass body, with the icon's parallax */
- else{*x0=0;*y0=0;*w=368;*h=448;}
 }
 typedef struct {float fx,fy,px,py;} home_glow_path;
 static inline home_glow_path home_live_path(uint64_t id){
@@ -97,45 +90,67 @@ static inline home_glow_path home_live_path(uint64_t id){
 }
 static inline void home_live_glow_layout(const home_ui*s,home_point points[LIVE_MAX]){
  unsigned count=s->live.count>LIVE_MAX?LIVE_MAX:s->live.count;
- int x0,y0,w,h;home_live_glow_area(s,&x0,&y0,&w,&h);
- float margin=s->page==HOME?20.f:26.f,ax=w*.5f-margin,ay=h*.5f-margin,t=s->input.scene.time;
+ float ax=368*.5f-26.f,ay=448*.5f-26.f,t=s->input.scene.time;
  for(unsigned i=0;i<count;i++){
   home_glow_path g=home_live_path(s->live.ids[i]);
   float ux=.74f*sinf(t*g.fx+g.px)+.26f*sinf(t*g.fx*2.3f+g.py*1.7f);
   float uy=.74f*sinf(t*g.fy+g.py)+.26f*sinf(t*g.fy*1.9f+g.px*1.3f);
-  points[i]=(home_point){x0+w*.5f+ux*ax,y0+h*.5f+uy*ay};
+  points[i]=(home_point){184.f+ux*ax,224.f+uy*ay};
  }
 }
 static inline uint16_t home_live_light(uint16_t c){return sp_blend565(c,sp_pack_lcd(255,255,246),110);}
-/* One glow: alpha peak*(1-d^2/R^2)^2 (no sqrt, no hard edge), clipped to the tile image on Home. */
-static inline void home_live_glow(uint16_t*p,const home_ui*s,int cx,int cy,int R,uint16_t col,unsigned peak){
- int x0,y0,w,h;home_live_glow_area(s,&x0,&y0,&w,&h);bool clip=s->page==HOME;
- int R2=R*R;
- int ya=cy-R<y0?y0:cy-R,yb=cy+R>y0+h?y0+h:cy+R,xa=cx-R<x0?x0:cx-R,xb=cx+R>x0+w?x0+w:cx+R;
- if(ya<0)ya=0;
- if(yb>448)yb=448;
- if(xa<0)xa=0;
- if(xb>368)xb=368;
+/* One glow: alpha peak*(1-d^2/R^2)^2 (no sqrt, no hard edge). */
+static inline void home_live_glow(uint16_t*p,int cx,int cy,int R,uint16_t col,unsigned peak){
+ int R2=R*R,ya=cy-R<0?0:cy-R,yb=cy+R>448?448:cy+R,xa=cx-R<0?0:cx-R,xb=cx+R>368?368:cx+R;
  for(int y=ya;y<yb;y++){int dy=y-cy;uint16_t*row=p+y*368;
   for(int x=xa;x<xb;x++){int dx=x-cx,d2=dx*dx+dy*dy;if(d2>=R2)continue;
    unsigned f=(unsigned)((R2-d2)*255/R2),a=peak*f*f/(255u*255u);
-   if(clip&&!home_icon_inside(x,y,x0-HI_BODY_X,y0-HI_BODY_Y))continue;  /* only inside the glass */
    if(!a)continue;
    row[x]=sp_blend565(row[x],col,a>255?255:a);
   }}
 }
 /* Twinkle: a thin four-point star through the centre, brightest at its middle. */
-static inline void home_live_star(uint16_t*p,const home_ui*s,int cx,int cy,int len,uint16_t col,unsigned peak){
- int x0,y0,w,h;home_live_glow_area(s,&x0,&y0,&w,&h);bool clip=s->page==HOME;
+static inline void home_live_star(uint16_t*p,int cx,int cy,int len,uint16_t col,unsigned peak){
  for(int k=-len;k<=len;k++){unsigned a=peak*(unsigned)(len-abs(k))/(unsigned)len;if(!a)continue;
   for(int axis=0;axis<2;axis++){int x=axis?cx:cx+k,y=axis?cy+k:cy;
-   if(x<x0||x>=x0+w||y<y0||y>=y0+h||x<0||x>=368||y<0||y>=448)continue;
-   if(clip&&!home_icon_inside(x,y,x0-HI_BODY_X,y0-HI_BODY_Y))continue;
+   if(x<0||x>=368||y<0||y>=448)continue;
    p[y*368+x]=sp_blend565(p[y*368+x],col,a);
   }}
 }
+/* The Sparkles tile's bubbles: the Deep page's own list and shapes (sparkles_deep.h), the page's area laid over the
+ * glass, so opening the tile finds every bubble where it was. They follow the icon's pose in a swipe. */
+#define HOME_BUBBLE_SCALE (1.15f*HI_BODY/368.f)   /* a little larger than the page's scale: it is a small picture */
+static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
+ unsigned count=home_live_points(s);if((!count&&!sp_deep_n)||!home_live_tile_visible(s))return;   /* the last one still pops */
+ int tile=home_tile_index(SPARKLES);
+ home_icon_pose q=home_icon_pose_at((tile-s->tile)*368+s->drag_offset,tile==s->tile?s->tile_pop:0.f);
+ float now=s->input.scene.time,crowd=sp_deep_crowd(count),k=(float)HI_BODY*q.scale,mid=q.cy+(HI_CY-HI_BOX*.5f)*q.scale,dim=1.f-q.fade*(1.f/32.f);
+ uint16_t silver=sp_pack_lcd(243,250,255);
+ sp_deep_step(s->live.ids,s->live.idle,count,now,crowd);
+ for(unsigned i=0;i<sp_deep_n;i++){
+  const sp_deep_bubble*b=&sp_deep_b[i];float r=sp_deep_radius(b->key,b->work,crowd),px,py,a;
+  sp_deep_place(b,now,r,&px,&py,&a);
+  if(b->gone>=0){float u=b->gone*(1.f/SP_DEEP_POP);r*=1+.55f*u;a*=(1-u)*(1-u);}
+  float R=r*HOME_BUBBLE_SCALE*q.scale,cx=q.cx+(px*(1.f/368.f)-.5f)*k,cy=mid+(py*(1.f/448.f)-.5f)*k;a*=dim;
+  if(a<=.01f||R<1)continue;
+  sp_deep_shape h=sp_deep_shape_of(b->key,now,R,.4f*sp_deep_softness(b),0);   /* so small, a soft one would be lost */
+  const uint8_t*lut=sp_deep_lut(R);
+  float out=R*h.ext,inv=1.f/R,hs=fmaxf(.17f,.95f*inv),hk=1.f/(hs*hs),sx=q.cx-cx,sy=mid+HI_DEEP_SUN*q.scale-cy,sl=1.f/sqrtf(sx*sx+sy*sy+1.f);
+  int xa=(int)(cx-out),xb=(int)(cx+out)+1,ya=(int)(cy-out),yb=(int)(cy+out)+1;
+  xa=xa<0?0:xa;ya=ya<0?0:ya;xb=xb>367?367:xb;yb=yb>447?447:yb;sx*=sl;sy*=sl;
+  /* The glass is convex: with all four corners inside, every pixel between them is. */
+  bool within=home_icon_inside(xa,ya,&q)&&home_icon_inside(xb,ya,&q)&&home_icon_inside(xa,yb,&q)&&home_icon_inside(xb,yb,&q);
+  for(int y=ya;y<=yb;y++){uint16_t*row=p+y*368;float v=(y-cy)*inv;
+   for(int x=xa;x<=xb;x++){
+    float l=sp_deep_shade(&h,lut,(x-cx)*inv,v,sx,sy,hk)*a;
+    if(l<4.f||(!within&&!home_icon_inside(x,y,&q)))continue;   /* only inside the glass */
+    row[x]=sp_blend565(row[x],silver,l>=255.f?255u:(unsigned)l);
+   }}
+ }
+}
 static inline void home_live_overlay(const home_ui*s,uint16_t*p){
- unsigned count=home_live_points(s);if(!count||!home_live_tile_visible(s))return;
+ if(s->page==HOME){home_tile_bubbles(s,p);return;}
+ unsigned count=home_live_points(s);if(!count)return;
  if(count>LIVE_MAX)count=LIVE_MAX;
  home_point points[LIVE_MAX];home_live_glow_layout(s,points);
  int level=s->live.level>LIVE_LEVELS-1?LIVE_LEVELS-1:s->live.level;
@@ -148,17 +163,17 @@ static inline void home_live_overlay(const home_ui*s,uint16_t*p){
   int cx=(int)points[i].x,cy=(int)points[i].y;
   if(s->live.idle[i]){  /* open but idle: a smaller, dimmer glow that slowly breathes, no star */
    int r=count>8?10:15;float br=.5f+.5f*sinf(t*.9f+g.px);
-   home_live_glow(p,s,cx,cy,r+r/2,col,(unsigned)(110+40*br));
-   home_live_glow(p,s,cx,cy,r*2/3,col,(unsigned)(170+40*br));
-   home_live_glow(p,s,cx,cy,r/3,home_live_light(col),(unsigned)(110+60*br));
+   home_live_glow(p,cx,cy,r+r/2,col,(unsigned)(110+40*br));
+   home_live_glow(p,cx,cy,r*2/3,col,(unsigned)(170+40*br));
+   home_live_glow(p,cx,cy,r/3,home_live_light(col),(unsigned)(110+60*br));
    continue;
   }
   /* working: wide colour halo, then a smaller brighter body, then a light breathing heart: a glow,
    * not a disc, sized by the token level, with a twinkling star */
-  home_live_glow(p,s,cx,cy,R+R/2,col,(unsigned)(120+40*tw));
-  home_live_glow(p,s,cx,cy,R*2/3,col,255);
-  home_live_glow(p,s,cx,cy,R/3+(int)(3*tw),home_live_light(col),(unsigned)(150+100*tw));
-  if(tw>.5f)home_live_star(p,s,cx,cy,R+R/4,home_live_light(col),(unsigned)(255*(tw-.5f)/.5f));
+  home_live_glow(p,cx,cy,R+R/2,col,(unsigned)(120+40*tw));
+  home_live_glow(p,cx,cy,R*2/3,col,255);
+  home_live_glow(p,cx,cy,R/3+(int)(3*tw),home_live_light(col),(unsigned)(150+100*tw));
+  if(tw>.5f)home_live_star(p,cx,cy,R+R/4,home_live_light(col),(unsigned)(255*(tw-.5f)/.5f));
  }
 }
 /* Sparkles swipe style: its name and one position dot per style for SPARKLE_LABEL_S after a swipe. */
@@ -1156,7 +1171,8 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  if(a->page==HOME){
   unsigned ac=home_live_points(a),bc=home_live_points(b);
   if(ac!=bc)return false;
-  if(ac&&(home_live_tile_visible(a)||home_live_tile_visible(b)))return false; /* glows move in the Sparkles tile */
+  if((ac||sp_deep_n)&&(home_live_tile_visible(a)||home_live_tile_visible(b)))return false; /* bubbles rise in the Sparkles tile, and the last one pops */
+  if(a->tile_pop!=b->tile_pop)return false;  /* the icon is pressed or lands (home_ui.h) */
   tile_status ta=home_tile_status(a,a->tile),tb=home_tile_status(b,b->tile);
   if(ta.state==TILE_LOADING||tb.state==TILE_LOADING)return false; /* spinner turns */
   if(ta.state!=tb.state||ta.blocks!=tb.blocks||strcmp(ta.label,tb.label))return false;
@@ -1242,11 +1258,10 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
   tile_status sts[HOME_TILES];home_icon_spec specs[HOME_TILES];
   for(int i=0;i<HOME_TILES;i++){sts[i]=home_tile_status(s,i);specs[i]=home_icon_spec_of(s,i,&sts[i]);}
   /* The icon boxes come first: a missing one is painted in this frame's own rest-position box, then the
-   * tiles are drawn over it (home_icons.h). A swipe frame then only copies rows. */
+   * tiles are drawn over it (home_icons.h). A swipe frame then only resamples finished boxes. */
   home_icons_prepare(p,specs,s->tile,s->drag_offset);
-  /* The strip's ends (rubber band): background where no tile covers; every other pixel is a tile's paper. */
-  home_icon_background(p,0,(0-s->tile)*368+s->drag_offset,background);
-  home_icon_background(p,(HOME_TILES-s->tile)*368+s->drag_offset,368,background);
+  uint16_t paper=home_icon_strip_paper(specs,s->tile,s->drag_offset);
+  home_icon_paper(p,paper);
   for(int i=0;i<HOME_TILES;i++){
    int x=(i-s->tile)*368+s->drag_offset;
    if(x>=368||x+368<=0)continue;
@@ -1256,17 +1271,20 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
    const tile_plugin*tp=&home_tiles[i];
    tile_status st=sts[i];
    bool off=st.blocks&&st.state!=TILE_ON;
-   uint16_t ink=off?HOME_TILE_OFF_INK:HC_TEXT;
-   home_icon_paper(p,x,specs[i].paper);
-   home_icon_put(p,i,x,&specs[i]);
+   home_icon_put(p,i,x,&specs[i],paper,i==s->tile?s->tile_pop:0.f);
+   /* The name rides 1:1 with the finger, ahead of its icon, and is gone half a page out, so two names never mix. */
+   unsigned gone=(unsigned)(abs(x)*64/368);if(gone>=32)continue;
+#define HOME_FADED(c) hi_mix565((c),hi_spread(paper),gone)
+   uint16_t ink=HOME_FADED(off?HOME_TILE_OFF_INK:HC_TEXT);
    home_text(p,x+32,332,tp->name,3,ink);
    if(st.state!=TILE_ON&&st.label[0]){const char*why=st.label;bool loading=st.state==TILE_LOADING;
     /* "No Wi-Fi" / "Set up Hermes" / "Sign in" / "Hermes unavailable"; while loading a small spinner
      * leads "Joining Wi-Fi" / "Checking sign-in" / "Connecting to Hermes". */
     int w=(int)strlen(why)*9+36+(loading?24:0);
-    home_rect(p,x+32,388,w,30,15,HOME_TILE_OFF_PILL);
-    if(loading)home_spinner(p,x+56,403,9,s->input.scene.time,HH_ORANGE,theme_c(TC_TILE_SPIN));
-    home_text(p,x+50+(loading?24:0),395,why,1,HOME_TILE_OFF_INK);}
+    home_rect(p,x+32,388,w,30,15,HOME_FADED(HOME_TILE_OFF_PILL));
+    if(loading)home_spinner(p,x+56,403,9,s->input.scene.time,HOME_FADED(HH_ORANGE),HOME_FADED(theme_c(TC_TILE_SPIN)));
+    home_text(p,x+50+(loading?24:0),395,why,1,HOME_FADED(HOME_TILE_OFF_INK));}
+#undef HOME_FADED
   }
  }
 

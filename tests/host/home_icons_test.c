@@ -11,6 +11,7 @@
 
 #define N SPARKLES_PIXELS
 enum {S_ON, S_LOADING, S_OFF, S_MODES};
+static const uint16_t home_icon_background_test = 0xce9a;   /* some other tile's paper, mid-swipe */
 static void setup(home_ui *s, int mode) {
   memset(s, 0, sizeof *s);
   s->connected = s->saved = true;
@@ -58,17 +59,17 @@ static void same_pixels(void) {
           int off = (int)(di & 1);
           cache_off(); render(&s, fd, off);                              /* direct */
           cache_on();  render(&s, fc, off);                              /* cold cache: built inside this frame */
-          assert(!memcmp(fc, fd, sizeof fc));
+          if (!drags[di]) assert(!memcmp(fc, fd, sizeof fc));            /* a moving icon is resampled from its box: only at rest are they the same */
           s.drag_offset = 0; render(&s, fe, 0);                          /* rest frames warm the cache ... */
           still(&s);
-          s.drag_offset = drags[di]; render(&s, fc, off);                /* ... and the swipe frame copies rows */
+          s.drag_offset = drags[di]; render(&s, fd, off);                /* ... and the swipe frame is the same picture */
           assert(!memcmp(fc, fd, sizeof fc));
           cache_off(); s.drag_offset = 0; render(&s, fe, 0);             /* the rest frame itself, both ways */
           cache_on();  render(&s, fc, 0);
           assert(!memcmp(fc, fe, sizeof fc));
           cases++; frames += 6;
         }
-  printf("cached == direct: %d cases, %d frames (3 tile states x Light/Dark x tiles x 7 offsets, aligned and 2-byte-aligned frames)\n", cases, frames);
+  printf("cached == direct at rest, cold == warm in a swipe: %d cases, %d frames (3 tile states x Light/Dark x tiles x 7 offsets, aligned and 2-byte-aligned frames)\n", cases, frames);
 }
 
 static void cache_rules(void) {
@@ -119,6 +120,44 @@ static void fade_curve(void) {
   puts("fade: 0 at the centre, monotone to the page edge, symmetric; icon x even (aligned stores)");
 }
 
+/* A moving icon: the finished box resampled. At its own size and place that is a copy; anywhere else it stays inside
+ * the scaled box, and outside the glass it blends into the paper of the frame without an edge. */
+static void moving_icon(void) {
+  home_ui s; setup(&s, S_ON); s.tile = 0; s.theme_mode = THEME_LIGHT;
+  cache_on(); render(&s, fc, 0); still(&s);
+  tile_status st = home_tile_status(&s, 0); home_icon_spec sp = home_icon_spec_of(&s, 0, &st);
+  const uint16_t *box = own_store;
+  home_icon_pose q = home_icon_pose_at(0, 0);
+  assert(q.scale == 1.f && !q.fade && q.cx == HI_X + HI_BOX / 2 && q.cy == HI_Y + HI_BOX / 2);
+  home_icon_paper(fd, sp.paper); home_icon_put_scaled(fd, box, sp.paper, sp.paper, &q, false);
+  home_icon_paper(fe, sp.paper); home_icon_put(fe, 0, 0, &sp, sp.paper, 0);
+  assert(!memcmp(fd, fe, sizeof fd));
+  home_icon_paper(fd, sp.paper); home_icon_put_scaled(fd, box, sp.paper, sp.paper, &q, true); assert(!memcmp(fd, fe, sizeof fd));
+  float last = 1.f, sunk = q.cy;
+  for (int x = 4; x <= 368; x += 4) {                                    /* leaving: smaller, lower, softer, the same both ways */
+    home_icon_pose a = home_icon_pose_at(x, 0), b = home_icon_pose_at(-x, 0);
+    assert(a.scale == b.scale && a.cy == b.cy && a.fade == b.fade && a.scale <= last && a.cy >= sunk);
+    last = a.scale; sunk = a.cy;
+  }
+  assert(fabsf(last - HI_FAR_SCALE) < 1e-4f && fabsf(sunk - q.cy - HI_FAR_DROP) < 1e-3f);
+  uint16_t bg = home_icon_background_test;
+  for (int x = -340; x <= 340; x += 20) for (int pop = -1; pop <= 1; pop++) {
+    q = home_icon_pose_at(x, pop * .07f);
+    home_icon_paper(fd, bg); home_icon_put_scaled(fd, box, sp.paper, bg, &q, x != 0);
+    int edge = 0;
+    for (int y = 0; y < 448; y++) for (int c = 0; c < 368; c++) {
+      float dx = fabsf(c + .5f - q.cx), dy = fabsf(y + .5f - q.cy), half = HI_BOX * .5f * q.scale;
+      if (dx > half + 1 || dy > half + 1) { assert(fd[y * 368 + c] == bg); continue; }
+      if (dx > half - 2 || dy > half - 2) {                              /* the rim of the box: no visible step to the paper */
+        int g = abs((int)((fd[y * 368 + c] >> 5) & 63) - (int)((bg >> 5) & 63));
+        if (g > edge) edge = g;
+      }
+    }
+    assert(edge <= 3);
+  }
+  puts("moving icon: a copy at rest, smaller, lower and softer on its way out, no edge against any paper");
+}
+
 static void rest_no_repaint(void) {
   for (int tile = 0; tile < HOME_TILES; tile++) {
     home_ui s; setup(&s, S_ON); s.tile = tile;
@@ -144,6 +183,7 @@ int main(void) {
   assert(own_store);
   fade_curve();
   cache_rules();
+  moving_icon();
   rest_no_repaint();
   same_pixels();
   cache_off();

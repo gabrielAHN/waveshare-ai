@@ -14,16 +14,16 @@ int main(void){home_ui s={.page=SPARKLES,.live_now_us=100};s.input.scene.time=3;
   for(unsigned i=0;i<LIVE_MAX;i++){assert(a[i].x>=0&&a[i].x<368&&a[i].y>=0&&a[i].y<448);assert(a[i].x!=b[i].x||a[i].y!=b[i].y);}}
  /* Stale feed fails closed for both markers and automatic sparkles. */
  home_ui before=s;s.live_now_us=100+LIVE_TTL_US;assert(!home_live_points(&s));assert(!home_visual_equal(&s,&before));assert(home_render(&s,p,SPARKLES_PIXELS));assert(mask_energy()==0);
- /* Range of use: each session marker grows with the live token level (0..5), so the Home tiles
-  * show how hard the working sessions are running, not only that they exist. */
+ /* Working or idle: a working session's bubble in the Home tile is larger than an idle one's, so the tile shows how
+  * many sessions are busy, not only that they exist. */
  {home_ui h={.page=HOME,.live_now_us=100,.session_off=false};h.input.scene.time=3;
   unsigned lit[2]={0,0};
   for(int k=0;k<2;k++){
-   h.live=(live_state){.count=1,.ids={11},.valid=true,.received_us=100,.flags=LIVE_FLAG_MEASURED,.level=(uint8_t)(k?5:0)};
-   for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=0;home_live_overlay(&h,p);
+   h.live=(live_state){.count=1,.ids={11},.valid=true,.received_us=100,.flags=LIVE_FLAG_MEASURED,.level=(uint8_t)(k?2:0)};h.live.idle[0]=!k;h.live.idle_count=(uint16_t)!k;
+   for(int f=0;f<60;f++){h.input.scene.time+=.066f;for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=0;home_live_overlay(&h,p);}
    for(int i=0;i<SPARKLES_PIXELS;i++)lit[k]+=p[i]!=0;
   }
-  printf("session marker px level0=%u level5=%u\n",lit[0],lit[1]);assert(lit[0]>=150&&lit[1]>=lit[0]*2);
+  printf("bubble px idle=%u working=%u\n",lit[0],lit[1]);assert(lit[0]>=60&&lit[1]>=lit[0]*3/2);
   home_ui a=h,b=h;a.live.level=1;b.live.level=4;assert(!home_visual_equal(&a,&b));}
  /* User rule (2026-09-29): Session sparkle OFF = the Sparkles animation plays by itself (not linked to
   * Hermes), ON = it follows the Hermes session. Off must animate even with no feed at all. */

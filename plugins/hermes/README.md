@@ -9,7 +9,9 @@ each selected profile's stock Gadget SDK gateway. It is the default plugin build
 
 These are firmware host renders with scripted placeholder activity, names and replies, not photos.
 Sparkles shows open/working sessions. It opens on **Deep**: sunlight falling through dark water with one
-bubble per open session, large and rising while the session works, small and still while it is idle.
+bubble per open session, large and rising while the session works, small and still while it is idle. Touch the
+water and bubbles of every shape rise from your finger. The Sparkles tile on Home shows the same scene, small, with
+the same bubbles.
 Swipe sideways for Sea (pictured) and Sunset. Ask holds for 400 ms, records 16 kHz PCM16, then carries the
 turn through the selected profile's stock SDK. The SDK remains the sole voice listener.
 
@@ -86,7 +88,8 @@ board and `boards --revoke-phone ID` clears its phone approvals.
 ## Verify
 
 - `status` and `provider list` show Hermes, Sparkles/Ask and the expected sign-in gateway.
-- An open session creates a Sparkles glow; a working session is brighter and raises busy density.
+- An open session creates a Sparkles bubble (a glow in Sea and Sunset); a working session is larger or brighter and
+  raises busy density.
 - Ask switches among configured profiles and shows listening, working and reply states.
 - Wrong machine scope/audience/client, expired tokens, JWKS failure, sign-out and disallowed groups
   fail closed. Group changes require sign-out and approval again.

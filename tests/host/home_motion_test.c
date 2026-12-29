@@ -189,28 +189,75 @@ static void settle(void) {
   assert(fabsf(v + 2.f) <= .3f);
   puts("G settle: 120..300 ms by distance, monotone ease-out, starts at the finger's speed");
 }
-/* ---- Parallax and translation: tiles move horizontally only; art moves 0.8x of its paper. ---- */
+/* ---- Depth: the paper blends from one tile to the next, the leaving icon shrinks, sinks and softens. ---- */
 static void parallax(void) {
   home_ui s = ready(HOME); s.tile = 0;
   assert(home_render(&s, f0, N));
-  s.drag_offset = -100; assert(home_render(&s, f1, N));
   home_ui n = ready(HOME); n.tile = 1; assert(home_render(&n, f2, N));
   uint16_t paper0 = f0[50 * 368 + 184], paper1 = f2[50 * 368 + 184];
   assert(paper0 != paper1);
-  for (int y = 0; y < 100; y++)
-    for (int x = 0; x < 368; x++) assert(f1[y * 368 + x] == (x < 268 ? paper0 : paper1));  /* paper: -100 px exactly */
-  /* The glass icon (home_icons.h): -80 px (0.8x), softened toward its paper by the fade level for this
-   * offset (it is exact copy at the centre); the rows outside the icon box are paper only. */
-  int art = 0;
-  unsigned fade = home_icon_fade_level(-100);
-  assert(fade > 0 && fade < HI_FADE_MAX && home_icon_fade_level(0) == 0);
-  for (int y = 108; y < 300; y++)
-    for (int x = 88; x < 280; x++) {
-      assert(f1[y * 368 + x - 80] == hi_mix565(f0[y * 368 + x], hi_spread(paper0), fade));
-      art += f0[y * 368 + x] != paper0;
-    }
-  assert(art > 5000);
-  puts("G parallax: paper moves 1:1, art 0.8x and a little softer, rows above the art are pure paper (translation only)");
+  int d0 = 0, last = 0;
+  for (int drag = 0; drag >= -368; drag -= 23) {
+    s.drag_offset = drag; assert(home_render(&s, f1, N));
+    uint16_t paper = f1[50 * 368 + 184];
+    for (int y = 0; y < 90; y++) for (int x = 0; x < 368; x++) assert(f1[y * 368 + x] == paper);  /* one paper, no seam */
+    int d = abs((paper >> 11) - (paper0 >> 11)) + abs(((paper >> 5) & 63) - ((paper0 >> 5) & 63)) + abs((paper & 31) - (paper0 & 31));
+    assert(d >= last - 1); last = d;
+    if (!drag) assert(paper == paper0);
+    if (drag == -368) assert(paper == paper1);
+    d0 += paper != paper0;
+  }
+  assert(d0 > 8);
+  s.drag_offset = 80; assert(home_render(&s, f1, N)); assert(f1[50 * 368 + 184] == paper0);        /* past the first tile: its paper */
+  /* The icon 100 px on: 80 px (0.8x) across, smaller and lower by its pose; the next one is on its way in. */
+  s.drag_offset = -100; assert(home_render(&s, f1, N));
+  home_icon_pose q = home_icon_pose_at(-100, 0);
+  assert(q.cx == 104.f && q.scale < .95f && q.scale > HI_FAR_SCALE && q.cy > 204.f && q.fade > 0 && q.fade < HI_FADE_MAX);
+  uint16_t paper = f1[50 * 368 + 184]; int x0 = 368, x1 = 0, y0 = 448, y1 = 0;
+  for (int y = 90; y < 320; y++) for (int x = 0; x < 200; x++) if (abs(((f1[y * 368 + x] >> 5) & 63) - ((paper >> 5) & 63)) > 8) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y; }
+  printf("icon at -100 px: x %d..%d, y %d..%d, scale %.3f\n", x0, x1, y0, y1, q.scale);
+  assert(abs((x0 + x1) / 2 - 104) <= 4 && abs((x1 - x0) - (int)(HI_BODY * q.scale)) <= 10);
+  puts("G depth: one paper that blends between tiles; the icon moves 0.8x, smaller, lower and softer");
+}
+/* ---- The icon answers: pressed by a resting finger, one swell when a swipe lands. ---- */
+static void icon_pop(void) {
+  home_ui s = ready(HOME); s.tile = 1; idle(&s, 300);
+  assert(s.tile_pop == 0);
+  for (int k = 0; k < 12; k++) sample(&s, true, 184, 220);
+  assert(fabsf(s.tile_pop + HOME_PRESS_POP) < 1e-4f);                       /* held: all the way in, and still */
+  home_ui b = s; sample(&s, true, 184, 220); assert(home_visual_equal(&b, &s));
+  sample(&s, true, 184 - SETTINGS_CANCEL_PX - 6, 220); idle(&s, 0); for (int k = 0; k < 12; k++) sample(&s, true, 184 - SETTINGS_CANCEL_PX - 6, 220);
+  assert(s.tile_pop == 0);                                                  /* it became a drag: let go */
+  /* a swipe that changes the tile lands with one swell, up and back, then Home is still */
+  s = ready(HOME); s.tile = 1; path(&s, 300, 220, 100, 220, 40, 25000, 10);
+  float top = 0; int up = 0, turns = 0; float prev = 0; int64_t r = t; int done = -1;
+  for (int k = 0; k < 900; k++) {
+    at(&s, 1000, false, 0, 0);
+    if (s.drag_offset || s.home_slide_from) assert(s.tile_pop == 0);        /* not while it still slides */
+    if (s.tile_pop > top) top = s.tile_pop;
+    int dir = s.tile_pop > prev ? 1 : (s.tile_pop < prev ? -1 : 0); if (dir && dir != up) { turns++; up = dir; } prev = s.tile_pop;
+    if (done < 0 && !home_motion_moving(&s)) done = (int)((t - r) / 1000);
+  }
+  assert(s.tile == 2 && fabsf(top - HOME_LAND_POP) < .002f && turns == 2 && s.tile_pop == 0 && done > 0 && done <= 300 + HOME_LAND_MS + 2);
+  /* one that springs back to the same tile does not celebrate */
+  s = ready(HOME); s.tile = 1; path(&s, 300, 220, 240, 220, 12, 25000, 10);
+  for (int k = 0; k < 600; k++) { at(&s, 1000, false, 0, 0); assert(s.tile_pop == 0); }
+  assert(s.tile == 1);
+  /* by the clock: the same moment looks the same however often it was sampled */
+  s = ready(HOME); s.tile = 1; path(&s, 300, 220, 100, 220, 40, 25000, 10);
+  home_ui c = s; int64_t t0 = t; for (int k = 0; k < 270; k++) at(&s, 1000, false, 0, 0);
+  int64_t q = t0; static const int gaps[] = {3, 17, 1, 41, 7}; for (int k = 0; q < t0 + 270000; k++) { q += gaps[k % 5] * 1000; if (q > t0 + 270000) q = t0 + 270000; home_sample(&c, q, false, 0, 0); }
+  assert(s.drag_offset == c.drag_offset);
+  if (!s.drag_offset) assert(fabsf(s.tile_pop - c.tile_pop) <= HOME_LAND_POP * .5f);   /* the landing starts at the sample that saw it */
+  /* leaving Home clears it */
+  s = ready(HOME); s.tile = 0; for (int k = 0; k < 6; k++) sample(&s, true, 184, 220);
+  assert(s.tile_pop < 0);
+  lift(&s); assert(s.page != HOME); idle(&s, 20); assert(s.tile_pop == 0 && s.press == 0);
+  puts("G pop: a resting finger presses the icon, a drag lets go, a landing swells once");
 }
 /* ---- H. Elapsed time: irregular sample gaps give the same positions at the same moments. ---- */
 static void elapsed_time_carousel(void) {
@@ -396,7 +443,7 @@ static void safe_area(void) {
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } sections[] = {
-    {"C", bottom_taps}, {"E", ask_new_chat}, {"G", carousel}, {"S", settle}, {"P", parallax},
+    {"C", bottom_taps}, {"E", ask_new_chat}, {"G", carousel}, {"S", settle}, {"P", parallax}, {"I", icon_pop},
     {"H", elapsed_time_carousel}, {"I", page_layer}, {"T", elapsed_time_slides}, {"R", repaint_only_while_moving},
     {"J", compositor}, {"K", notes}, {"L", wgs1}, {"M", safe_area},
   };

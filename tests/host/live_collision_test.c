@@ -2,8 +2,8 @@
 #include <stdio.h>
 #include "home_render.h"
 /* Session glows with many-session rosters: deterministic, in bounds, never writing outside the frame,
- * gated off on Settings and when the feed is stale. The old fixed 22 px dot grid is gone: the glows
- * wander inside the Sparkles tile on Home, or the whole Sparkles page (tests/host/live_glow_test.c). */
+ * gated off on Settings and when the feed is stale. On Home the sessions are bubbles inside the Sparkles tile, on
+ * the Sparkles page glows that wander all of it (tests/host/live_glow_test.c). */
 static home_ui roster_ui(unsigned kind,int page){
  home_ui s={.page=page,.live_now_us=100};s.input.scene.time=3.f;
  s.live=(live_state){.count=LIVE_MAX,.valid=true,.received_us=100,.flags=LIVE_FLAG_MEASURED,.level=2};
@@ -25,19 +25,19 @@ static void full_roster(unsigned kind){
    home_ui c=s;c.live.received_us=999;home_live_glow_layout(&c,b);
    assert(!memcmp(a,b,sizeof a));            /* packet timing never moves a glow */
    for(unsigned i=0;i<LIVE_MAX;i++){
-    if(page==HOME)assert(a[i].x>=HI_X+HI_BODY_X&&a[i].x<HI_X+HI_BODY_X+HI_BODY&&a[i].y>=HI_Y+HI_BODY_Y&&a[i].y<HI_Y+HI_BODY_Y+HI_BODY);
-    else assert(a[i].x>=0&&a[i].x<368&&a[i].y>=0&&a[i].y<448);
+    assert(a[i].x>=0&&a[i].x<368&&a[i].y>=0&&a[i].y<448);
    }
   }
   /* Canaries either side of the frame: the full roster never writes outside it. */
   uint16_t *allocation=calloc(SPARKLES_PIXELS+2,sizeof *allocation);assert(allocation);
   uint16_t *p=allocation+1;allocation[0]=allocation[SPARKLES_PIXELS+1]=0xbeef;
-  home_live_overlay(&s,p);unsigned lit=0;
+  for(int k=0;k<60;k++){s.input.scene.time+=.066f;memset(p,0,SPARKLES_PIXELS*sizeof *p);home_live_overlay(&s,p);}unsigned lit=0;  /* bubbles need a few frames to rise into view */
   for(int i=0;i<SPARKLES_PIXELS;i++)lit+=p[i]!=0;
   assert(lit>0);
   s.page=SETTINGS;memset(p,0,SPARKLES_PIXELS*sizeof *p);home_live_overlay(&s,p);
   for(int i=0;i<SPARKLES_PIXELS;i++)assert(p[i]==0);
-  s.page=page;s.live_now_us=100+LIVE_TTL_US;home_live_overlay(&s,p);
+  s.page=page;s.live_now_us=100+LIVE_TTL_US;
+  for(int k=0;k<12;k++){s.input.scene.time+=.066f;memset(p,0,SPARKLES_PIXELS*sizeof *p);home_live_overlay(&s,p);}  /* stale: the bubbles pop, the glows are gone at once */
   for(int i=0;i<SPARKLES_PIXELS;i++)assert(p[i]==0);
   assert(allocation[0]==0xbeef&&allocation[SPARKLES_PIXELS+1]==0xbeef);free(allocation);
  }

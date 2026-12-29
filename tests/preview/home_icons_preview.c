@@ -25,6 +25,14 @@ static void working(home_ui*s){
  s->phone_ha.st=s->phone.st;
 #endif
 }
+/* Fictional open sessions (3 working, 2 idle): their bubbles rise in the Sparkles tile. Runs them in, so none is
+ * still entering from below. */
+static void sessions(home_ui*s){
+ s->live.valid=true;s->live.count=5;s->live.idle_count=2;s->live.level=2;
+ for(int i=0;i<5;i++){s->live.ids[i]=(uint64_t)(i+1)*0x1234567ull+77;s->live.idle[i]=i>=3;}
+ static uint16_t scratch[SPARKLES_PIXELS];
+ for(int k=0;k<80;k++){s->input.scene.time+=.066f;s->live_now_us=s->live.received_us=(int64_t)(s->input.scene.time*1e6f)+1;assert(home_render(s,scratch,SPARKLES_PIXELS));}
+}
 static uint16_t frame[SPARKLES_PIXELS];
 int main(int argc,char**argv){
  dir=argc>1?argv[1]:".";
@@ -33,6 +41,7 @@ int main(int argc,char**argv){
   working(&s);s.tile=tile;s.theme_mode=(uint8_t)mode;
   for(int a=0;a<THEME_ACCENTS;a++){
    if(a&&tile!=0&&tile!=2)continue;
+   if(tile==home_tile_index(SPARKLES)&&!a)sessions(&s);
    s.accent=(uint8_t)a;assert(home_render(&s,frame,SPARKLES_PIXELS));
    char n[64];snprintf(n,sizeof n,"tiles-%s-%d-%d",mode?"dark":"light",a,tile);save(frame,n);
   }
@@ -51,8 +60,8 @@ int main(int argc,char**argv){
  /* One swipe, Sparkles -> Ask, through the touch path and the cache: rest, three frames of the drag
   * (10 px per 10 ms sample), then the settle after the lift (a frame per 16 ms sample, nothing is
   * skipped). swipe-0 .. swipe-5. */
- working(&s);s.theme_mode=THEME_LIGHT;s.accent=1;s.tile=0;
- int64_t t=1000000;int n=0;
+ working(&s);s.theme_mode=THEME_LIGHT;s.accent=1;s.tile=0;sessions(&s);
+ int64_t t=s.live_now_us;int n=0;s.input.stamp_us=t;
  home_sample(&s,t,false,0,0);assert(home_render(&s,frame,SPARKLES_PIXELS));save(frame,"swipe-0");n=1;
  home_sample(&s,t+=10000,true,340,220);
  for(int k=1;k<=30;k++){

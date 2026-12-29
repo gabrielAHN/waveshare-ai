@@ -552,7 +552,7 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
     at higher rates it simply reads as a denser shifting field of glints. */
  /* Sunset: the NEW style's lanterns from the swipe on (the palette crossfades underneath). */
  int style=sp_style_clamp(s->style);
- if(deep){sp_deep_bubbles(s,wall_time);goto composite;}  /* bubbles only: touch parts them */
+ if(deep){sp_deep_bubbles(s,wall_time);goto composite;}  /* the session bubbles and the finger's fizz */
  sp_deep_time=-1;  /* the next Deep frame starts with every bubble in place */
  float rotation=-6.2831853f/14*(.5f+.5f*sinf(s->time*.3f));
  float stretch=1+.6f*powf(fmaxf(sinf(s->time*3.14159265f),0),2);

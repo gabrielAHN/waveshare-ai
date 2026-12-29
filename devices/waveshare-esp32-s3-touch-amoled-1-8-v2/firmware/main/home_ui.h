@@ -98,6 +98,9 @@ typedef struct {
   * Carousel settle: from home_slide_from px at home_slide_us over home_slide_len ms, home_slide_vt
   * likewise; drag_base = where a caught settle was (raw px), caught = this touch caught it (never a tap). */
  int page_y,slide_y0,drag_base,home_slide_tile;
+ /* The shown Home tile's icon, a share of its size: < 0 while a finger rests on it, > 0 for a moment after a swipe
+  * lands on it, 0 at rest (home_pop_tick). press = 0..1 how far it is pressed; land_us = when the strip arrived. */
+ float tile_pop,press;int64_t land_us;
  float slide_len,slide_vt,home_slide_len,home_slide_vt;
  int64_t slide_us;
  unsigned char slide_kind;
@@ -733,6 +736,10 @@ static inline void home_open_settings(home_ui*s){
 #define HOME_FLICK_PX 24           /* ... this long moves one tile in its direction */
 #define HOME_SETTLE_MIN_MS 120     /* the settle lasts 120..300 ms by the distance left */
 #define HOME_SETTLE_MAX_MS 300
+#define HOME_LAND_MS 220           /* a swipe that changed the tile ends in one swell of its icon ... */
+#define HOME_LAND_POP .07f         /* ... this much larger */
+#define HOME_PRESS_MS 90           /* a finger resting on a tile presses its icon in, and lets it out, this fast ... */
+#define HOME_PRESS_POP .07f        /* ... this much smaller */
 static inline int home_round(float v){return (int)(v<0?v-.5f:v+.5f);}
 static inline void home_track_add(home_track*k,int64_t now,int x,int y,int v){
  k->t[k->head]=now;k->x[k->head]=(short)x;k->y[k->head]=(short)y;k->v[k->head]=(short)v;
@@ -801,7 +808,22 @@ static inline void home_settle_tick(home_ui*s,int64_t now){
  float u=s->home_slide_len>0?(now-s->home_slide_us)/(s->home_slide_len*1000.f):1.f;
  if(u<1){s->drag_offset=home_round(home_settle_at((float)s->home_slide_from,s->home_slide_vt,u));return;}
  s->drag_offset=0;s->home_slide_from=0;
+ if(s->home_slide_tile!=s->tile)s->land_us=now;
  s->note.slide=true;s->note.from=s->home_slide_tile;s->note.to=s->tile;s->note.ms=(int)s->home_slide_len;
+}
+/* The icon under the finger, `dt` us after the last sample: by the clock, so a slow poll only draws it less often. */
+static inline void home_pop_tick(home_ui*s,int64_t now,int64_t dt,bool down){
+ if(s->page!=HOME){s->tile_pop=s->press=0;s->land_us=0;return;}
+ bool rest=down&&!s->consumed&&!s->caught&&s->max_move<=SETTINGS_CANCEL_PX&&set_safe_px(s->start_x,s->start_y);  /* where a tap opens it */
+ float step=dt<=0?0.f:(dt>=HOME_PRESS_MS*1000?1.f:(float)dt/(HOME_PRESS_MS*1000.f));
+ s->press+=rest?step:-step;s->press=s->press<0?0:(s->press>1?1:s->press);
+ float land=0;
+ if(s->land_us){
+  float u=(float)(now-s->land_us)/(HOME_LAND_MS*1000.f);
+  if(u>=1||down)s->land_us=0;
+  else if(u>0)land=6.75f*u*(1-u)*(1-u);   /* up fast (its top at a third), then back to 0 without a corner */
+ }
+ s->tile_pop=HOME_LAND_POP*land-HOME_PRESS_POP*s->press*s->press*(3-2*s->press);
 }
 /* Release on Home: a flick moves one tile its way, anything else goes to the nearest tile. */
 static inline void home_carousel_release(home_ui*s,int64_t now,bool flick){
@@ -945,7 +967,7 @@ static inline void home_slide_tick(home_ui*s,int64_t now){
 }
 /* Something moves (repaint every frame); a finger holding the page still is not motion. */
 static inline bool home_motion_moving(const home_ui*s){
- return (s->page==HOME&&s->home_slide_from)||(home_slide_valid(s)&&s->slide_kind!=HOME_MOTION_DRAG);
+ return (s->page==HOME&&(s->home_slide_from||s->land_us))||(home_slide_valid(s)&&s->slide_kind!=HOME_MOTION_DRAG);
 }
 /* A touch that started in the pull zone (down samples are retained up to HOME_PULL_BUF). It is the
  * Home pull once its net travel reaches HOME_PULL_DECIDE_PX up with up > 1.5|dx| (edge, the blob
@@ -1035,6 +1057,7 @@ static inline void home_tap(home_ui*s,int x,int y){
 }
 static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
  if(now<s->input.stamp_us)return;
+ int64_t since=now-s->input.stamp_us;
  if(!home_page_enabled(s->page)){s->page=HOME;s->consumed=s->down;}  /* page of a plugin not in this build */
  if(s->tile>=HOME_TILES)s->tile=HOME_TILES-1;
  home_sparkle_entry(s);  /* a page switch outside this poller (USB) into Sparkles: Sea */
@@ -1111,6 +1134,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
  /* A tile opened from Home: its page slides up over Home. */
  if(entry==HOME&&s->page!=HOME){s->page_y=448;s->slide_page=s->page;s->motion_id++;home_slide_begin(s,HOME_MOTION_OPEN,now,HOME_OPEN_MS,-3.f*448);}
  if(s->page!=HOME){s->drag_offset=0;s->home_slide_from=0;}
+ home_pop_tick(s,now,since,down);
  home_sparkle_entry(s);  /* opened in this sample (its tile): Sea before the page is first drawn */
  s->down=down;
 }

@@ -3,7 +3,8 @@
  *
  * Every icon is the same soft glass body (164 px rounded square, same centre) with a gentle glow round it,
  * a thin bright rim, a soft inner light, a gloss on top and a small ground shadow, and its own subject
- * inside: Sparkles = the sun seen up through water (light beams, a few bubbles), Ask = Kotaro (bot_art.h,
+ * inside: Sparkles = the page it opens, small (sparkles_deep.h: the same dark water, sun and light beams; its
+ * bubbles are the live ones, drawn over the icon by home_render.h home_tile_bubbles), Ask = Kotaro (bot_art.h,
  * plain, no outfit), Sensor = a thermometer with air streams, Settings = a gear. A closed tile (Hermes
  * required and not ready) is the same glass in greys; a loading Ask tile keeps Kotaro dozing in colour.
  * Glass tints are per subject; the glow follows the accent (theme.h TA_FILL); Light and Dark have their
@@ -17,9 +18,11 @@
  * the frame's own tiles are drawn over it. Without storage (allocation failed) the same icon is painted
  * straight into the frame at its swipe position: the same pixels, only slower.
  *
- * Motion. The icon moves at 0.8x of its tile (parallax; its x is kept even so every row copy is an aligned
- * 32-bit store) and softens toward the paper as it leaves the centre (home_icon_fade_level, 0..14 of 32).
- * Fade is a per-pixel mix with the flat paper, so the direct and the cached path agree to the bit. */
+ * Motion. The icon moves at 0.8x of its tile (parallax) and, leaving the centre, shrinks, sinks a little and
+ * softens toward the paper (home_icon_pose_at), while the next one rises out of the depth toward you; the paper
+ * under both blends from one tile's to the other's (home_render.h). A resting icon is an exact copy of its box
+ * (rows of memcpy); a moving one is the same box resampled (bilinear, home_icon_put_scaled), so no vector art is
+ * drawn in a swipe. `pop` swells or presses the shown icon: the landing after a swipe and a finger resting on it. */
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -27,6 +30,7 @@
 #include "theme.h"
 #include "soft_shapes.h"
 #include "bot_art.h"
+#include "sparkles.h"  /* sparkles_deep.h: the Sparkles subject */
 #include "tile_plugins.h"
 
 #define HI_BOX 192          /* the icon box */
@@ -42,6 +46,8 @@
 #define HI_BODY_X 14
 #define HI_BODY_Y 12
 #define HI_FADE_MAX 14      /* of 32, a tile one page away */
+#define HI_FAR_SCALE .62f   /* size of the icon of a tile one page away */
+#define HI_FAR_DROP 34.f    /* and how far it has sunk, px */
 enum {HI_ON,HI_LOADING,HI_OFF};
 /* Steps per second of Kotaro's doze while the Ask tile loads. A step repaints the whole icon (80 to 150 ms on the
  * board) and "Joining Wi-Fi" can last for as long as the network is away, so this stays low. */
@@ -89,7 +95,7 @@ static inline float hi_smin(float a,float b,float k){float h=hi_clamp01(.5f+.5f*
 /* ---- the glass set: colours per subject, mode and state ---- */
 static inline hi_ctx hi_ctx_of(const home_icon_spec*sp){
  static const uint8_t tint[4][2][6]={  /* Light top, Light bottom; Dark top, Dark bottom */
-  {{150,222,236, 28,98,164},{50,126,160, 6,36,72}},     /* Sparkles: sea */
+  {{206,214,222, 40,46,54},{120,128,138, 8,10,12}},     /* Sparkles: silver (Deep paints the whole glass) */
   {{224,214,255,162,146,232},{74,64,128, 26,20,58}},    /* Ask: lilac */
   {{152,228,204, 52,156,142},{40,112,98, 10,46,46}},    /* Sensor: mint */
   {{168,186,230, 78, 98,156},{92,104,136, 28,32,50}},   /* Settings: slate */
@@ -112,34 +118,22 @@ static inline hi_ctx hi_ctx_of(const home_icon_spec*sp){
   k.light=dark?hi_mix(k.accent,hi_make(255,255,255),.45f):hi_make(255,255,255);k.inner_a=dark?.34f:.30f;
  }
  k.gloss_a=dark?.15f:.34f;
+ if(kind==0){k.gloss_a=.07f;k.inner_a*=.5f;}   /* the sun is its light: keep the water dark */
  theme_rgb pr={(uint8_t)(((sp->paper>>11)&31)<<3),(uint8_t)(((sp->paper>>5)&63)<<2),(uint8_t)((sp->paper&31)<<3)};
  k.shadow=hi_mix(hi_make(pr.r,pr.g,pr.b),hi_make(62,44,36),.55f);k.shadow_a=dark?0.f:.50f;
  return k;
 }
 
 /* ---- subjects (coordinates relative to the body centre, y down; drawn on top of the glass tint) ---- */
-static inline void hi_sea(const hi_ctx*k,float fx,float fy,hi_rgb*c){
- float dys=fy+44.f,rs2=fx*fx+dys*dys;
- if(rs2<74.f*74.f){float g=1.f-sqrtf(rs2)/74.f;*c=hi_over(*c,hi_c(k,255,238,176),g*g*.8f);}   /* the sun's glow */
- if(dys>4.f){                                                                                   /* light beams, fanning down */
-  float u=fx/(dys+24.f),v=.62f*sinf(u*10.f+1.1f)+.38f*sinf(u*21.f-.4f)-.10f;
-  if(v>0.f){float fall=hi_clamp01(1.f-dys/124.f)*hi_clamp01((dys-4.f)/22.f)*hi_clamp01(1.45f-fabsf(u));
-   *c=hi_over(*c,hi_c(k,255,250,218),hi_clamp01(v*v*1.5f)*fall*.55f);}
- }
- float rs=sqrtf(rs2);                                                                           /* the sun */
- *c=hi_over(*c,hi_c(k,255,244,206),hi_clamp01((16.f-rs)*.5f)*.55f);
- *c=hi_over(*c,hi_c(k,255,253,240),hi_clamp01(12.5f-rs));
- static const float bub[6][3]={{-42,24,10.5f},{-28,56,6.2f},{42,12,7.8f},{29,41,4.8f},{54,52,3.6f},{-56,-4,3.6f}};
- for(int i=0;i<6;i++){                                                                          /* bubbles */
-  float dx=fx-bub[i][0],dy=fy-bub[i][1],r=bub[i][2],lim=r+2.f;
-  if(dx>lim||dx<-lim||dy>lim||dy<-lim)continue;
-  float d=sqrtf(dx*dx+dy*dy);if(d>lim)continue;
-  hi_rgb w=hi_c(k,232,250,255);
-  if(d<r)*c=hi_over(*c,w,.18f);
-  *c=hi_over(*c,w,hi_clamp01(1.3f-fabsf(d-r))*.95f);
-  float sx=dx+.42f*r,sy=dy+.42f*r;
-  *c=hi_over(*c,hi_c(k,255,255,255),hi_clamp01((.26f*r+.5f-sqrtf(sx*sx+sy*sy)))*.9f);
- }
+/* The Deep page's still picture (its own functions, so the two cannot drift apart) with the sun near the top of
+ * the glass, the page's width across it. */
+#define HI_DEEP_SCALE (368.f/HI_BODY)
+#define HI_DEEP_SUN (-58.f)     /* the sun's place in the glass, y from its centre */
+#define HI_DEEP_TIME 21.4f      /* the moment whose beams it shows */
+static inline void hi_deep(const hi_ctx*k,float fx,float fy,hi_rgb*c){
+ float glow,reach;int beam=sp_deep_backdrop(SP_DEEP_SUN_X+fx*HI_DEEP_SCALE,SP_DEEP_SUN_Y+(fy-HI_DEEP_SUN)*HI_DEEP_SCALE,&glow,&reach);
+ float v=255.f*hi_clamp01(glow+reach*sp_deep_beam_at(beam,HI_DEEP_TIME));
+ *c=hi_c(k,v*(243.f/255.f),v*(250.f/255.f),v);
 }
 static inline void hi_ask_back(const hi_ctx*k,float fx,float fy,hi_rgb*c){   /* a soft light behind Kotaro */
  float dy=fy-10.f,r2=fx*fx+dy*dy;
@@ -213,7 +207,7 @@ static inline hi_rgb hi_shade(const hi_ctx*k,float fx,float fy,float d,hi_rgb c,
   if(d<.5f){
    float cov=hi_clamp01(.5f-d),v=hi_smooth((fy+HI_HW)*(1.f/(2.f*HI_HW)));
    hi_rgb body=hi_mix(k->top,k->bot,v);
-   if(k->kind==0)hi_sea(k,fx,fy,&body);
+   if(k->kind==0)hi_deep(k,fx,fy,&body);
    else if(k->kind==1)hi_ask_back(k,fx,fy,&body);
    else if(k->kind==2)hi_sensor(k,fx,fy,&body);
    else hi_settings(k,fx,fy,&body);
@@ -278,14 +272,6 @@ static inline uint16_t hi_mix565(uint16_t bg,uint32_t fg_spread,unsigned a){
 static inline void hi_fade_pixels(uint16_t*dst,const uint16_t*src,int n,uint32_t paper,unsigned a){
  for(int i=0;i<n;i++)dst[i]=hi_mix565(src[i],paper,a);
 }
-/* n pixels (even), 4-byte aligned both sides, dst may equal src: each mixed a/32 toward the paper. */
-static inline void hi_fade_words(uint32_t*dst,const uint32_t*src,int words,uint32_t paper,unsigned a){
- for(int i=0;i<words;i++){
-  uint32_t w=src[i];
-  uint16_t lo=hi_mix565((uint16_t)w,paper,a),hi=hi_mix565((uint16_t)(w>>16),paper,a);
-  dst[i]=(uint32_t)lo|((uint32_t)hi<<16);
- }
-}
 /* One flat colour over [x0,x1) of a row: aligned 32-bit stores in the middle (a lone pixel at either end by
  * the address, so any 2-byte-aligned frame works). */
 static inline void hi_fill_span(uint16_t*row,int x0,int x1,uint16_t c){
@@ -295,21 +281,8 @@ static inline void hi_fill_span(uint16_t*row,int x0,int x1,uint16_t c){
  uint32_t v=(uint32_t)c|((uint32_t)c<<16),*w=(uint32_t*)(void*)(row+x0);
  for(int i=0,n=(x1-x0)>>1;i<n;i++)w[i]=v;
 }
-/* Both ends 4-byte aligned? (always so on the board: frames and the cache are 4-byte aligned, and so are
- * the even columns used here; the test frames are not guaranteed to be) */
-static inline bool hi_aligned(const void*a,const void*b){return !(((uintptr_t)a|(uintptr_t)b)&3);}
-/* A tile's paper: columns [x, x+368) of every row, clipped to the frame. */
-static inline void home_icon_paper(uint16_t*p,int x,uint16_t c){
- int x0=x<0?0:x,x1=x+368>368?368:x+368;
- if(x0>=x1)return;
- for(int y=0;y<448;y++)hi_fill_span(p+y*368,x0,x1,c);
-}
-static inline void home_icon_background(uint16_t*p,int x0,int x1,uint16_t c){
- if(x0<0)x0=0;
- if(x1>368)x1=368;
- if(x0>=x1)return;
- for(int y=0;y<448;y++)hi_fill_span(p+y*368,x0,x1,c);
-}
+/* The paper of the whole frame. */
+static inline void home_icon_paper(uint16_t*p,uint16_t c){for(int y=0;y<448;y++)hi_fill_span(p+y*368,0,368,c);}
 
 /* ---- motion ---- */
 /* Where the icon sits for a tile whose paper is at x: 0.8x of it (parallax), whole 2-pixel steps. */
@@ -319,6 +292,22 @@ static inline unsigned home_icon_fade_level(int x){
  int a=x<0?-x:x;if(a>368)a=368;
  float t=(float)a*(1.f/368.f);
  return (unsigned)((float)HI_FADE_MAX*t*t*(3.f-2.f*t)+.5f);
+}
+
+/* The icon of a tile whose paper is at x: its box centre in the frame, its size and its fade. */
+typedef struct {float cx,cy,scale;unsigned fade;} home_icon_pose;
+static inline home_icon_pose home_icon_pose_at(int x,float pop){
+ int a=x<0?-x:x;if(a>368)a=368;
+ float t=(float)a*(1.f/368.f),e=t*t*(3.f-2.f*t);
+ return (home_icon_pose){HI_X+HI_BOX*.5f+(float)home_icon_x(x),HI_Y+HI_BOX*.5f+HI_FAR_DROP*e,(1.f-(1.f-HI_FAR_SCALE)*e)*(1.f+pop),home_icon_fade_level(x)};
+}
+/* The paper where the strip is now: `drag` px off tile `tile`, blended from one tile's paper to the next one's;
+ * exactly a tile's own when it rests. Past either end it stays the end tile's. */
+static inline uint16_t home_icon_strip_paper(const home_icon_spec*sp,int tile,int drag){
+ int pos=tile*368-drag,last=(HOME_TILES-1)*368;
+ pos=pos<0?0:(pos>last?last:pos);
+ int i=pos/368,f=pos%368;
+ return f?hi_mix565(sp[i].paper,hi_spread(sp[i+1].paper),(unsigned)(f*32+184)/368u):sp[i].paper;
 }
 
 /* ---- the owner-scoped cache ---- */
@@ -379,32 +368,60 @@ static inline int home_icons_idle(uint16_t*canvas,const home_icon_spec*sp,int ti
  }
  return -1;
 }
-/* The icon of tile `i`, its tile paper at frame column x: from the cache, or painted straight into the frame. */
-static inline void home_icon_put(uint16_t*p,int i,int x,const home_icon_spec*sp){
- int bx=HI_X+home_icon_x(x);unsigned fade=home_icon_fade_level(x);
- int x0=bx<0?0:bx,x1=bx+HI_BOX>368?368:bx+HI_BOX;
- if(x0>=x1)return;
- uint32_t paper=hi_spread(sp->paper);
- if(!home_icon_usable(i,sp,x!=0)){
-  home_icon_draw(p,bx,sp);
-  if(fade)for(int y=0;y<HI_BOX;y++){
-   uint16_t*row=p+(HI_Y+y)*368+x0;
-   if(hi_aligned(row,row)&&!((x1-x0)&1))hi_fade_words((uint32_t*)(void*)row,(const uint32_t*)(void*)row,(x1-x0)>>1,paper,fade);
-   else hi_fade_pixels(row,row,x1-x0,paper,fade);
+/* A finished box at any size, over a frame already filled with `bg` (the paper now), `fade` of 32 toward it.
+ * Bilinear; `quick` (a strip that moves) blends along the rows only, for two boxes in one frame. Outside the glass
+ * the box holds glow over the tile's own `paper`; the difference to bg is added there, so its edge never shows. */
+static inline void home_icon_put_scaled(uint16_t*p,const uint16_t*src,uint16_t paper,uint16_t bg,const home_icon_pose*q,bool quick){
+ float half=HI_BOX*.5f*q->scale,inv=1.f/q->scale;
+ int x0=(int)ceilf(q->cx-half),x1=(int)floorf(q->cx+half),y0=(int)ceilf(q->cy-half),y1=(int)floorf(q->cy+half);
+ x0=x0<0?0:x0;y0=y0<0?0:y0;x1=x1>368?368:x1;y1=y1>448?448:y1;
+ if(x0>=x1||y0>=y1)return;
+ const int last=(HI_BOX-1)*65536-1;                                       /* the right / lower neighbour stays in the box */
+ int step=(int)(65536.f*inv),sx0=(int)(((x0+.5f-q->cx)*inv+HI_BOX*.5f-.5f)*65536.f);
+ uint32_t to=hi_spread(bg);
+ int dr=(bg>>11)-(paper>>11),dg=((bg>>5)&63)-((paper>>5)&63),db=(bg&31)-(paper&31);bool shift=bg!=paper;
+ for(int y=y0;y<y1;y++){
+  int sy=(int)(((y+.5f-q->cy)*inv+HI_BOX*.5f-.5f)*65536.f);sy=sy<0?0:(sy>last?last:sy);
+  unsigned fy=((unsigned)sy>>11)&31;const uint16_t*r0=src+(sy>>16)*HI_BOX,*r1=r0+HI_BOX;
+  if(quick){if(fy>15)r0=r1;fy=0;}
+  float by=fabsf((float)sy*(1.f/65536.f)+.5f-HI_CY)-(HI_HW-HI_R),w=0;      /* the glass on this row: HI_CX -+ w */
+  if(by<HI_R)w=HI_HW-HI_R+(by>0?sqrtf(HI_R*HI_R-by*by):HI_R);
+  int in0=(int)((HI_CX-w-.5f)*65536.f),in1=(int)((HI_CX+w-.5f)*65536.f);
+  uint16_t*row=p+y*368;int sx=sx0;
+  for(int x=x0;x<x1;x++,sx+=step){
+   int u=sx<0?0:(sx>last?last:sx),i=u>>16;unsigned fx=((unsigned)u>>11)&31;
+   uint16_t c=r0[i],d=r0[i+1];
+   if(!fy&&c==paper&&d==paper)continue;                                   /* bare paper: the frame has it */
+   if(c!=d||fy){
+    uint32_t a=hi_spread(c);a=(a+(((hi_spread(d)-a)*fx)>>5))&0x07E0F81Fu;
+    if(fy){uint32_t b=hi_spread(r1[i]);b=(b+(((hi_spread(r1[i+1])-b)*fx)>>5))&0x07E0F81Fu;a=(a+(((b-a)*fy)>>5))&0x07E0F81Fu;}
+    c=hi_squeeze(a);
+   }
+   if(shift&&(u<in0||u>in1)){
+    int r=(c>>11)+dr,g=((c>>5)&63)+dg,l=(c&31)+db;
+    r=r<0?0:(r>31?31:r);g=g<0?0:(g>63?63:g);l=l<0?0:(l>31?31:l);c=(uint16_t)((r<<11)|(g<<5)|l);
+   }
+   row[x]=q->fade?hi_mix565(c,to,q->fade):c;
   }
-  return;
- }
- const uint16_t*src=home_icon_store+(size_t)i*HI_PX+(x0-bx);
- for(int y=0;y<HI_BOX;y++){
-  uint16_t*row=p+(HI_Y+y)*368+x0;const uint16_t*s=src+(size_t)y*HI_BOX;
-  bool words=hi_aligned(row,s)&&!((x1-x0)&1);
-  if(fade){if(words)hi_fade_words((uint32_t*)(void*)row,(const uint32_t*)(const void*)s,(x1-x0)>>1,paper,fade);
-   else hi_fade_pixels(row,s,x1-x0,paper,fade);}
-  else memcpy(row,s,(size_t)(x1-x0)*sizeof *row);
  }
 }
-/* Is frame pixel (x,y) inside the Sparkles glass (3 px in from the rim)? `bx`,`by` = its box position. */
-static inline bool home_icon_inside(int x,int y,int bx,int by){
- float fx=(float)(x-bx)+.5f-HI_CX,fy=(float)(y-by)+.5f-HI_CY;
+/* The icon of tile `i`, its tile at frame column x, over a frame filled with `bg`: from the cache, or without one
+ * painted straight into the frame (it then keeps its size). At rest its tile's paper is bg. */
+static inline void home_icon_put(uint16_t*p,int i,int x,const home_icon_spec*sp,uint16_t bg,float pop){
+ home_icon_pose q=home_icon_pose_at(x,pop);
+ if(!home_icon_usable(i,sp,x!=0)){
+  int bx=HI_X+home_icon_x(x),x0=bx<0?0:bx,x1=bx+HI_BOX>368?368:bx+HI_BOX;
+  if(x0>=x1)return;
+  home_icon_draw(p,bx,sp);
+  if(q.fade)for(int y=0;y<HI_BOX;y++){uint16_t*row=p+(HI_Y+y)*368+x0;hi_fade_pixels(row,row,x1-x0,hi_spread(bg),q.fade);}
+  return;
+ }
+ const uint16_t*src=home_icon_store+(size_t)i*HI_PX;
+ if(x||pop!=0.f){home_icon_put_scaled(p,src,sp->paper,bg,&q,x!=0);return;}
+ for(int y=0;y<HI_BOX;y++)memcpy(p+(HI_Y+y)*368+HI_X,src+(size_t)y*HI_BOX,HI_BOX*sizeof *p);
+}
+/* Is frame pixel (x,y) inside the glass (3 px in from its rim) of an icon at pose q? */
+static inline bool home_icon_inside(int x,int y,const home_icon_pose*q){
+ float inv=1.f/q->scale,fx=((float)x+.5f-q->cx)*inv,fy=((float)y+.5f-q->cy)*inv+HI_BOX*.5f-HI_CY;
  return hi_sd(fx,fy)<-3.f;
 }
