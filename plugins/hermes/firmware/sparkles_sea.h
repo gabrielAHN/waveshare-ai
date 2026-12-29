@@ -1,263 +1,237 @@
 #pragma once
-/* Sparkles style "Sea": soft, drawn waves in powder blue that roll toward us, and one sparkle per open Hermes session.
- * Included by sparkles.h only.
- * A sparkle is a small cut crystal, not a star. With every wave that passes under it, it rises, swells, leans over and
- * turns half round; its sides flash white as they catch the light, its corners glint.
- *   working session = a large one in soft colours
- *   idle session    = a small, pale one: on a crest it is still smaller than a working one in a hollow
+/* Sparkles style "Sea": light on soft, powder blue water, one sparkle per open Hermes session. Included by sparkles.h only.
+ * A sparkle is nothing but light: a soft, longish spot out of focus that now and then flashes up white. With every wave that
+ * passes under it, it rises, swells, leans over and turns; on the crest it is brightest, and lights the water round it.
+ *   working session = a large, warm one that flashes again and again
+ *   idle session    = a small, cool, quiet one: on a crest it is still smaller than a working one in a hollow
  *   new session     = its sparkle comes up where there is most room; closed session = its sparkle flares up and is gone
- *   session starts to work = its sparkle flashes, grows and takes on colour
+ *   session starts to work = its sparkle flashes, grows and turns warm
  * Nothing else sparkles: every one is a session, or was made by a finger.
  *   finger on a session's sparkle = that one slowly grows and goes with the finger; let go, it returns to its place
  *   finger on open water          = sparkles of its own, as slow as the rest (sparkles_finger.h); the sessions' near a
  *                                   large one move aside
- * The water is meant to look drawn, not real: eight waves behind each other, each a soft lit crest and a darker hollow,
- * small and close together far off at the top, wide in front. It is an 8-bit light grid as in Deep (93x113), made anew
- * for every frame, smooth down to the single pixel and mapped through one dithered palette. The crystals are drawn on
- * the finished picture. They know the dither a pixel was stored with and take it off before they mix, so nothing bands.
- * Memory: 32 KB in one block, in PSRAM on the board, and 7 KB of tables in internal RAM. */
+ * The water is out of focus, not real and not drawn: broad swells that roll toward us, small and close together far off at
+ * the top, wide in front, and slow clouds of light and shade over them. It is an 8-bit light grid as in Deep (93x113), made
+ * anew for every frame, smooth down to the single pixel and mapped through one palette with a fine, even grain. The light
+ * round every sparkle is laid on the grid, the sparkles themselves on the finished picture; they know the grain step a pixel
+ * was stored with and take it off before they mix, so nothing bands.
+ * Memory: one block, in PSRAM on the board, and 7 KB of tables in internal RAM. */
 #define SP_SEA 0
 #define SP_SEA_MAX SP_DEEP_MAX
-#define SP_SEA_LOOP 48.f            /* seconds until the waves repeat */
+#define SP_SEA_LOOP 48.f            /* seconds until the water repeats */
 #define SP_SEA_STEP 6.f             /* seconds from one wave to the next */
-#define SP_SEA_WAVES 8
 #define SP_SEA_GONE .6f             /* seconds a closed session's sparkle takes to go */
 #define SP_SEA_TAU 6.2831853f
-#define SP_SEA_TURN (SP_SEA_TAU/SP_SEA_LOOP)   /* whole multiples of this times the seconds: the waves' loop has no seam */
+#define SP_SEA_TURN (SP_SEA_TAU/SP_SEA_LOOP)   /* whole multiples of this times the seconds: the loop has no seam */
 /* x,y: its place on the water; ox,oy: how far from there a finger has it; work: 1 working .. 0 idle; gone: seconds since
  * closed, <0 = open; kick: when it last started to work; swell: 0..1, larger at a finger; grip: the press that has it, its
  * number + 1, 0 = none; sx,sy,sr: where the page last drew it and how large. */
 typedef struct {uint32_t key;float x,y,ox,oy,work,want,gone,born,kick,swell,sx,sy,sr;unsigned grip;} sp_sea_star;
 /* What the wave at a place does: h 1 on its crest .. -1 in the hollow; slope 1 .. -1 on the way there; turn: one whole
- * turn for every wave that passes; deep: how near to us, 0 .. 5.7. */
+ * turn for every wave that passes; deep: how near to us, 0 .. 1. */
 typedef struct {float h,slope,turn,deep;} sp_sea_ride;
-/* One crystal to draw: centre and size in px (it reaches that far from its centre), its colour, light, and the wave. */
+/* One sparkle to draw: centre and size in px (its light reaches that far), its colour, light, and the wave. */
 typedef struct {uint32_t key;float x,y,size,work,amp,flash;sp_sea_ride w;} sp_sea_spark;
 #define SP_SEA_SPARKS (SP_SEA_MAX+SP_OWN_MAX)
-static struct sp_sea_block {
- float crest[SP_SEA_WAVES+1][SP_DEEP_W];   /* per wave and grid column: where its crest is, in px */
- uint8_t grid[SP_DEEP_CELLS];
- sp_sea_star star[SP_SEA_MAX];sp_sea_spark spark[SP_SEA_SPARKS];
-} *sp_sea;
+static struct sp_sea_block {uint8_t grid[SP_DEEP_CELLS];sp_sea_star star[SP_SEA_MAX];sp_sea_spark spark[SP_SEA_SPARKS];} *sp_sea;
 static unsigned sp_sea_n;
 static int sp_sea_spark_n;
 static unsigned sp_sea_looked;      /* this many presses have been dealt with */
 static float sp_sea_time=-1,sp_sea_crowd=1;
-static const uint8_t sp_sea_dither[4][4]={{0,4,1,5},{6,2,7,3},{1,5,0,4},{7,3,6,2}};   /* in 8-bit steps; green has one bit more and takes half */
-static uint16_t sp_sea_pal[8][256]; /* dither step, light -> LCD-order RGB565 */
-/* A wave from its crest down, 64 steps to the depth of the crest's edge: how much it covers what is behind it, and the
- * light on the crest. ease: 0..1 smoothly. */
-#define SP_SEA_EDGE 176
-static uint8_t sp_sea_cover[SP_SEA_EDGE],sp_sea_lit[SP_SEA_EDGE],sp_sea_ease[65],sp_sea_sun_x[SP_DEEP_W],sp_sea_sun_y[SP_DEEP_H];
-/* The crystal: twelve corners, twenty sides; long, a little flat. */
-#define SP_SEA_SIDES 20
-static const float sp_sea_corner[12][3]={{-.41007f,1.02078f,0},{.41007f,1.02078f,0},{-.41007f,-1.02078f,0},{.41007f,-1.02078f,0},{0,-.63088f,.57844f},{0,.63088f,.57844f},
- {0,-.63088f,-.57844f},{0,.63088f,-.57844f},{.66351f,0,-.35750f},{.66351f,0,.35750f},{-.66351f,0,-.35750f},{-.66351f,0,.35750f}};
-static const uint8_t sp_sea_side_of[SP_SEA_SIDES][3]={{0,11,5},{0,5,1},{0,1,7},{0,7,10},{0,10,11},{1,5,9},{5,11,4},{11,10,2},{10,7,6},{7,1,8},{3,9,4},{3,4,2},{3,2,6},{3,6,8},{3,8,9},{4,9,5},{2,4,11},{6,2,10},{8,6,7},{9,8,1}};
-static float sp_sea_normal[SP_SEA_SIDES][3];
-#define SP_SEA_INKS 64
-static uint32_t sp_sea_ink[2][4][SP_SEA_INKS];   /* idle, working; hue; deep .. white, 0xRRGGBB */
-#define SP_SEA_LIGHT_X (-.44f)      /* where the light comes from: the upper left, and a little from the front */
-#define SP_SEA_LIGHT_Y (-.66f)
-#define SP_SEA_LIGHT_Z .61f
-static inline uint8_t sp_sea_byte(float v){return (uint8_t)(sp_clamp(v,0,1)*255.f+.5f);}
+/* The grain: which of 8 steps a pixel is stored with, spread as evenly as can be; 32x32, two to a byte. A step adds 2 to
+ * every colour, less half of them all: a grain that can just be seen, and at the same time the dither. */
+#define SP_SEA_STEP_OF(q) (2*(q)-7)
+#define SP_SEA_GRAIN 32
+static const char sp_sea_seed[SP_SEA_GRAIN*SP_SEA_GRAIN/2+1]=
+ "\x12\x50\x73\x05\x76\x47\x04\x51\x02\x71\x74\x13\x14\x24\x31\x06"
+ "\x37\x16\x15\x72\x14\x01\x62\x63\x76\x04\x50\x62\x73\x60\x75\x25"
+ "\x06\x43\x62\x43\x62\x53\x53\x14\x24\x36\x12\x45\x05\x72\x31\x74"
+ "\x52\x02\x40\x15\x07\x27\x40\x76\x01\x52\x47\x31\x61\x15\x06\x32"
+ "\x16\x73\x65\x73\x64\x10\x62\x53\x63\x70\x51\x07\x43\x47\x54\x07"
+ "\x24\x51\x03\x20\x23\x55\x27\x02\x51\x46\x36\x53\x26\x03\x22\x65"
+ "\x70\x25\x47\x45\x60\x73\x14\x31\x70\x61\x24\x05\x16\x57\x14\x03"
+ "\x53\x72\x60\x17\x34\x20\x57\x64\x52\x43\x75\x27\x41\x20\x65\x71"
+ "\x16\x41\x36\x42\x17\x56\x21\x20\x61\x70\x16\x03\x53\x64\x32\x34"
+ "\x24\x07\x52\x05\x60\x13\x64\x53\x32\x54\x36\x47\x10\x72\x17\x05"
+ "\x72\x51\x36\x47\x23\x64\x01\x76\x15\x06\x21\x32\x64\x35\x56\x46"
+ "\x13\x66\x40\x31\x42\x51\x74\x20\x67\x32\x75\x07\x41\x60\x21\x30"
+ "\x45\x01\x27\x17\x60\x72\x36\x14\x24\x15\x06\x43\x05\x24\x75\x27"
+ "\x22\x37\x45\x43\x51\x45\x03\x75\x30\x57\x42\x16\x37\x61\x30\x64"
+ "\x06\x53\x02\x60\x27\x14\x72\x50\x76\x31\x37\x51\x40\x23\x75\x15"
+ "\x74\x16\x27\x16\x46\x12\x60\x23\x14\x26\x04\x07\x24\x64\x02\x31"
+ "\x30\x27\x04\x35\x03\x75\x34\x65\x70\x45\x36\x42\x57\x16\x27\x65"
+ "\x47\x54\x36\x27\x15\x02\x17\x10\x26\x17\x21\x36\x13\x03\x54\x02"
+ "\x60\x21\x15\x04\x52\x76\x42\x53\x47\x30\x56\x07\x15\x74\x11\x73"
+ "\x14\x56\x74\x16\x13\x40\x37\x06\x12\x54\x24\x53\x42\x62\x64\x26"
+ "\x27\x30\x23\x37\x57\x16\x51\x35\x14\x06\x70\x27\x05\x03\x53\x05"
+ "\x04\x14\x57\x04\x20\x42\x04\x73\x67\x31\x13\x51\x63\x71\x07\x47"
+ "\x52\x76\x12\x61\x36\x53\x76\x12\x02\x54\x76\x24\x42\x45\x26\x13"
+ "\x16\x03\x36\x35\x72\x11\x30\x55\x46\x02\x40\x71\x60\x76\x43\x06"
+ "\x35\x27\x50\x41\x04\x75\x62\x37\x13\x71\x63\x23\x52\x30\x17\x54"
+ "\x71\x41\x42\x73\x62\x30\x46\x03\x60\x53\x50\x64\x16\x14\x63\x20"
+ "\x26\x65\x06\x14\x06\x41\x71\x51\x42\x71\x24\x72\x57\x45\x21\x65"
+ "\x13\x03\x72\x57\x52\x72\x53\x74\x63\x51\x65\x10\x30\x20\x70\x44"
+ "\x75\x24\x53\x20\x33\x04\x12\x05\x10\x54\x03\x64\x64\x63\x56\x30"
+ "\x53\x17\x10\x67\x16\x75\x67\x42\x73\x72\x71\x52\x71\x51\x42\x72"
+ "\x06\x05\x64\x42\x54\x01\x31\x52\x60\x16\x52\x40\x13\x27\x01\x53"
+ "\x27\x43\x21\x63\x03\x25\x37\x06\x35\x43\x03\x76\x56\x05\x64\x74";
+static uint8_t sp_sea_grain[SP_SEA_GRAIN][SP_SEA_GRAIN];
+static uint16_t sp_sea_pal[8][256]; /* grain step, light -> LCD-order RGB565 */
+#define SP_SEA_INKS 32
+static uint32_t sp_sea_ink[2][4][SP_SEA_INKS];   /* idle, working; hue; faint .. full light, 0xRRGGBB */
+#define SP_SEA_RAYS 64
+static uint8_t sp_sea_ray[SP_SEA_RAYS];
+static int8_t sp_sea_swell[256],sp_sea_sine[256];   /* the light over one wave: from its crest down the side we see, the hollow, up again */
 static inline void sp_sea_init(void){
  if(sp_sea)return;
  sp_sea=calloc(1,sizeof*sp_sea);assert(sp_sea);
- static const float at[7]={0,44,88,132,176,216,255};            /* powder blue (#B0E0E6) in the middle */
- static const float ink[7][3]={{104,160,196},{124,180,208},{148,202,220},{172,220,229},{194,232,236},{220,243,245},{250,254,255}};
+ for(int i=0;i<SP_SEA_GRAIN*SP_SEA_GRAIN;i++)sp_sea_grain[i/SP_SEA_GRAIN][i%SP_SEA_GRAIN]=(uint8_t)(sp_sea_seed[i>>1]>>(i&1?0:4)&7);
+ static const float at[7]={0,46,88,120,164,210,255};            /* powder blue (#B0E0E6) is the water half way up a wave */
+ static const float ink[7][3]={{88,130,200},{112,160,214},{143,195,224},{176,224,230},{198,233,238},{222,241,248},{252,252,255}};
  for(int l=0;l<256;l++){
   int k=0;while(k<5&&l>at[k+1])k++;
   const float f=(l-at[k])/(at[k+1]-at[k]);unsigned c[3];
-  for(int q=0;q<8;q++){for(int n=0;n<3;n++)c[n]=(unsigned)fminf(ink[k][n]+(ink[k+1][n]-ink[k][n])*f+(n==1?.5f:1.f)*q,255);sp_sea_pal[q][l]=sp_pack_lcd(c[0],c[1],c[2]);}
+  for(int q=0;q<8;q++){for(int n=0;n<3;n++)c[n]=(unsigned)sp_clamp(ink[k][n]+(ink[k+1][n]-ink[k][n])*f+SP_SEA_STEP_OF(q)+(n==1?2:4),0,255);sp_sea_pal[q][l]=sp_pack_lcd(c[0],c[1],c[2]);}
  }
- for(int i=0;i<SP_SEA_EDGE;i++){const float z=(i+.5f)*(1.f/64),a=(2*z-1.9f)*(1.f/1.35f);sp_sea_cover[i]=sp_sea_byte(sp_smooth(z));sp_sea_lit[i]=sp_sea_byte(expf(-a*a));}
- for(int i=0;i<65;i++)sp_sea_ease[i]=sp_sea_byte(sp_smooth(i*(1.f/64)));
- for(int i=0;i<SP_DEEP_W;i++){const float x=(i*4-SPARKLES_W*.62f)*(1.f/210);sp_sea_sun_x[i]=sp_sea_byte(expf(-x*x));}
- for(int j=0;j<SP_DEEP_H;j++){const float y=(j*4+30)*(1.f/250);sp_sea_sun_y[j]=sp_sea_byte(expf(-y*y));}
- static const float shade[3]={92,140,200},hue[2][4][3]={{{186,222,248},{200,212,252},{172,230,242},{212,234,252}},{{255,220,150},{255,190,212},{208,194,255},{166,234,246}}};
+ for(int i=0;i<256;i++){const float a=i*(SP_SEA_TAU/256);sp_sea_swell[i]=(int8_t)lrintf(127*sp_clamp((cosf(a)+.24f*cosf(2*a-.5f)-.05f)*(1.f/1.18f),-1,1));sp_sea_sine[i]=(int8_t)lrintf(127*sinf(a));}
+ for(int i=0;i<SP_SEA_RAYS;i++)sp_sea_ray[i]=(uint8_t)(255*(1.f/(1+i*.125f)-1.f/(1+SP_SEA_RAYS*.125f))/(1-1.f/(1+SP_SEA_RAYS*.125f))+.5f);
+ static const float hue[2][4][3]={{{218,242,255},{224,234,255},{214,246,252},{230,240,255}},{{255,240,216},{255,226,234},{238,226,255},{255,232,224}}};
  for(int w=0;w<2;w++)for(int h=0;h<4;h++)for(int i=0;i<SP_SEA_INKS;i++){
-  const float l=i*(2.f/(SP_SEA_INKS-1));uint32_t v=0;
-  for(int n=0;n<3;n++)v=v<<8|(uint32_t)(l<1?shade[n]+(hue[w][h][n]-shade[n])*l:hue[w][h][n]+(255-hue[w][h][n])*(l-1));
+  const float l=sp_smooth(i*(1.7f/(SP_SEA_INKS-1)));uint32_t v=0;for(int n=0;n<3;n++)v=v<<8|(uint32_t)(hue[w][h][n]+(255-hue[w][h][n])*l);
   sp_sea_ink[w][h][i]=v;
  }
- for(int f=0;f<SP_SEA_SIDES;f++){
-  const float*a=sp_sea_corner[sp_sea_side_of[f][0]],*b=sp_sea_corner[sp_sea_side_of[f][1]],*c=sp_sea_corner[sp_sea_side_of[f][2]];
-  const float u[3]={b[0]-a[0],b[1]-a[1],b[2]-a[2]},v[3]={c[0]-a[0],c[1]-a[1],c[2]-a[2]};float n[3]={u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]};
-  const float k=(n[0]*a[0]+n[1]*a[1]+n[2]*a[2]<0?-1.f:1.f)/sqrtf(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);for(int j=0;j<3;j++)sp_sea_normal[f][j]=n[j]*k;
- }
 }
-/* ---- the waves ----
- * s: how far one has come, 0 = at the upper edge, 5.7 = at the lower one. Each has one of eight shapes. */
-typedef struct {float y,amp,k,soft,top,deep,lit,p,q,r,dir;} sp_sea_wave;
-static inline float sp_sea_y(float s){return SPARKLES_H*(.150f*expf(.36f*s)-.185f);}
-static inline float sp_sea_come(float y){return logf((y*(1.f/SPARKLES_H)+.185f)*(1.f/.150f))*(1.f/.36f);}
-#define SP_SEA_CALM .86f            /* how much of the light and shade on the waves shows: less is calmer */
-static inline sp_sea_wave sp_sea_wave_at(int n,float t){
- const float roll=t*(1.f/SP_SEA_STEP),base=floorf(roll),s=n-1.5f+(roll-base),gap=SPARKLES_H*.150f*.36f*expf(.36f*s);
- const uint32_t id=(uint32_t)(n-(int)base)&7u;
- sp_sea_wave w={.y=sp_sea_y(s),.amp=2.5f+.150f*gap,.k=SP_SEA_TAU/(130.f*expf(.25f*s)),.soft=7+.15f*gap,.top=134-3*SP_SEA_CALM*s,.lit=(15+6.5f*s)*SP_SEA_CALM,
-  .p=SP_SEA_TAU*sp_random(id*3+7),.q=SP_SEA_TAU*sp_random(id*3+8),.r=SP_SEA_TAU*sp_random(id*3+9),.dir=id&1?1.f:-1.f};
- w.deep=w.top-(24+8.5f*s)*SP_SEA_CALM;return w;
+/* ---- the water ----
+ * One number says it all: how many waves lie between a place and the horizon. It grows down the panel, by about four, and
+ * falls with time, one every SP_SEA_STEP, so the waves come toward us; two slow bends keep their crests from being straight.
+ * A bend is a curve along x times one along y: two short tables per frame, one product per cell. */
+#define SP_SEA_BENDS 2
+static const struct {float x,o,p,y,a,b;} sp_sea_bend[SP_SEA_BENDS]={   /* waves across the panel, turns per loop, start; curve along y; how far, far off .. in front */
+ {.62f,1,.10f,.55f,.13f,.32f},{1.35f,-2,.62f,.85f,.15f,.08f}};
+static inline float sp_sea_come(float y){return logf((y*(1.f/SPARKLES_H)+.20f)*(1.f/.15f))*(1.f/.46f);}
+static inline float sp_sea_bend_x(int n,float x,float t){return sinf(SP_SEA_TAU*(sp_sea_bend[n].x*x*(1.f/SPARKLES_W)+sp_sea_bend[n].p)+SP_SEA_TURN*sp_sea_bend[n].o*t);}
+static inline float sp_sea_bend_y(int n,float y,float t){
+ const float u=y*(1.f/SPARKLES_H);return (sp_sea_bend[n].a+(sp_sea_bend[n].b-sp_sea_bend[n].a)*u)*sinf(SP_SEA_TAU*(sp_sea_bend[n].y*u+.17f+.4f*n)+SP_SEA_TURN*(1+n)*t);
 }
-/* A sine along the columns, by turning a pointer: no sinf per cell. */
-typedef struct {float s,c,ds,dc;} sp_sea_wheel;
-static inline sp_sea_wheel sp_sea_wheel_at(float a,float step){return (sp_sea_wheel){sinf(a),cosf(a),sinf(step),cosf(step)};}
-static inline float sp_sea_wheel_next(sp_sea_wheel*o){const float s=o->s;o->s=s*o->dc+o->c*o->ds;o->c=o->c*o->dc-s*o->ds;return s;}
-/* Per column: where the crest is, in px, and how strongly it is lit there. */
-static inline void sp_sea_crest(const sp_sea_wave*w,float t,float*at,float*lit){
- const float turn=SP_SEA_TURN*t,o=turn*w->dir,u=-.5f*SPARKLES_W*w->k,du=4*w->k;
- sp_sea_wheel a=sp_sea_wheel_at(u+8*o+w->p,du),b=sp_sea_wheel_at(.41f*u-4*o+w->r,.41f*du),c=sp_sea_wheel_at(1.9f*u-6*o+w->q,1.9f*du),d=sp_sea_wheel_at(.8f*u+4*turn+w->q,.8f*du);
- for(int i=0;i<SP_DEEP_W;i++){
-  const float wide=sp_sea_wheel_next(&a),slow=sp_sea_wheel_next(&b);
-  at[i]=w->y-w->amp*(wide*(1+.35f*slow)+.34f*sp_sea_wheel_next(&c));lit[i]=w->lit*(.62f+.38f*sp_sea_wheel_next(&d));
- }
-}
-/* The light of the water, far waves first, each over the ones behind it. In 1/16 levels until it is stored. */
+static inline float sp_sea_waves(float x,float y,float t){float v=sp_sea_come(y)-t*(1.f/SP_SEA_STEP);for(int n=0;n<SP_SEA_BENDS;n++)v+=sp_sea_bend_x(n,x,t)*sp_sea_bend_y(n,y,t);return v;}
+/* The light of the water: the waves, and long slow clouds that lie across it in all directions, bent like the waves. In
+ * 1/16 levels until it is stored. */
+#define SP_SEA_CLOUDS 4
 static inline void sp_sea_water(float time){
- const float t=fmodf(time,SP_SEA_LOOP);float lit[2][SP_DEEP_W];
- sp_sea_wave w=sp_sea_wave_at(0,t);sp_sea_crest(&w,t,sp_sea->crest[0],lit[0]);
- for(int n=0;n<SP_SEA_WAVES;n++){
-  const sp_sea_wave next=sp_sea_wave_at(n+1,t);const float*c=sp_sea->crest[n],*l=lit[n&1],*d=sp_sea->crest[n+1];sp_sea_crest(&next,t,sp_sea->crest[n+1],lit[~n&1]);
-  const int top=(int)(w.top*16),drop=(int)((w.top-w.deep)*16),zs=(int)(2.f/w.soft*64*65536),glow=(int)(30*SP_SEA_CALM*16);const float soft=1.f/(2*w.soft);
+ static const struct {float x,y,o,p;int a;} cloud[SP_SEA_CLOUDS]={   /* waves across and down the panel, turns per loop, start; how strong */
+  {.55f,.70f,1,.05f,140},{-.95f,1.30f,-1,.40f,125},{1.60f,.45f,2,.70f,95},{-1.30f,-2.30f,1,.25f,75}};
+ const float t=fmodf(time,SP_SEA_LOOP);
+ int16_t bx[SP_SEA_BENDS][SP_DEEP_W],sun[SP_DEEP_W];uint16_t cx[SP_SEA_CLOUDS][SP_DEEP_W];
+ const float sx=SPARKLES_W*(.64f+.10f*sinf(SP_SEA_TURN*t));
+ for(int i=0;i<SP_DEEP_W;i++){
+  const float x=i*4,d=(x-sx)*(1.f/190);
+  for(int n=0;n<SP_SEA_BENDS;n++)bx[n][i]=(int16_t)(1024*sp_sea_bend_x(n,x,t));
+  for(int n=0;n<SP_SEA_CLOUDS;n++)cx[n][i]=(uint16_t)(int)(65536*(cloud[n].x*x*(1.f/SPARKLES_W)));
+  sun[i]=(int16_t)(1024*expf(-d*d));
+ }
+ for(int j=0;j<SP_DEEP_H;j++){
+  const float y=j*4,u=y*(1.f/SPARKLES_H),e=(y+20)*(1.f/230);float whole=sp_sea_come(y)-t*(1.f/SP_SEA_STEP);whole-=floorf(whole);
+  int by[SP_SEA_BENDS],cy[SP_SEA_CLOUDS];const int from=(int)(whole*65536);
+  for(int n=0;n<SP_SEA_BENDS;n++)by[n]=(int)(64*sp_sea_bend_y(n,y,t));
+  for(int n=0;n<SP_SEA_CLOUDS;n++)cy[n]=(int)(65536*(2+cloud[n].y*u+cloud[n].p+cloud[n].o*t*(1.f/SP_SEA_LOOP)));
+  const int high=(int)((12+15*u)*16),bright=(int)(30*16*expf(-e*e)),base=(int)((104-10*u)*16);
+  uint8_t*g=sp_sea->grid+j*SP_DEEP_W;
   for(int i=0;i<SP_DEEP_W;i++){
-   const float from=c[i]-w.soft,to=d[i]+next.soft,fall=1.1f*64/fmaxf(d[i]-c[i],16);
-   const int j0=from<=0?0:(int)(from*.25f)+1,j1=to>=SPARKLES_H?SP_DEEP_H-1:(int)(to*.25f),shine=(int)(l[i]*16),sun=glow*sp_sea_sun_x[i];
-   if(j0>j1)continue;
-   int z=(int)((j0*4-from)*soft*(64*65536.f)),b=(int)((j0*4-c[i])*fall*65536.f);const int bs=(int)(4*fall*65536.f);
-   uint8_t*g=sp_sea->grid+j0*SP_DEEP_W+i;
-   for(int j=j0;j<=j1;j++,g+=SP_DEEP_W,z+=zs,b+=bs){
-    const int e=z>>16,h=b<=0?0:b>=64<<16?64:b>>16;
-    int v=top-((drop*sp_sea_ease[h])>>8)+((sun*sp_sea_sun_y[j])>>16);
-    if(e<SP_SEA_EDGE)v+=(shine*sp_sea_lit[e])>>8;
-    if(e<64){const int was=*g*16;v=was+(((v-was)*sp_sea_cover[e])>>8);}
-    *g=(uint8_t)((v+8)>>4);
-   }
+   int bend=0,v=0;for(int n=0;n<SP_SEA_BENDS;n++)bend+=bx[n][i]*by[n];
+   const int warp=bend>>1;int cloudy=sp_sea_sine[(cx[0][i]+cy[0]+warp)>>8&255]*cloud[0].a;
+   for(int n=1;n<SP_SEA_CLOUDS;n++)cloudy+=sp_sea_sine[(cx[n][i]+cy[n]+(n&1?-warp:warp))>>8&255]*cloud[n].a;
+   v=cloudy>>7;                                                        /* a wave is higher where a cloud is light */
+   v+=((sun[i]*bright)>>10)+base+((sp_sea_swell[(from+bend)>>8&255]*(high+(v*3>>2)))>>7);
+   g[i]=(uint8_t)(v<0?0:v>255*16?255:v>>4);
   }
-  w=next;
  }
 }
-/* What the wave drawn there does to a thing that floats at (x,y). */
+/* What the wave there does to a thing that floats at (x,y). */
 static inline sp_sea_ride sp_sea_ride_at(float x,float y,float time){
- const float t=fmodf(time,SP_SEA_LOOP),u=sp_clamp(x*.25f,0,SP_DEEP_W-1.01f);const int i=(int)u;const float f=u-i;float from=0,to=0;int n=0;
- for(int k=0;k<=SP_SEA_WAVES;k++){const float*c=sp_sea->crest[k]+i;to=c[0]+(c[1]-c[0])*f;if(to>y&&k)break;from=to;n=k;}
- const float a=sp_clamp((y-from)/fmaxf(to-from,8.f),0,1);
- return (sp_sea_ride){cosf(SP_SEA_TAU*a),sinf(SP_SEA_TAU*a),-SP_SEA_TAU*(a+n-floorf(t*(1.f/SP_SEA_STEP))),sp_sea_come(sp_clamp(y,0,SPARKLES_H))};
+ const float t=fmodf(time,SP_SEA_LOOP),a=SP_SEA_TAU*sp_sea_waves(x,y,t);
+ return (sp_sea_ride){cosf(a),-sinf(a),-a,sp_clamp(y*(1.f/SPARKLES_H),0,1)};
 }
-/* The waves on the panel, row by row in internal RAM. mix < 256: over what is there (a swipe to this style). */
+/* The water on the panel, row by row in internal RAM. mix < 256: over what is there (a swipe to this style). */
 static inline void sp_sea_compose(uint16_t*out,unsigned stride,unsigned mix){
- static uint16_t row[SPARKLES_W];
+ static uint16_t row[SPARKLES_W];const uint16_t*pal=sp_sea_pal[0];
  for(int y=0;y<SPARKLES_H;y++){
-  const int f=y&3;const uint8_t*a=sp_sea->grid+(y>>2)*SP_DEEP_W,*b=a+SP_DEEP_W;const uint16_t*p0=sp_sea_pal[sp_sea_dither[f][0]],*p1=sp_sea_pal[sp_sea_dither[f][1]],*p2=sp_sea_pal[sp_sea_dither[f][2]],*p3=sp_sea_pal[sp_sea_dither[f][3]];
+  const int f=y&3;const uint8_t*a=sp_sea->grid+(y>>2)*SP_DEEP_W,*b=a+SP_DEEP_W,*q=sp_sea_grain[y%SP_SEA_GRAIN];
   int left=a[0]*(4-f)+b[0]*f;uint16_t*r=row;
   for(int i=1;i<SP_DEEP_W;i++,r+=4){                                   /* smoothly from one grid corner to the next */
-   const int right=a[i]*(4-f)+b[i]*f,step=right-left;int v=left*4+8;
-   r[0]=p0[v>>4];v+=step;r[1]=p1[v>>4];v+=step;r[2]=p2[v>>4];v+=step;r[3]=p3[v>>4];left=right;
+   const int right=a[i]*(4-f)+b[i]*f,step=right-left;int v=left*4+8;const uint8_t*k=q+((i-1)*4)%SP_SEA_GRAIN;
+   r[0]=pal[k[0]<<8|v>>4];v+=step;r[1]=pal[k[1]<<8|v>>4];v+=step;r[2]=pal[k[2]<<8|v>>4];v+=step;r[3]=pal[k[3]<<8|v>>4];left=right;
   }
   sp_put_row(out+(size_t)y*stride,row,mix);
  }
 }
-/* ---- a crystal ---- */
-/* ink (0xRRGGBB) over a pixel that was stored with dither step q; a: 0..256. */
+/* ---- a sparkle ---- */
+/* ink (0xRRGGBB) over a pixel that was stored with grain step q; a: 0..256. */
 static inline __attribute__((always_inline)) void sp_sea_mix(uint16_t*p,int q,uint32_t ink,int a){
- const int v=*p;int r=(v>>11<<3)+4-q,g=((v>>5&63)<<2)+2-(q>>1),b=((v&31)<<3)+4-q;
- r+=((((int)(ink>>16)-r)*a+128)>>8)+q;g+=((((int)(ink>>8&255)-g)*a+128)>>8)+(q>>1);b+=((((int)(ink&255)-b)*a+128)>>8)+q;
- *p=sp_pack_lcd((unsigned)(r>255?255:r),(unsigned)(g>255?255:g),(unsigned)(b>255?255:b));
+ const int v=*p,s=SP_SEA_STEP_OF(q);int r=(v>>11<<3)-s,g=(v>>5&63)*4-s,b=((v&31)<<3)-s;
+ r+=((((int)(ink>>16)-r)*a+128)>>8)+s+4;g+=((((int)((ink>>8&255)+(ink>>14&3))-g)*a+128)>>8)+s+2;b+=((((int)(ink&255)-b)*a+128)>>8)+s+4;
+ *p=sp_pack_lcd((unsigned)(r>255?255:r<0?0:r),(unsigned)(g>255?255:g<0?0:g),(unsigned)(b>255?255:b<0?0:b));
 }
-/* One side: the triangle a b c in px, its light l (0 deep .. 1 white), `slope` more per px toward the light, brighter
- * along its edges. near: on our side; the ones behind also draw the thin blue rim that sets a crystal off the water. */
-static inline __attribute__((always_inline)) void sp_sea_side(uint16_t*out,unsigned stride,const float*const p[3],const uint32_t*ink,float l,float slope,float alpha,bool near){
- const float margin=near?.75f:2.2f,mx=(p[0][0]+p[1][0]+p[2][0])*(1.f/3),my=(p[0][1]+p[1][1]+p[2][1])*(1.f/3);
- float ex[3],ey[3],e0[3],in[3];int step[3],lift[3];
- for(int e=0;e<3;e++){                                                  /* px inside each edge */
-  const float*a=p[e],*b=p[e==2?0:e+1],*c=p[e?e-1:2];float nx=b[1]-a[1],ny=a[0]-b[0],k=1.f/fmaxf(sqrtf(nx*nx+ny*ny),.01f);
-  if(nx*(c[0]-a[0])+ny*(c[1]-a[1])<0)k=-k;
-  ex[e]=nx*k;ey[e]=ny*k;e0[e]=-(ex[e]*a[0]+ey[e]*a[1]);in[e]=fabsf(ex[e])<1e-3f?0:1.f/ex[e];step[e]=(int)(ex[e]*65536);
-  lift[e]=(int)((.26f-.24f*(ex[e]*SP_SEA_LIGHT_X+ey[e]*SP_SEA_LIGHT_Y))*(SP_SEA_INKS-1)*256);
+/* One light round (cx,cy) that ends R px away. Out of focus (sharp 0) it is a soft, round glow. As it flashes (.. 1) it comes
+ * into focus: a small white bell in the middle, and the faint light round it draws in between four soft arms, the two along
+ * `turn` longer than the two across, bent by `lean`: d + K*(u*v)^2 instead of the plain square of the distance d does all of
+ * that. `glow`, `point`: how bright the wide and the small light are. */
+static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,float R,float turn,float lean,float glow,float point,float sharp,const uint32_t*ink){
+ if(!(R>1.2f)||!(glow+point>.01f))return;
+ uint8_t spot[128];const float bell=1/(.30f-.15f*sharp),wide=.88f-.12f*sharp;const int drawn=(int)(2+13*sharp);
+ for(int i=0;i<128;i++){
+  const float d=i*(1.f/128),a=1-d,b=fmaxf(1-d*bell,0);
+  spot[i]=(uint8_t)(255*(1-(1-glow*a*a*a)*(1-point*b*b*b*(.6f+.4f*b))));
  }
- const float top=fminf(p[0][1],fminf(p[1][1],p[2][1]))-margin,low=fmaxf(p[0][1],fmaxf(p[1][1],p[2][1]))+margin;
- /* No farther out than the corners: past the tip of a side seen from its edge the margin would run on as a hair. */
- const float left=fmaxf(fminf(p[0][0],fminf(p[1][0],p[2][0]))-margin,.5f),right=fminf(fmaxf(p[0][0],fmaxf(p[1][0],p[2][0]))+margin,SPARKLES_W-.5f);
- const int y0=top<0?0:(int)top,y1=low>SPARKLES_H-1?SPARKLES_H-1:(int)low,A=(int)(alpha*256),ls=(int)(SP_SEA_LIGHT_X*slope*(SP_SEA_INKS-1)*65536);
+ const float in=1024/R,ca=cosf(turn)*in/wide,sa=sinf(turn)*in/wide,cb=cosf(turn+lean)*in,sb=sinf(turn+lean)*in;
+ const int S=(int)(sharp*sharp*.42f*256),thin=(int)(8*1024/fmaxf(.022f*1024,.55f*in)),du=(int)(cb*64),dv=(int)(-sa*64);
+ const int y0=cy-R<0?0:(int)(cy-R),y1=cy+R>SPARKLES_H-1?SPARKLES_H-1:(int)(cy+R);
  for(int y=y0;y<=y1;y++){
-  const float Y=y+.5f;float from=left,to=right;bool none=false;
-  for(int e=0;e<3;e++){
-   const float base=ey[e]*Y+e0[e]+margin;
-   if(in[e]==0)none|=base<0;else{const float x=-base*in[e];if(ex[e]>0)from=fmaxf(from,x);else to=fminf(to,x);}
-  }
-  if(none||from>to)continue;
-  int x0=(int)(from+.5f),x1=(int)(to-.5f);if(x0>x1)continue;
-  const float X=x0+.5f;int d0=(int)((ex[0]*X+ey[0]*Y+e0[0])*65536),d1=(int)((ex[1]*X+ey[1]*Y+e0[1])*65536),d2=(int)((ex[2]*X+ey[2]*Y+e0[2])*65536);
-  int L=(int)((l+((X-mx)*SP_SEA_LIGHT_X+(Y-my)*SP_SEA_LIGHT_Y)*slope)*(SP_SEA_INKS-1)*65536);
-  uint16_t*o=out+(size_t)y*stride;const uint8_t*q=sp_sea_dither[y&3];
-  for(int x=x0;x<=x1;x++,d0+=step[0],d1+=step[1],d2+=step[2],L+=ls){
-   int d=d0,e=0;if(d1<d){d=d1;e=1;}if(d2<d){d=d2;e=2;}
-   int i=L>>16,c=256;
-   if(near){
-    if(d<104858){const int w=104858-d;i+=((w>65536?65536:w)>>8)*lift[e]>>16;if(d<16384){c=(d+49152)>>8;if(c<=0)continue;}}
-   }else if(d<0){c=((d+144179)>>8)*51>>8;if(c>0)sp_sea_mix(o+x,q[x&3],0x6898D0,c*A>>8);continue;}
-   sp_sea_mix(o+x,q[x&3],ink[i<0?0:i>SP_SEA_INKS-1?SP_SEA_INKS-1:i],c*A>>8);
+  const float dy=y+.5f-cy,w=R*R-dy*dy;if(w<=0)continue;
+  const float half=sqrtf(w);const int x0=cx-half<0?0:(int)(cx-half),x1=cx+half>SPARKLES_W-1?SPARKLES_W-1:(int)(cx+half);
+  const float dx=x0+.5f-cx;int u=(int)((dx*cb+dy*sb)*64),v=(int)((dy*ca-dx*sa)*64);uint16_t*o=out+(size_t)y*stride;const uint8_t*q=sp_sea_grain[y%SP_SEA_GRAIN];
+  for(int x=x0;x<=x1;x++,u+=du,v+=dv){
+   const int U=u>>6,V=v>>6,d=(U*U+V*V)>>10;if(d>=1024)continue;
+   const int uv=U*V>>10,far=d+((uv*uv>>10)*drawn);int a=far<1024?spot[far>>3]:0;
+   if(S){const int z=(uv<0?-uv:uv)*thin>>10;if(z<SP_SEA_RAYS){const int m=(1024-d)>>2;a+=(256-a)*(((sp_sea_ray[z]*m>>8)*m>>8)*S>>8)>>8;}}
+   if(a>1)sp_sea_mix(o+x,q[x%SP_SEA_GRAIN],ink[a>>3],a);
   }
  }
 }
-/* A round flash of white: strongest in the middle, nothing left at r px. */
-static inline void sp_sea_flash(uint16_t*out,unsigned stride,float cx,float cy,float r,float a){
- const int A=(int)(sp_clamp(a,0,1)*256);if(A<6)return;
- const float in=256.f/(r*r),seen=r*r*(1-cbrtf(2.f/A)),e=sqrtf(seen);      /* only as far out as it still changes a pixel */
- const int y0=cy-e<0?0:(int)(cy-e),y1=cy+e>SPARKLES_H-1?SPARKLES_H-1:(int)(cy+e);
- for(int y=y0;y<=y1;y++){
-  const float dy=y+.5f-cy,w=r*r-dy*dy,h=seen-dy*dy;if(h<=0)continue;
-  const float half=sqrtf(h);const int x0=cx-half<0?0:(int)(cx-half),x1=cx+half>SPARKLES_W-1?SPARKLES_W-1:(int)(cx+half);uint16_t*o=out+(size_t)y*stride;const uint8_t*q=sp_sea_dither[y&3];
-  float dx=x0+.5f-cx;
-  for(int x=x0;x<=x1;x++,dx+=1){const int k=(int)((w-dx*dx)*in);if(k<=0)continue;const int c=((k*k>>8)*k>>8)*A>>8;if(c>1)sp_sea_mix(o+x,q[x&3],0xffffff,c);}
- }
-}
+/* 0..1 and back, `slow` times a loop or up to `more` times more often. */
 static inline float sp_sea_blink(uint32_t k,float turn,int slow,int more){return .5f+.5f*sinf(turn*(slow+(int)(more*sp_random(k)))+SP_SEA_TAU*sp_random(k+1));}
-static inline float sp_sea_pow10(float x){const float a=x*x,b=a*a;return b*b*a;}
-static inline void sp_sea_crystal(const sp_sea_spark*o,float time,uint16_t*out,unsigned stride){
- const uint32_t k=o->key;const float turn=SP_SEA_TURN*fmodf(time,SP_SEA_LOOP),dir=k&1?1:-1,size=o->size,amp=o->amp;
- /* lean: over to one side and back with each wave; nod; spin: half a turn with each wave, and slowly on its own */
- const float lean=.5f*(sp_random(k+41)-.5f)+dir*.80f*o->w.slope,nod=.45f*o->w.h+.22f*sinf(4*turn+SP_SEA_TAU*sp_random(k+44)),spin=SP_SEA_TAU*sp_random(k+42)+dir*(.5f*o->w.turn+4*turn);
- const float cl=cosf(lean),sl=sinf(lean),cn=cosf(nod),sn=sinf(nod),cs=cosf(spin),ss=sinf(spin);
- const float m[3][3]={{cl*cs-sl*sn*ss,-sl*cn,cl*ss+sl*sn*cs},{sl*cs+cl*sn*ss,cl*cn,sl*ss-cl*sn*cs},{-cn*ss,sn,cn*cs}};
- float v[12][2],face[12];                                               /* the corners on the panel; how far each faces the light */
- for(int i=0;i<12;i++){
-  const float*c=sp_sea_corner[i],x=m[0][0]*c[0]+m[0][1]*c[1]+m[0][2]*c[2],y=m[1][0]*c[0]+m[1][1]*c[1]+m[1][2]*c[2],z=m[2][0]*c[0]+m[2][1]*c[1]+m[2][2]*c[2];
-  v[i][0]=o->x+x*size;v[i][1]=o->y+y*size;face[i]=-.245f*x-.368f*y+.897f*z;
- }
- uint32_t own[4][SP_SEA_INKS];const uint32_t(*ink)[SP_SEA_INKS]=sp_sea_ink[o->work>.99f];
- if(o->work>.01f&&o->work<=.99f){                                       /* on its way from pale to coloured */
-  const unsigned w=(unsigned)(o->work*256);
-  for(int h=0;h<4;h++)for(int i=0;i<SP_SEA_INKS;i++){const uint32_t a=sp_sea_ink[0][h][i],b=sp_sea_ink[1][h][i];own[h][i]=((((a&0xff00ff)*(256-w)+(b&0xff00ff)*w)>>8)&0xff00ff)|((((a&0xff00)*(256-w)+(b&0xff00)*w)>>8)&0xff00);}
-  ink=(const uint32_t(*)[SP_SEA_INKS])own;
- }
- const float slope=.50f/fmaxf(size,4.f);float bx[SP_SEA_SIDES],by[SP_SEA_SIDES],ba[SP_SEA_SIDES];int flashes=0;
- for(int near=0;near<2;near++)for(int f=0;f<SP_SEA_SIDES;f++){
-  const float*n=sp_sea_normal[f],z=m[2][0]*n[0]+m[2][1]*n[1]+m[2][2]*n[2];if((z>0)!=(near==1))continue;
-  const uint8_t*c=sp_sea_side_of[f];const float*const p[3]={v[c[0]],v[c[1]],v[c[2]]};const uint32_t*tint=ink[(f+(f>>2))&3];
-  if(!near){sp_sea_side(out,stride,p,tint,.44f,slope,.90f*amp,false);continue;}
-  const float x=m[0][0]*n[0]+m[0][1]*n[1]+m[0][2]*n[2],y=m[1][0]*n[0]+m[1][1]*n[1]+m[1][2]*n[2],mirror=fmaxf(-.245f*x-.368f*y+.897f*z,0);
-  const float flash=fmaxf(fmaxf(sp_sea_pow10(mirror),.70f*sp_sea_pow10(sp_sea_blink(k+600+(uint32_t)f*5,turn,14,16))),.85f*o->flash);   /* as a mirror, or by itself */
-  sp_sea_side(out,stride,p,tint,.40f+.26f*(x*SP_SEA_LIGHT_X+y*SP_SEA_LIGHT_Y+z*SP_SEA_LIGHT_Z)+.62f*flash,slope,(.80f+.20f*flash)*amp,true);
-  if(flash>.12f){bx[flashes]=(p[0][0]+p[1][0]+p[2][0])*(1.f/3);by[flashes]=(p[0][1]+p[1][1]+p[2][1])*(1.f/3);ba[flashes++]=(flash-.12f)*.88f;}
- }
- for(int i=0;i<flashes;i++)sp_sea_flash(out,stride,bx[i],by[i],size*.86f,ba[i]*amp);
- for(int i=0;i<12;i++){                                                 /* the corners glint, each at its own times */
-  const float a=sp_sea_blink(k+700+(uint32_t)i*5,turn,18,18),on=sp_smooth((face[i]-.15f)*2.2f)*a*a*a*a*a;if(on<.06f)continue;
-  sp_sea_flash(out,stride,v[i][0],v[i][1],1.6f+size*.07f*on,1.5f*on*amp);sp_sea_flash(out,stride,v[i][0],v[i][1],size*.36f*(.5f+.5f*on)+1,.85f*on*amp);
- }
+static inline float sp_sea_pow6(float x){const float a=x*x;return a*a*a;}
+/* How brightly it flashes now, 0..1: once on every crest, and in between at its own times, a working one far more often. */
+static inline float sp_sea_flash(const sp_sea_spark*o,float turn){
+ const float crest=sp_smooth((o->w.h-.76f)*(1.f/.22f)),own=fmaxf(sp_sea_pow6(sp_sea_blink(o->key+600,turn,24,8)),sp_sea_pow6(sp_sea_blink(o->key+605,turn,31,10)))*(.82f+.14f*o->w.h);
+ const float rare=.55f*sp_sea_pow6(sp_sea_blink(o->key+610,turn,9,4));
+ return fmaxf(o->flash,fmaxf(crest*(.62f+.38f*o->work),rare+(own-rare)*o->work));
 }
-/* The water round a crystal, on the grid: a little darker, so it stands out, and lit close by. */
-static inline void sp_sea_lay(const sp_sea_spark*o){
- const float far=2.f*o->size,in=1.f/(far*far);const int dark=(int)(.26f*o->amp*256),light=(int)((.50f+.30f*o->flash)*o->amp*256);
- int i0=(int)((o->x-far)*.25f),i1=(int)((o->x+far)*.25f)+1,j0=(int)((o->y-far)*.25f),j1=(int)((o->y+far)*.25f)+1;
+static inline void sp_sea_sparkle(const sp_sea_spark*o,float time,uint16_t*out,unsigned stride){
+ const uint32_t k=o->key;const float turn=SP_SEA_TURN*fmodf(time,SP_SEA_LOOP),dir=k&1?1:-1,flash=sp_sea_flash(o,turn),size=o->size;
+ /* round: half a turn with each wave; over to one side and back with its slope */
+ const float round=SP_SEA_TAU*sp_random(k+42)+dir*(.5f*o->w.turn+.45f*o->w.slope),lean=dir*.30f*o->w.slope;
+ const unsigned hue=k>>3&3;uint32_t own[SP_SEA_INKS];const uint32_t*ink=sp_sea_ink[o->work>.99f][hue];
+ if(o->work>.01f&&o->work<=.99f){                                       /* on its way from cool to warm */
+  const unsigned w=(unsigned)(o->work*256);
+  for(int i=0;i<SP_SEA_INKS;i++){const uint32_t a=sp_sea_ink[0][hue][i],b=sp_sea_ink[1][hue][i];own[i]=((((a&0xff00ff)*(256-w)+(b&0xff00ff)*w)>>8)&0xff00ff)|((((a&0xff00)*(256-w)+(b&0xff00)*w)>>8)&0xff00);}
+  ink=own;
+ }
+ const float glow=.40f+.10f*o->work+.10f*o->w.h,point=.30f+.16f*o->work+.12f*o->w.h;
+ sp_sea_light(out,stride,o->x,o->y,size,round,lean,(glow+.12f*flash)*o->amp,(point+(1-point)*flash)*o->amp,flash,ink);
+}
+/* The light a sparkle throws on the water round it, on the grid: it lies along the waves and catches on their crests; just
+ * outside it the water is a little deeper, so it stands out. */
+static inline void sp_sea_lay(const sp_sea_spark*o,float turn){
+ const float far=2.5f*o->size,flat=1.7f,in=1.f/(far*far),flash=sp_sea_flash(o,turn);const int dark=(int)(.16f*o->amp*256),light=(int)((.24f+.12f*o->work+.40f*flash)*o->amp*256);
+ int i0=(int)((o->x-far)*.25f),i1=(int)((o->x+far)*.25f)+1,j0=(int)((o->y-far/flat)*.25f),j1=(int)((o->y+far/flat)*.25f)+1;
  i0=i0<0?0:i0;j0=j0<0?0:j0;i1=i1>SP_DEEP_W-1?SP_DEEP_W-1:i1;j1=j1>SP_DEEP_H-1?SP_DEEP_H-1:j1;
  for(int j=j0;j<=j1;j++){
-  uint8_t*g=sp_sea->grid+j*SP_DEEP_W;const float dy=j*4-o->y;
+  uint8_t*g=sp_sea->grid+j*SP_DEEP_W;const float dy=(j*4-o->y)*flat;
   for(int i=i0;i<=i1;i++){
    const float dx=i*4-o->x;const int q=256-(int)((dx*dx+dy*dy)*in*256);if(q<=0)continue;
-   int v=g[i];v-=((v*dark>>8)*(q*q>>8))>>8;const int k=q-60;if(k>0){const int c=k*334>>8;v+=((255-v)*((c*c>>8)*c>>8)*light)>>16;}
-   g[i]=(uint8_t)v;
+   int v=g[i];const int crest=v<60?0:v>160?256:(v-60)*164>>6,lit=(255-v)*crest>>8,k=q-40;
+   v-=((v*dark>>8)*(q*q>>8))>>8;if(k>0){const int c=k*303>>8;v+=(lit*((c*c>>8)*c>>8)*light)>>16;}
+   g[i]=(uint8_t)(v>255?255:v);
   }
  }
 }
@@ -274,9 +248,9 @@ static inline void sp_sea_place(sp_sea_star*b){
 static inline float sp_sea_crowded(unsigned n){return n<=7?1.f:fmaxf(sqrtf(7.f/n),.36f);}   /* many share the water: smaller ones */
 /* Its size half way between crest and hollow, at the upper edge; nearer to us all are a little larger. */
 static inline float sp_sea_size(const sp_sea_star*b,float now){
- const float own=sp_random(b->key+4);return (17.5f+2*own+(11.5f+.6f*own)*b->work)*sp_sea_crowd*(.30f+.70f*sp_smooth((now-b->born)*(1.f/1.8f)));
+ const float own=sp_random(b->key+4);return (20.f+2*own+(12.f+.6f*own)*b->work)*sp_sea_crowd*(.30f+.70f*sp_smooth((now-b->born)*(1.f/1.8f)));
 }
-static inline float sp_sea_near(float deep){return .86f+.06f*deep;}
+static inline float sp_sea_near(float deep){return .86f+.34f*deep;}
 static inline float sp_sea_heave(float h,float work){return 1+(h>0?(.15f+.21f*work)*h:.20f*h);}   /* a crest makes it larger, a hollow smaller */
 static inline bool sp_sea_taken(unsigned press){for(unsigned i=0;i<sp_sea_n;i++)if(sp_sea->star[i].grip==press+1)return true;return false;}
 /* What a finger made, let go: it stays on the water and comes slowly toward us with it. */
@@ -343,9 +317,9 @@ static inline void sp_sea_put(const sp_sea_spark*o){
 }
 /* Where the wave has what floats at (x,y): up on the crest, down behind it, farther the nearer it is to us. */
 static inline void sp_sea_bob(float*x,float*y,const sp_sea_ride*w,float time,float much){
- const float side=sinf(8*SP_SEA_TURN*fmodf(time,SP_SEA_LOOP)+*y*.013f);*x+=(3+w->deep)*side*much;*y-=(3+2*w->deep)*w->h*much;
+ const float side=sinf(8*SP_SEA_TURN*fmodf(time,SP_SEA_LOOP)+*y*.013f);*x+=(3+5*w->deep)*side*much;*y-=(3+10*w->deep)*w->h*much;
 }
-/* Every sparkle of the frame, noted down for sp_sea_crystals; the water round them. */
+/* Every sparkle of the frame, noted down for sp_sea_lights; the light round them on the water. */
 static inline void sp_sea_sparkles(const sparkles_state*s,float now){
  sp_sea_spark_n=0;
  sp_sea_sessions(s,now);sp_own_step(s,now,sp_sea_taken,sp_sea_drift);
@@ -365,9 +339,9 @@ static inline void sp_sea_sparkles(const sparkles_state*s,float now){
   p.w=sp_sea_ride_at(p.x,p.y,now);p.size=(3+.60f*o->r)*(1+(sp_sea_heave(p.w.h,.5f)-1)*go);
   sp_sea_bob(&p.x,&p.y,&p.w,now,go);sp_sea_put(&p);
  }
- for(int i=0;i<sp_sea_spark_n;i++)sp_sea_lay(&sp_sea->spark[i]);
+ for(int i=0;i<sp_sea_spark_n;i++)sp_sea_lay(&sp_sea->spark[i],SP_SEA_TURN*fmodf(now,SP_SEA_LOOP));
 }
-/* The crystals on the picture. mix as in sp_sea_compose. */
-static inline void sp_sea_crystals(uint16_t*out,unsigned stride,unsigned mix,float now){
- for(int i=0;i<sp_sea_spark_n;i++){sp_sea_spark o=sp_sea->spark[i];o.amp*=mix*(1.f/256);sp_sea_crystal(&o,now,out,stride);}
+/* The sparkles on the picture. mix as in sp_sea_compose. */
+static inline void sp_sea_lights(uint16_t*out,unsigned stride,unsigned mix,float now){
+ for(int i=0;i<sp_sea_spark_n;i++){sp_sea_spark o=sp_sea->spark[i];o.amp*=mix*(1.f/256);sp_sea_sparkle(&o,now,out,stride);}
 }

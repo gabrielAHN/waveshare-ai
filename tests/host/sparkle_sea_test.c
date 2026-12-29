@@ -1,6 +1,7 @@
-/* Sparkles style "Sea": soft powder blue waves and one sparkle per open Hermes session (sparkles_sea.h).
- * A sparkle is a compact crystal, never a star; it turns, leans and changes size with every wave; working ones are large,
- * idle ones small. A finger moves one, or slowly makes its own. HOST SIMULATION ONLY. */
+/* Sparkles style "Sea": light on soft, powder blue water, one sparkle per open Hermes session (sparkles_sea.h).
+ * A sparkle is light and nothing drawn: a round glow that comes into focus for the moment it flashes; it turns, leans and
+ * changes size with every wave; working ones are large, idle ones small. A finger moves one, or slowly makes its own.
+ * HOST SIMULATION ONLY. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,22 +52,22 @@ static void water(void) {
     }
     const int want[3] = {176, 224, 230};
     for (int k = 0; k < 3; k++) { assert(labs(sum[k] / SPARKLES_PIXELS - want[k]) <= 16); assert(labs(edge[k] / ne - in[k] / ni) <= 6); }
-    assert(dark >= 90);          /* light everywhere: no dark troughs */
-    assert(step <= 44);          /* soft: a crest is no hard line (one dither step is up to 21 in this sum) */
+    assert(dark >= 90);          /* light everywhere: no dark hollows */
+    assert(step <= 64);          /* soft: a crest is no hard line (the grain alone is up to 56 in this sum) */
     if (!f) memcpy(first, px, sizeof px);
     if (f == 1) { long moved = 0; for (int i = 0; i < SPARKLES_PIXELS; i++) moved += px[i] != first[i]; assert(moved > SPARKLES_PIXELS / 4); }
   }
   int worst = 0; for (int i = 0; i < SPARKLES_PIXELS; i++) { int d = apart(px[i], first[i]); if (d > worst) worst = d; }
-  assert(worst <= 28);           /* the same picture again after a loop, but for a dither step */
-  /* The waves come toward us, one place further every SP_SEA_STEP, where each goes on as the same wave; they never cross. */
-  for (float t = .01f; t < SP_SEA_LOOP - SP_SEA_STEP; t += .37f) for (int n = 0; n < SP_SEA_WAVES; n++) {
-    const float left = SP_SEA_STEP - fmodf(t, SP_SEA_STEP); const sp_sea_wave a = sp_sea_wave_at(n, t), b = sp_sea_wave_at(n, t + left * .9f), d = sp_sea_wave_at(n + 1, t + SP_SEA_STEP);
-    assert(b.y > a.y && b.p == a.p && d.y > b.y && d.p == a.p && d.q == a.q && d.r == a.r && d.dir == a.dir);
+  assert(worst <= 28);           /* the same picture again after a loop, but for one step of the panel */
+  /* Without the grain it is smooth: no two places side by side on the grid differ much. */
+  for (float t = 0; t < SP_SEA_LOOP; t += .7f) {
+    sp_sea_water(t);
+    for (int j = 0; j < SP_DEEP_H; j++) for (int i = 1; i < SP_DEEP_W; i++) assert(abs(sp_sea->grid[j * SP_DEEP_W + i] - sp_sea->grid[j * SP_DEEP_W + i - 1]) <= 12);
   }
-  for (float t = 0; t < SP_SEA_LOOP; t += .4f) {
-    c.time = t; assert(sparkles_render_direct(&c, px, SPARKLES_PIXELS));
-    for (int n = 0; n < SP_SEA_WAVES; n++) for (int i = 0; i < SP_DEEP_W; i++) assert(sp_sea->crest[n + 1][i] < 0 || sp_sea->crest[n + 1][i] > sp_sea->crest[n][i] + 4);   /* on the panel */
-  }
+  /* Down the panel there are always more waves between a place and the horizon, so none folds over another; they come toward
+   * us, and in one loop a whole number passes every place. */
+  for (float t = 0; t < SP_SEA_LOOP; t += .31f) for (int x = 0; x < SPARKLES_W; x += 23) for (int y = 4; y < SPARKLES_H; y += 4) assert(sp_sea_waves(x, y, t) > sp_sea_waves(x, y - 4, t) + .001f);
+  for (int x = 10; x < SPARKLES_W; x += 60) for (int y = 10; y < SPARKLES_H; y += 60) assert(fabsf(sp_sea_waves(x, y, 0) - sp_sea_waves(x, y, SP_SEA_LOOP) - SP_SEA_LOOP / SP_SEA_STEP) < .01f);
 }
 
 /* One sparkle per open session, each to be seen; nothing for a stale feed or with Sparkles off. */
@@ -77,14 +78,16 @@ static void one_per_session(void) {
     sp_sea_spark at[16]; memcpy(at, sp_sea->spark, sizeof(sp_sea_spark) * (size_t)n);
     sparkles_state c = s.input.scene; static sp_sea_star keep[SP_SEA_MAX]; memcpy(keep, sp_sea->star, sizeof keep); const unsigned kn = sp_sea_n;
     sp_sea_n = 0; c.bubble_count = 0; assert(sparkles_render_direct(&c, bare, SPARKLES_PIXELS)); memcpy(sp_sea->star, keep, sizeof keep); sp_sea_n = kn;
-    long seen = 0;
-    for (int i = 0; i < n; i++) {                       /* a clear body where it is, and room between them */
-      int hit = 0, all = 0;
-      for (int y = -8; y <= 8; y++) for (int x = -8; x <= 8; x++) { int X = (int)at[i].x + x, Y = (int)at[i].y + y; all++; hit += apart(px[Y * SPARKLES_W + X], bare[Y * SPARKLES_W + X]) > 24; }
-      assert(hit > all * 7 / 10); seen++;
+    for (int i = 0; i < n; i++) {                       /* clearly lighter in the middle than the water right round it, and room between them */
+      float in = 0, by = 0; int ni = 0, nb = 0;
+      for (int y = 0; y < SPARKLES_H; y++) for (int x = 0; x < SPARKLES_W; x++) {
+        const float d = hypotf(x + .5f - at[i].x, y + .5f - at[i].y); if (d > 1.3f * at[i].size) continue;
+        int c[3]; rgb(px[y * SPARKLES_W + x], c); const float l = .3f * c[0] + .59f * c[1] + .11f * c[2];
+        if (d < 4) { in += l; ni++; } else if (d > at[i].size) { by += l; nb++; }
+      }
+      assert(ni && nb && in / ni - by / nb > 15);
       for (int j = 0; j < i; j++) assert(hypotf(at[i].x - at[j].x, at[i].y - at[j].y) > (at[i].size + at[j].size) * .8f);
     }
-    assert(seen == n);
     if (!n) for (int i = 0; i < SPARKLES_PIXELS; i++) assert(px[i] == bare[i]);
   }
   sessions(3, 2); run(2); assert(open_stars() == 5);
@@ -102,37 +105,42 @@ static void working_is_larger(void) {
   }
 }
 
-/* Its shape: a compact body with no arms, as wide as it should be. Drawn over dark and over light water, what covers both
- * is the crystal. Its area against that of the ellipse with the same spread: a disc 1, a square .95, a star with four
- * arms well below. */
-static void not_a_star(void) {
-  static uint16_t flat[2][SPARKLES_PIXELS], one[2][SPARKLES_PIXELS];
-  float least = 9, most = 0, longest = 0;
-  for (int b = 0; b < 2; b++) for (int y = 0; y < SPARKLES_H; y++) for (int x = 0; x < SPARKLES_W; x++) flat[b][y * SPARKLES_W + x] = sp_sea_pal[sp_sea_dither[y & 3][x & 3]][b ? 215 : 25];
-  for (int k = 0; k < 160; k++) {
-    memcpy(one, flat, sizeof one);
-    const float a = SP_SEA_TAU * sp_random((uint32_t)k + 5);
-    sp_sea_spark o = {.key = sp_hash((uint32_t)k + 1), .x = 184.3f, .y = 220.6f, .size = k & 1 ? 32.f : 19.f, .work = (float)(k & 1), .amp = 1, .w = {cosf(a), sinf(a), -a, 3}};
-    for (int b = 0; b < 2; b++) sp_sea_crystal(&o, 7.f + k * 1.37f, one[b], SPARKLES_W);
-    double m = 0, mx = 0, my = 0, xx = 0, yy = 0, xy = 0; float far = 0;
-    for (int i = 0; i < SPARKLES_PIXELS; i++) {
-      if (apart(one[0][i], one[1][i]) * 2 > apart(flat[0][i], flat[1][i])) continue;
-      const int x = i % SPARKLES_W, y = i / SPARKLES_W;
-      m++; mx += x; my += y; xx += (double)x * x; yy += (double)y * y; xy += (double)x * y;
-      far = fmaxf(far, hypotf(x + .5f - o.x, y + .5f - o.y));
+/* Its shape. Out of focus a round glow; in focus still round in the middle, and the faint light round it draws in between four
+ * soft arms. It only ever fades from the middle out, and it has no edge:
+ * from a pixel to the next there is never a jump. No outline, no facet, no second light. */
+static void only_light(void) {
+  static uint16_t flat[SPARKLES_PIXELS], one[SPARKLES_PIXELS]; static float lit[SPARKLES_PIXELS];
+  for (int k = 0; k < 48; k++) {
+    const float sharp = (k % 3) * .5f, R = k & 1 ? 36.f : 20.f, turn = SP_SEA_TAU * sp_random((uint32_t)k + 5), lean = .3f * (sp_random((uint32_t)k + 6) * 2 - 1), cx = 184.3f, cy = 220.6f;
+    memset(lit, 0, sizeof lit);
+    for (int q = 0; q < 8; q++) {                                    /* over every step of the grain: what is left is the light */
+      for (int i = 0; i < SPARKLES_PIXELS; i++) flat[i] = sp_sea_pal[(sp_sea_grain[i / SPARKLES_W % SP_SEA_GRAIN][i % SPARKLES_W % SP_SEA_GRAIN] + q) & 7][60];
+      memcpy(one, flat, sizeof one);
+      for (int y = 0; y < SP_SEA_GRAIN; y++) for (int x = 0; x < SP_SEA_GRAIN; x++) sp_sea_grain[y][x] = (sp_sea_grain[y][x] + q) & 7;
+      sp_sea_light(one, SPARKLES_W, cx, cy, R, turn, lean, .5f, .45f + .55f * sharp, sharp, sp_sea_ink[1][0]);
+      for (int y = 0; y < SP_SEA_GRAIN; y++) for (int x = 0; x < SP_SEA_GRAIN; x++) sp_sea_grain[y][x] = (sp_sea_grain[y][x] + 8 - q) & 7;
+      for (int i = 0; i < SPARKLES_PIXELS; i++) { int a[3], b[3]; rgb(one[i], a); rgb(flat[i], b); lit[i] += (a[0] - b[0]) / 8.f; }
     }
-    assert(m > 100); mx /= m; my /= m; xx = xx / m - mx * mx; yy = yy / m - my * my; xy = xy / m - mx * my;
-    const double both = xx * yy - xy * xy, mid = (xx + yy) / 2, off = sqrt(mid * mid - both);
-    least = fminf(least, (float)(m / (4 * 3.14159265 * sqrt(both)))); most = fmaxf(most, far / o.size); longest = fmaxf(longest, (float)sqrt((mid + off) / (mid - off)));
+    const float mid = lit[220 * SPARKLES_W + 184]; float shortest[2] = {99, 99}, longest[2] = {0, 0}, jump = 0;
+    for (int y = 170; y < 270; y++) for (int x = 130; x < 240; x++) {
+      const float v = lit[y * SPARKLES_W + x]; if (hypotf(x + .5f - cx, y + .5f - cy) > R + 1) assert(v == 0);
+      jump = fmaxf(jump, fmaxf(fabsf(v - lit[y * SPARKLES_W + x - 1]), fabsf(v - lit[(y - 1) * SPARKLES_W + x])));
+    }
+    for (int a = 0; a < 90; a++) for (int e = 0; e < 2; e++) {       /* how far out it is still at 60 % and at 8 %; whole pixels: never lighter again by more than one step */
+      const float ca = cosf(a * SP_SEA_TAU / 90), sa = sinf(a * SP_SEA_TAU / 90); float r = 0, last = mid;
+      for (; r < R; r += .5f) { const float v = lit[(int)(cy + r * sa) * SPARKLES_W + (int)(cx + r * ca)]; assert(v <= last + jump); last = fminf(last, v); if (v < mid * (e ? .08f : .60f)) break; }
+      shortest[e] = fminf(shortest[e], r); longest[e] = fmaxf(longest[e], r);
+    }
+    assert(mid > 70 && jump < (14 + 12 * sharp) * (R > 30 ? 1 : 1.6f));
+    assert(shortest[0] > longest[0] * (sharp > .9f ? .46f : .55f));
+    if (sharp == 0) assert(shortest[1] > longest[1] * .62f); else if (sharp == 1) assert(shortest[1] > longest[1] * .40f && shortest[1] < longest[1] * .62f);
   }
-  printf("its body fills at least %.2f of the ellipse of its spread; farthest pixel %.2f of its size; at most %.2f times as long as wide\n", least, most, longest);
-  assert(least > .92f && most < 1.3f && longest < 2.2f);
 }
 
 /* While one wave passes, it grows and shrinks, bobs and turns; never in a jump. */
 static void rides_the_wave(void) {
   open_page(); sessions(4, 3); run(3);
-  float lo[7], hi[7], y0[7], y1[7], turned[7] = {0}, lean0[7], lean1[7], last[7]; sp_sea_spark was[7];
+  float lo[7], hi[7], y0[7], y1[7], turned[7] = {0}, lean0[7], lean1[7], last[7], lit[7] = {0}; sp_sea_spark was[7];
   for (int i = 0; i < 7; i++) { lo[i] = y0[i] = lean0[i] = 1e9f; hi[i] = y1[i] = lean1[i] = -1e9f; }
   for (int f = 0; f < (int)(SP_SEA_STEP * 30.3f); f++) {
     frame(false, 0, 0); assert(sp_sea_spark_n == 7);
@@ -141,10 +149,10 @@ static void rides_the_wave(void) {
       assert(o); lo[i] = fminf(lo[i], o->size); hi[i] = fmaxf(hi[i], o->size); y0[i] = fminf(y0[i], o->y); y1[i] = fmaxf(y1[i], o->y);
       lean0[i] = fminf(lean0[i], o->w.slope); lean1[i] = fmaxf(lean1[i], o->w.slope);
       if (f) {
-        assert(fabsf(o->size - was[i].size) < .06f * o->size && fabsf(o->y - was[i].y) < 2.2f && fabsf(o->x - was[i].x) < 2.2f);
+        assert(fabsf(o->size - was[i].size) < .06f * o->size && fabsf(o->y - was[i].y) < 2.2f && fabsf(o->x - was[i].x) < 2.2f && fabsf(sp_sea_flash(o, SP_SEA_TURN * fmodf(s.input.scene.time, SP_SEA_LOOP)) - lit[i]) < .34f);
         float d = o->w.turn - last[i]; d -= SP_SEA_TAU * roundf(d / SP_SEA_TAU); assert(fabsf(d) < .25f); turned[i] += d;
       }
-      was[i] = *o; last[i] = o->w.turn;
+      was[i] = *o; last[i] = o->w.turn; lit[i] = sp_sea_flash(o, SP_SEA_TURN * fmodf(s.input.scene.time, SP_SEA_LOOP));
     }
   }
   for (int i = 0; i < 7; i++) {
@@ -155,26 +163,30 @@ static void rides_the_wave(void) {
   for (int at = 0; at < 4; at++) {                                         /* once for each wave: exactly, over them all */
     const float x = 60 + at * 80, y = 90 + at * 90; float sum = 0, before = 0;
     for (int f = 0; f <= 1200; f++) {
-      const float t = 7 + f * (SP_SEA_LOOP / 1200); sp_sea_water(t); const sp_sea_ride w = sp_sea_ride_at(x, y, t);
+      const float t = 7 + f * (SP_SEA_LOOP / 1200); const sp_sea_ride w = sp_sea_ride_at(x, y, t);
       float d = w.turn - before; d -= SP_SEA_TAU * roundf(d / SP_SEA_TAU); before = w.turn;
       if (f) { assert(fabsf(d) < .3f && fabsf(w.h) <= 1 && fabsf(w.slope) <= 1); sum += d; }
     }
-    assert(fabsf(sum - SP_SEA_WAVES * SP_SEA_TAU) < .05f);
+    assert(fabsf(sum - SP_SEA_LOOP / SP_SEA_STEP * SP_SEA_TAU) < .05f);
   }
 }
 
-/* It sparkles: its sides flash white again and again, and between that it is not white. */
+/* It sparkles: again and again it flashes up white, and between that there is hardly any white in it. An idle one does so
+ * once a wave and seldom in between. */
 static void glitters(void) {
-  open_page(); sessions(1, 0); run(3);
-  int flashes = 0, low = 1 << 30, high = 0, was[3] = {0};
+ for (int busy = 1; busy >= 0; busy--) {
+  open_page(); sessions(busy, 1 - busy); run(3);
+  int flashes = 0, low = 1 << 30, high = 0, turn = 0; bool up = false;
   for (int f = 0; f < 360; f++) {
     frame(false, 0, 0); const sp_sea_spark *o = &sp_sea->spark[0]; int white = 0;
     for (int y = (int)(o->y - o->size); y < o->y + o->size; y++) for (int x = (int)(o->x - o->size); x < o->x + o->size; x++) { int c[3]; rgb(px[y * SPARKLES_W + x], c); white += c[0] > 244 && c[1] > 244 && c[2] > 244; }
     low = white < low ? white : low; high = white > high ? white : high;
-    was[0] = was[1]; was[1] = was[2]; was[2] = white; flashes += f > 2 && was[1] > was[0] && was[1] >= was[2] && was[1] > 300;
+    if (up) { turn = white > turn ? white : turn; if (white < turn * .6f) { flashes += turn > 20; up = false; turn = white; } }   /* a flash: up by a good part, and down again */
+    else { turn = white < turn ? white : turn; if (white > turn * 1.5f + 12) { up = true; turn = white; } }
   }
-  printf("white pixels of one: %d..%d, %d flashes in 12 s\n", low, high, flashes);
-  assert(high > low * 3 && flashes >= 6);
+  printf("%s: white pixels %d..%d, %d flashes in 12 s\n", busy ? "working" : "idle", low, high, flashes);
+  assert(high > low * 4); if (busy) assert(flashes >= 6); else assert(flashes >= 2 && flashes <= 5);
+ }
 }
 
 /* Sessions come, go, start and stop: only the one it is about changes, and never at once. */
@@ -246,22 +258,22 @@ static void bounds(void) {
   assert(!sparkles_render_direct(&s.input.scene, px, SPARKLES_PIXELS - 1) && !sparkles_render_direct(NULL, px, SPARKLES_PIXELS));
 }
 
-/* A pixel mixed over keeps its dither: no ink leaves it as it was, full ink is the ink, half way nothing bands. */
+/* A pixel mixed over keeps its grain: no ink leaves it as it was, full ink is the ink, half way nothing bands. */
 static void mixing(void) {
   for (int q = 0; q < 8; q++) for (int l = 0; l < 256; l++) {
     uint16_t p = sp_sea_pal[q][l]; const uint16_t before = p; sp_sea_mix(&p, q, 0x123456, 0); assert(p == before);
     sp_sea_mix(&p, q, 0xffffff, 256); assert(p == 0xffff);
   }
-  for (int l = 0; l < 256; l++) {                        /* mean over the dither, against the ink mixed without it */
+  for (int l = 0; l < 256; l++) {                        /* mean over the grain, against the ink mixed without it */
     double got = 0; for (int q = 0; q < 8; q++) { uint16_t p = sp_sea_pal[q][l]; sp_sea_mix(&p, q, 0x808080, 128); int c[3]; rgb(p, c); got += c[0] / 8.; }
     double was = 0; for (int q = 0; q < 8; q++) { int c[3]; rgb(sp_sea_pal[q][l], c); was += c[0] / 8.; }
-    assert(fabs(got - (was + 128) / 2) < 5);
+    assert(fabs(got - (was + 128) / 2) < 6);            /* one step of the panel is 8 */
   }
 }
 
 int main(void) {
-  water(); one_per_session(); working_is_larger(); not_a_star(); rides_the_wave(); glitters(); changes(); finger_on_one(); finger_on_water(); bounds(); mixing();
-  assert(sizeof *sp_sea <= 36 * 1024);
-  printf("Sea: %u bytes; powder blue waves, one crystal per session that turns and swells with them, finger, bounds: PASS\n", (unsigned)sizeof *sp_sea);
+  water(); one_per_session(); working_is_larger(); only_light(); rides_the_wave(); glitters(); changes(); finger_on_one(); finger_on_water(); bounds(); mixing();
+  assert(sizeof *sp_sea <= 32 * 1024);
+  printf("Sea: %u bytes; powder blue water, one light per session that flashes, turns and swells with the waves, finger, bounds: PASS\n", (unsigned)sizeof *sp_sea);
   return 0;
 }

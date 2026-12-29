@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <assert.h>
 /* The Sparkles page: moving water with one thing on it per open Hermes session, in two styles.
- *   sparkles_sea.h     powder blue waves, a sparkle per session
+ *   sparkles_sea.h     light on powder blue water, a sparkle per session
  *   sparkles_deep.h    the sun seen from under dark water, a bubble per session
  *   sparkles_finger.h  what a finger makes in either
  * Here: the scene's state and clock, what the styles share, and the change from one to the other.
@@ -91,7 +91,7 @@ static inline void sp_style_draw(int style,const sparkles_state*s,uint16_t*out,u
   sp_sea_init();
   SP_STAMP(0);sp_sea_water(now);
   SP_STAMP(1);sp_sea_sparkles(s,now);
-  SP_STAMP(2);sp_sea_compose(out,stride,mix);sp_sea_crystals(out,stride,mix,now);
+  SP_STAMP(2);sp_sea_compose(out,stride,mix);sp_sea_lights(out,stride,mix,now);
  }
  SP_STAMP(3);
 }
