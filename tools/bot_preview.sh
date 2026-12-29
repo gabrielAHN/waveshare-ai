@@ -1,6 +1,6 @@
 #!/bin/bash
 # Render the Ask bot art off-device: every look x mood (also mirrored and chat-sized), a frame strip of
-# every animation (idle routines, nap, wake, celebrate, tap, lean-in, nod), each look's Ask page and the
+# every animation (the thirteen tricks, the run, celebrate, wake, tap, lean-in, nod), each look's Ask page and the
 # Home Ask tile.
 #   tools/bot_preview.sh [OUT_DIR]        (default build/bot-preview; the folder is recreated)
 # Needs only a host C compiler; with ImageMagick (`magick`) it also writes PNGs and sheets:

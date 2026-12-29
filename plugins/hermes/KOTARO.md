@@ -16,12 +16,13 @@ Host renders from the firmware, not photos (`tools/render_docs_previews.sh`).
 
 ## How it is drawn
 
-`plugins/hermes/firmware/bot_art.h` draws everything in code; there are no bitmaps and no photos.
+`plugins/hermes/firmware/bot_art.h` draws everything in code; there are no bitmaps and no photos. His
+tricks (`bot_tricks.h`) are the quota menu-bar app's, frame for frame.
 
 1. **Shapes.** Each frame paints ellipses and rectangles into a 45 × 48 cell sprite grid. Every cell
    stores a colour slot and a *part* (tail, torso, shirt, hind leg, hood, ears, legs, head). Later parts
-   are in front of earlier ones. The top 4 rows are headroom, so ears, a bounce, the thought cloud or a
-   heart are never cut off at the grid edge. His body has three key poses (sitting, the play bow and
+   are in front of earlier ones. The top 4 rows are headroom, so ears, a bounce or a heart are never cut
+   off at the grid edge. His body has three key poses (sitting, the play bow and
    lying down); poses in between mix them.
 2. **Band shading.** Light comes from the upper left. On each row a part's right end is rose and the
    cells before it are tan. Its lower right edge is shaded and its upper left edge is highlighted.
@@ -35,7 +36,8 @@ Host renders from the firmware, not photos (`tools/render_docs_previews.sh`).
 5. **Blit.** The grid is scaled up by whole screen pixels per cell: 4 on the Ask page and the Home
    tile, 2 in the chat row. Cells stay crisp. A jump moves the whole sprite in screen pixels (eased);
    his ground shadow stays on the ground and shrinks. When he turns round, two turn frames squash the
-   sprite to 3/4 and 1/2 width before it shows mirrored, so he never flips instantly.
+   sprite to 3/4 and 1/2 width before it shows mirrored, so he never flips instantly (a trick turns
+   through its own whole views instead: from the front, from behind, half from behind).
 
 **Clothes** are worn like a dog shirt. The tee, striped tee and hoodie wrap his chest and shoulders,
 his back to just before the tail, and down over his belly, with a hem that curves along his body. His
@@ -48,21 +50,37 @@ tail, hind leg or paws, in any pose. The Home Ask tile's Kotaro wears nothing.
 
 | Mood | What he does |
 |------|--------------|
-| idle | breathes, blinks, sways his tail (a wag burst now and then), glances round, flicks an ear; idle routines (below) |
+| idle | breathes, blinks, sways his tail (a wag burst now and then), glances round, flicks an ear; his own tricks (below) |
 | listening | sits up, ears perk up, mouth opens with the voice level, a glow round his head |
-| working | rocks under a thought cloud whose dots fill in, ears take turns, a paw taps |
+| working | swats at the glowing point (the command) at his paws, and plays a game with it now and then (below) |
 | done | celebrates (crouch, jump with a spin in the air, sparkles), then the happy wag, then calm idle |
 | error | sad: droopy ears, sad brows, a tear, tail down |
 | stopped / stopping | sleepy |
 | disabled | asleep, in greys |
 | loading | dozes in colour: eyes shut, a slow nod, Zz (Ask page and the Home Ask tile) |
 
-**Idle routines.** Between quiet stretches of breathing and blinking, he plays one routine every 6 to
-12 seconds: a stretch (a play bow), a yawn, a scratch behind his ear with a hind leg, sniffing the
-ground and turning round to sniff the other way, or chasing his tail (two spins). The order is a
-shuffle from a PRNG seeded by the clock: every routine comes once per round, never twice in a row.
-Routines only play while he is idle (or a while after a reply), never while you touch the page, never
-while he listens, thinks or works, and a routine always plays to its end.
+**Tricks.** Thirteen, from the quota menu-bar app's Kotaro, drawn live in each bot's own clothes at the
+app's 10 frames a second (from real elapsed time, so they look the same at any frame rate):
+
+- his own, one every 5 to 12 seconds while he is idle (or a while after a reply): he pees on a hydrant,
+  scratches behind his ear, yawns, stretches (a play bow), chases his tail, rolls over;
+- games with the glowing point while Hermes works on the command (transcribing it or running it): the
+  point pops up in the theme's accent when the work begins and waits on the ground in front of his
+  paws while he swats at it; 2 to 4 seconds after one game the next begins: he bats it, keeps it up on
+  his nose, chases it, runs circles round it, pounces on it, catches it. It shrinks away when the work
+  ends;
+- the nap (below) is the app's too.
+
+Each comes from a shuffled bag (every one once before any comes again, never twice in a row) drawn by a
+PRNG seeded from the clock. None starts while you touch the page, and a trick ends at once when you
+touch, hold or swipe, when he listens, when a command is stopped or fails, and when a reply arrives (he
+celebrates). Each trick starts and ends on his resting pose. The rolled and turned views dress him too:
+a shirt (striped or plain) on his body with sleeves on his front legs, the hood under his chin, down his
+back or bunched under his neck on his back, the collar where his neck is.
+
+**Running.** For the bot switch the page can set `bot_pose.run` (-1 running left, +1 right) with its own
+clock `run_s`: he runs in place (the app's running loop, facing that way, whatever his mood) while the
+page moves him.
 
 **Nap.** After 2 minutes on the Ask page with no touch and no activity, he lies down with his head on
 his paws, closes his eyes, breathes slowly and lets Zz drift up. Any touch on the page, or any
@@ -120,7 +138,7 @@ Each row has these fields:
 |-------|---------|
 | `id` | the bot id (Hermes profile name) |
 | `wear` | `BOT_WEAR_TEE`, `BOT_WEAR_STRIPED_TEE` (stripes in `light`), `BOT_WEAR_HOODIE` (adds a hood on the back of his neck), `BOT_WEAR_COLLAR`, or `BOT_WEAR_NONE` |
-| `dot_deep` | colour the thought-cloud dots with `emblem` instead of `body` (for pale cloth) |
+| `dot_deep` | colour his small accents (the listening dots) with `emblem` instead of `body` (for pale cloth) |
 | `pal` | four RGB colours: `body` (main cloth), `deep` (its shade), `emblem` (hem, trims, dark prints) and `light` (stripes, light prints) |
 | `print` | up to two chest prints, each `{x, y, ink, rows, bits}` |
 
@@ -142,15 +160,15 @@ The script needs only a C compiler; ImageMagick is optional and turns the output
 
 - `sheet.png`: one row per look, one column per mood;
 - `mirrored.png` and `compact.png`: the same, facing the other way and at the chat-row size;
-- `animations.png`: a 10-frame strip of every animation (stretch, yawn, scratch, sniff, chase,
-  celebrate, nap, wake, tap, lean-in, nod) in the striped tee and in the hoodie;
+- `animations.png`: a 10-frame strip of every animation (the thirteen tricks, the run, celebrate,
+  wake, tap, lean-in, nod) in the striped tee and in the hoodie;
 - `zoom/<animation>.png`: each strip at 3×, nearest-neighbour, for a close look.
 
 It also writes each look's Ask page (`page-look*.png`) and the Home Ask tile (`home-ask-tile.png`).
 Then run the art tests:
 
 ```sh
-bash tests/run_host_tests.sh bot_graphic_test kotaro_outfit_test kotaro_motion_test home_art_center_test material_home_test
+bash tests/run_host_tests.sh bot_graphic_test kotaro_outfit_test kotaro_motion_test kotaro_tricks_test home_art_center_test material_home_test
 ```
 
 The tests check the following:
@@ -161,8 +179,11 @@ The tests check the following:
 - shirts cover at least 60 % of his body and of his back, the hem is curved, the legs come out of the
   shirt, stripes run round him, the back edge is shaded, prints stay on the chest; the hood is on the
   back of his neck and the collar on his neck; no cloth on his head, ears, tail, hind leg or paws;
-- the routines, the nap, the celebration, the tap, the lean-in and the nod happen when they should
+- the tricks, the nap, the celebration, the tap, the lean-in and the nod happen when they should
   (through the real touch path) and never when they should not; his motion is smooth;
+- every trick in every wear type, both sizes, every tick: inside the box, never cut off, starting and
+  ending on his resting pose, no cloth on his head, ears, eyes, tail or paws; the run both ways
+  (`kotaro_tricks_test.c`);
 - every outfit differs visibly from the others;
 - the plain look has no cloth colours;
 - disabled is grey;

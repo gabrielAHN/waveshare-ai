@@ -1,6 +1,6 @@
 /* Bot art preview: every look (bot_outfits row) in every mood, as the Ask page shows it, mirrored and in
- * the chat (compact) size, a frame strip of every animation (idle routines, nap, wake, celebrate, tap,
- * lean-in, nod), plus each look's whole Ask page and the Home Ask tile. Writes binary PPMs into OUT_DIR.
+ * the chat (compact) size, a frame strip of every animation (the thirteen tricks, the run, celebrate,
+ * wake, tap, lean-in, nod), plus each look's whole Ask page and the Home Ask tile. Writes binary PPMs into OUT_DIR.
  *   tools/bot_preview.sh [OUT_DIR]      (builds this, renders, makes PNG sheets if ImageMagick is there)
  * Host-only (no ESP-IDF): it draws with the same named-device firmware/main headers the board uses. */
 #include <stdio.h>
@@ -48,7 +48,7 @@ static bot_pose pose(int look, bot_mood mood) {
   bot_pose b;
   memset(&b, 0, sizeof b);
   b.look = look; b.mood = mood; b.t = 1.7f; b.mood_t = .8f; b.level = .8f;
-  b.grey = mood == BOT_SLEEP; b.stop_badge = mood == BOT_WORK;
+  b.grey = mood == BOT_SLEEP; b.stop_badge = mood == BOT_WORK; b.point = mood == BOT_WORK;
   return b;
 }
 
@@ -73,19 +73,22 @@ int main(int argc, char **argv) {
       ok &= frame(path, &b);
     }
   /* a 10-frame strip of every animation, in the helper striped tee and the coding hoodie */
-  static const char *const anim[] = {"stretch", "yawn", "scratch", "sniff", "chase", "celebrate", "nap", "wake", "tap", "lean", "nod"};
+  static const char *const anim[] = {"bat", "keep-up", "chase", "circles", "pounce", "catch", "pee", "scratch", "yawn", "stretch",
+                                     "tail", "roll-over", "nap", "run", "celebrate", "wake", "tap", "lean", "nod"};
   for (int look = 0; look < 2; look++)
     for (int a = 0; a < (int)(sizeof anim / sizeof anim[0]); a++)
       for (int f = 0; f < 10; f++) {
         float u = (f + .5f) / 10.f;
         bot_pose b = pose(look, BOT_IDLE);
         b.t = 3.f + f * .11f; b.mood_t = 20.f;
-        if (a < 5) { b.routine = a + 1; b.routine_s = u * bot_routine_len[a + 1]; }
-        else if (a == 5) { b.mood = BOT_HAPPY; b.mood_t = u * BOT_CHEER_S; b.cheer_s = .001f + u * BOT_CHEER_S; }
-        else if (a == 6) b.idle_s = BOT_NAP_S + u * (BOT_LIE_S + 6.f);  /* lies down, then sleeps */
-        else if (a == 7) { b.wake_s = .001f + u * BOT_WAKE_S; b.wake_from = 1; }
-        else if (a == 8) b.tap_s = .001f + u * BOT_TAP_S;
-        else if (a == 9) {  /* the press arming, then listening */
+        if (a < BOT_RT_NAP) {   /* a trick (the games with the point, while Hermes works) */
+          b.routine = a + 1; b.routine_s = u * bot_routine_len[a + 1];
+          if (bot_trick_game(b.routine)) { b.mood = BOT_WORK; b.point = 1; }
+        } else if (a == 13) { b.run = f < 5 ? -1 : 1; b.run_s = f * .1f; }   /* the bot switch: left, then right */
+        else if (a == 14) { b.mood = BOT_HAPPY; b.mood_t = u * BOT_CHEER_S; b.cheer_s = .001f + u * BOT_CHEER_S; }
+        else if (a == 15) { b.wake_s = .001f + u * BOT_WAKE_S; b.wake_from = 1; }
+        else if (a == 16) b.tap_s = .001f + u * BOT_TAP_S;
+        else if (a == 17) {  /* the press arming, then listening */
           b.lean = f < 7 ? (u * 2.f > 1.f ? 1.f : u * 2.f) : 1.f - (f - 6) / 3.f;
           if (f >= 7) b.mood = BOT_LISTEN;
         } else { b.mood = BOT_THINK; b.nod_s = u * BOT_NOD_S; }
@@ -106,7 +109,7 @@ int main(int argc, char **argv) {
     memset(&s, 0, sizeof s);
     s.connected = s.saved = true;
     s.pair.state = PAIR_ENROLLED_UNPAIRED; s.pair.live_http = 200; s.pair.live_ok = true;
-    s.phone.st.valid = true; s.phone.st.state = PH_AUTHORIZED; s.phone.st.flags = PHONE_FLAG_REQUIRED | PHONE_FLAG_HOME;
+    s.phone.st.valid = true; s.phone.st.state = PH_AUTHORIZED; s.phone.st.flags = PHONE_FLAG_REQUIRED;
     s.tile = home_tile_index(HELPER);
     home_render(&s, px, SPARKLES_PIXELS);
     snprintf(path, sizeof path, "%s/home-ask-tile.ppm", dir);
