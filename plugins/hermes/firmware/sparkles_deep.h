@@ -16,7 +16,8 @@
  * remain countable.
  * The Home tile (home_icons.h, home_render.h) draws this same scene small: sp_deep_backdrop, sp_deep_step and
  * sp_deep_shade are shared with it.
- * Memory: 101 KB of tables, 38 KB of bubbles and specks waiting to be drawn (PSRAM on the board) and 10 KB of light profiles.
+ * Memory: 101 KB of tables and 20 KB of bubbles waiting to be drawn are in PSRAM on the board; the light profiles
+ * (10 KB), the specks (15 KB) and the sessions (4 KB) are small enough for malloc to put them in internal RAM.
  * Deep allocates neither the glint mask (41 KB), the noise water (64 KB), the sprite cache (281 KB) nor the colour
  * keyframes (124 KB) of Sea and Sunset.
  * The scene is grey, so a frame is an 8-bit light grid (93x113), smoothly doubled to 2 px cells and mapped through
@@ -254,8 +255,10 @@ static inline float sp_deep_lane(uint32_t k){return 1.45f*sp_random(k+1)-1;}   /
 static inline float sp_deep_home(uint32_t k,float crowd){return SPARKLES_W*(.08f+(.54f+.40f*(1-crowd))*sp_random(k+2));}
 static inline float sp_deep_depth(uint32_t k){return SPARKLES_H*(.53f+.36f*sp_random(k+3));}
 static inline float sp_deep_mouth(uint32_t k){return SPARKLES_H*(.78f+.09f*sp_random(k+5));}   /* where it leaves the cloud */
-#define SP_DEEP_TOP (-42.f)     /* a working bubble is out of the picture here, */
-#define SP_DEEP_SIDE (SPARKLES_W+42.f)   /* or here */
+#define SP_DEEP_TOP (-42.f)     /* neighbours push a bubble no higher than this */
+#define SP_DEEP_OUT 1.62f       /* radii past the top or the right edge: out of sight, whatever the outline */
+/* Where a bubble travels at height y. When many share the water the way is wider, but not wider than the picture. */
+static inline float sp_deep_way(uint32_t k,float y,float wide){return fmaxf(sp_deep_path(y)+sp_deep_lane(k)*sp_deep_half(y)*wide,20.f);}
 /* Many sessions share the water: bubbles shrink so the total area stays bounded. */
 static inline float sp_deep_crowd(unsigned n){return n<=10?1.f:fmaxf(sqrtf(10.f/n),.36f);}
 static inline float sp_deep_radius(uint32_t k,float work,float crowd){
@@ -266,6 +269,9 @@ static inline float sp_deep_grow(float y,float work){return 1+(.18f-.26f*sp_clam
 static inline float sp_deep_size(const sp_deep_bubble*b,float now,float crowd){
  return sp_deep_radius(b->key,b->work,crowd)*sp_deep_grow(b->y,b->work)*(.30f+.70f*sp_smooth((now-b->out)*(1.f/1.8f)));
 }
+/* 1 = it goes with the stream, 0 = it floats in the cloud. Bubbles do not sink: one whose session goes idle high up
+ * leaves with the stream and is in the cloud again. */
+static inline float sp_deep_going(const sp_deep_bubble*b){return b->y<sp_deep_depth(b->key)-SPARKLES_H*.12f?1.f:b->work;}
 /* Match the bubbles to the open sessions, then move them by the time that passed. */
 static inline void sp_deep_step(const uint64_t*ids,const uint8_t*idle,unsigned count,float now,float crowd){
  sp_deep_bubbles_init();
@@ -284,7 +290,7 @@ static inline void sp_deep_step(const uint64_t*ids,const uint8_t*idle,unsigned c
     if(!b)continue;
    }else b=&sp_deep_b[sp_deep_n++];
    float y=want<=0?sp_deep_depth(key):(fresh?SPARKLES_H*(.20f+.64f*sp_random(key+5)):sp_deep_mouth(key)),since=fresh?now-10:now;
-   float x=want<=0?sp_deep_home(key,crowd):sp_deep_path(y)+sp_deep_lane(key)*sp_deep_half(y)*wide;
+   float x=want<=0?sp_deep_home(key,crowd):sp_deep_way(key,y,wide);
    *b=(sp_deep_bubble){key,x,y,want,-1,since,since};
   }
   b->gone=-1;b->work+=(want-b->work)*(1-expf(-dt*1.8f));
@@ -293,18 +299,17 @@ static inline void sp_deep_step(const uint64_t*ids,const uint8_t*idle,unsigned c
  for(unsigned i=0;i<sp_deep_n;i++){
   sp_deep_bubble b=sp_deep_b[i];
   if(b.gone>=0){b.gone+=dt;if(b.gone>=SP_DEEP_POP||fresh)continue;}
-  /* Bubbles do not sink: one whose session goes idle high up leaves with the stream and is in the cloud again. */
-  float home=sp_deep_depth(b.key),go=b.y<home-SPARKLES_H*.12f?1.f:b.work;
+  float home=sp_deep_depth(b.key),go=sp_deep_going(&b);
   /* slow in the cloud, more than twice as fast at the top, as in the footage */
   float rise=(10.f+21.f*(1-sp_clamp(b.y*(1.f/SPARKLES_H),0,1)))*(.85f+.30f*sp_random(b.key+6))*go;   /* px/s */
   float hover=sp_clamp((home-b.y)*.7f,-26.f,6.f)*(1-go);      /* back to its place in the cloud */
-  float was=b.y;b.y+=(hover-rise)*dt;
-  if((b.y<SP_DEEP_TOP||b.x>SP_DEEP_SIDE)&&go>.5f){          /* from the cloud again */
-   if(b.work>.5f){b.y=sp_deep_mouth(b.key);b.x=sp_deep_path(b.y)+sp_deep_lane(b.key)*sp_deep_half(b.y)*wide;}else{b.y=home;b.x=sp_deep_home(b.key,crowd);}
+  float was=b.y,out=sp_deep_size(&b,now,crowd)*SP_DEEP_OUT;b.y+=(hover-rise)*dt;
+  if((b.y<-out||b.x>SPARKLES_W+out)&&go>.5f){               /* from the cloud again */
+   if(b.work>.5f){b.y=sp_deep_mouth(b.key);b.x=sp_deep_way(b.key,b.y,wide);}else{b.y=home;b.x=sp_deep_home(b.key,crowd);}
    b.out=now;
   }
   else{
-   float aim=sp_deep_home(b.key,crowd);aim+=(sp_deep_path(b.y)+sp_deep_lane(b.key)*sp_deep_half(b.y)*wide-aim)*go;
+   float aim=sp_deep_home(b.key,crowd);aim+=(sp_deep_way(b.key,b.y,wide)-aim)*go;
    b.x+=(sp_deep_path(b.y)-sp_deep_path(was))*go+(aim-b.x)*sp_clamp(dt*.6f,0,1);
   }
   float here=(b.gone>=0?1-b.gone*(1.f/SP_DEEP_POP):1.f)*sp_smooth((now-b.born)*(1.f/1.5f))*(.30f+.70f*b.work);
@@ -322,7 +327,7 @@ static inline void sp_deep_step(const uint64_t*ids,const uint8_t*idle,unsigned c
   if(dy>want||dy<-want||dx>want||dx<-want||dx*dx+dy*dy>=want*want)continue;
   float l=sqrtf(dx*dx+dy*dy),push=(want-l)*(fresh?.5f:sp_clamp(dt*3.f,0,.5f)),both=a->work*b->work,in=l>1?1.f/l:1.f;
   float side=(dx<0||(dx==0&&a->key<b->key)?-1.f:1.f)*(1-both)+dx*in*both,up=dy*in*push;
-  a->x=sp_clamp(a->x-side*push,22.f,SPARKLES_W-16.f+90.f*a->work);b->x=sp_clamp(b->x+side*push,22.f,SPARKLES_W-16.f+90.f*b->work);
+  a->x=sp_clamp(a->x-side*push,22.f,SPARKLES_W-16.f+90.f*sp_deep_going(a));b->x=sp_clamp(b->x+side*push,22.f,SPARKLES_W-16.f+90.f*sp_deep_going(b));
   if(up>0)a->y=fmaxf(a->y-up*a->work,fminf(a->y,SP_DEEP_TOP));else b->y=fmaxf(b->y+up*b->work,fminf(b->y,SP_DEEP_TOP));
  }
 }
@@ -434,7 +439,8 @@ static inline void sp_deep_sprite_line(const sp_deep_sprite*s,int y,int a,int b,
 }
 /* Note a speck down: centre and radius in px (soft: 0..2 picks a soft disc instead). */
 static inline void sp_deep_dot(float x,float y,float r,int soft,float alpha){
- int k=soft>=0?8+soft:(int)sp_clamp((r-1)*2+.5f,0,7),a=(int)(sp_clamp(alpha,0,1)*255);
+ if(!(r>=0)||!(alpha>0))return;
+ int k=soft>=0?8+(soft>2?2:soft):(int)sp_clamp((r-1)*2+.5f,0,7),a=(int)(sp_clamp(alpha,0,1)*255);
  if(sp_deep_speck_n>=SP_DEEP_SPECKS||a<12||!(x>-8)||!(y>-8)||!(x<SPARKLES_W+8)||!(y<SPARKLES_H+8))return;
  int qx=(int)(x*4+64)-64,qy=(int)(y*4+64)-64;            /* quarters of a pixel, rounded down */
  sp_deep_specks[sp_deep_speck_n++]=(sp_deep_speck){(int16_t)((qx>>2)+sp_deep_stamp_from[k][qx&3]),(int16_t)((qy>>2)+sp_deep_stamp_from[k][qy&3]),-1,(uint8_t)(k|(qx&3)<<4|(qy&3)<<6),(uint8_t)a};
@@ -445,9 +451,9 @@ typedef bool(*sp_deep_clip)(int x,int y,const void*ctx);
 static inline void sp_deep_dot_row(const sp_deep_speck*s,int y,uint16_t*row,uint16_t silver,sp_deep_clip clip,const void*ctx){
  int k=s->kind&15,w=sp_deep_stamp_w[k],amp=s->amp,j=s->x<0?-s->x:0,end=s->x+w>SPARKLES_W?SPARKLES_W-s->x:w;
  const int8_t*stamp=sp_deep_stamp+sp_deep_stamp_at[k]+((s->kind>>4)*w+y-s->y)*w;
- for(row+=s->x;j<end;j++){
+ for(;j<end;j++){
   int v=stamp[j]*amp;if((v<1024&&v>-1024)||(clip&&!clip(s->x+j,y,ctx)))continue;
-  row[j]=v>0?sp_blend565(row[j],silver,(unsigned)v>>7):sp_blend565(row[j],0,(unsigned)-v>>7);
+  uint16_t*p=&row[s->x+j];*p=v>0?sp_blend565(*p,silver,(unsigned)v>>7):sp_blend565(*p,0,(unsigned)-v>>7);
  }
 }
 /* The noted bubbles straight onto an RGB565 picture (a crossfade between styles, the Home tile). `clip` says which
@@ -615,7 +621,7 @@ static inline int sp_deep_fizz(const sparkles_state*s,float now){
  * right edge, as it does in the footage; idle ones stay whole. */
 static inline void sp_deep_place(const sp_deep_bubble*b,float now,float r,float*x,float*y,float*alpha){
  float ph=sp_random(b->key+7)*6.2831853f,edge=r*1.36f+3;                /* a flat one reaches this far sideways */
- *x=sp_clamp(b->x+sinf(now*(.55f+.5f*b->work)+ph)*4.f,edge,SPARKLES_W-edge+(edge+60.f)*b->work);
+ *x=sp_clamp(b->x+sinf(now*(.55f+.5f*b->work)+ph)*4.f,edge,SPARKLES_W-edge+(edge+60.f)*sp_deep_going(b));
  *y=b->y+sinf(now*.8f+ph*1.7f)*4.f*(1-b->work);
  *alpha=(.74f+.26f*b->work)*sp_smooth((now-b->out)*(1.f/.7f)+.1f);
 }
