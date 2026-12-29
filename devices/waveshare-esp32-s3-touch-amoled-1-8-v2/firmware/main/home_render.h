@@ -134,7 +134,7 @@ static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
   sp_deep_place(b,now,r,&px,&py,&a);
   if(b->gone>=0){float u=b->gone*(1.f/SP_DEEP_POP);r*=1+.55f*u;a*=(1-u)*(1-u);}
   float size=r*HOME_BUBBLE_SCALE*q.scale;
-  sp_deep_shape h=sp_deep_shape_of(b->key,now,size,.4f*sp_deep_softness(b),0,sp_deep_lean(b->y)*b->work);   /* so small, a soft one would be lost */
+  sp_deep_shape h=sp_deep_shape_of(b->form,now,size,.4f*sp_deep_softness(b),0,sp_deep_lean(b->y)*b->work);   /* so small, a soft one would be lost */
   sp_deep_put(q.cx+(px*(1.f/368.f)-.5f)*k,mid+(py*(1.f/448.f)-.5f)*k,size,a*dim,&h,q.cx+HI_DEEP_SUN_X*q.scale,mid+HI_DEEP_SUN*q.scale);
  }
  sp_deep_mist(&(sp_deep_view){q.cx-.5f*k,mid-.5f*k,k*(1.f/368.f),k*(1.f/448.f),HOME_BUBBLE_SCALE*q.scale,dim},now,sp_deep_level,crowd,4);
