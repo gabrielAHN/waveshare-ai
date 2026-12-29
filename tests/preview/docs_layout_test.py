@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = ROOT / "devices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware"
-CORE = {"home-settings", "page-settings", "settings-battery-charging", "settings-battery-on-battery", "settings-display"}
+CORE = {"home-settings", "home-low-power", "settings-menu-low-power-charging", "page-settings", "settings-battery-charging", "settings-battery-on-battery", "settings-display"}
 HERMES = {"home-sparkles", "home-ask", "sparkles", "sparkles-deep", "ask-idle-helper", "ask-idle-coding", "ask-idle-atlas", "ask-listening", "ask-running", "ask-done", "ask-done-dark", "ask-error", "settings-hermes", "settings-sound"}
 HA = {"home-sensor", "home-sensor-sign-in", "sensor", "sensor-dark", "settings-home-assistant", "settings-shared"}
 
