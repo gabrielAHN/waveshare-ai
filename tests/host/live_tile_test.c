@@ -1,5 +1,6 @@
-/* Open sessions on Home: the Sparkles tile shows the bubbles of the Deep page it opens, one per session, only inside its
- * glass; another tile showing = nothing drawn (and no repaint). Full rosters never write outside the frame. */
+/* Open sessions on Home: the Sparkles tile shows the bubbles of the Deep page it opens, one per session, at the page's own
+ * places and only on its own columns in a swipe; another tile showing = nothing drawn (and no repaint). Full rosters
+ * never write outside the frame. A pressed or landing tile looks the same as one at rest. */
 #include <assert.h>
 #include <stdio.h>
 #include "home_render.h"
@@ -15,18 +16,16 @@ static home_ui busy(int tile,int drag,float t,uint8_t level){
  return s;
 }
 static void settle(home_ui*s){for(int k=0;k<90;k++){s->input.scene.time+=.066f;home_tile_bubbles(s,p);}}
-/* Home: every changed pixel lies inside the Sparkles glass, wherever the tile is during a swipe and however large
- * its icon is, over many frames. */
+/* Home: every changed pixel lies on the Sparkles page's columns, wherever the page is during a swipe, over many frames. */
 static void confined_to_tile(void){
- const int drags[]={0,-60,-200,-300,40};const float pops[]={0,-.07f,.07f};
+ const int drags[]={0,-60,-200,-300,40,-367};
  unsigned total=0;
  home_ui w=busy(0,0,1.f,2);settle(&w);float t=w.input.scene.time;
  for(unsigned d=0;d<sizeof drags/sizeof*drags;d++)for(int f=0;f<60;f++){
-  t+=.066f;home_ui s=busy(0,drags[d],t,2);s.tile_pop=drags[d]?0:pops[f%3];fill();home_tile_bubbles(&s,p);
-  home_icon_pose q=home_icon_pose_at(drags[d],s.tile_pop);
+  t+=.066f;home_ui s=busy(0,drags[d],t,2);fill();home_tile_bubbles(&s,p);
   for(int y=0;y<448;y++)for(int x=0;x<368;x++){
    if(p[y*368+x]==SENTINEL)continue;total++;
-   assert(home_icon_inside(x,y,&q));  /* inside the glass body (3 px in from the rim) */
+   assert(x>=drags[d]&&x<drags[d]+368);
   }
  }
  assert(total>0);
@@ -68,15 +67,14 @@ static void clock_keeps_pace(void){
   assert(fabsf(s.time-from[i]-60)<.3f);
  }
 }
-/* A pressed icon and a landing one look different from one at rest, and Home repaints for them. */
+/* The tiles are whole pages: a resting finger or a landing swipe changes nothing on them and asks for no repaint. */
 static void press_is_seen(void){
  static uint16_t rest[SPARKLES_PIXELS];
  for(int tile=0;tile<HOME_TILES;tile++)for(int k=-1;k<=1;k+=2){
   home_ui a=busy(tile,0,3.f,0);a.live.count=0;home_ui b=a;b.tile_pop=.06f*k;
-  assert(!home_visual_equal(&a,&b)&&home_visual_equal(&a,&a));
+  assert(home_visual_equal(&a,&b));
   assert(home_render(&a,rest,SPARKLES_PIXELS)&&home_render(&b,p,SPARKLES_PIXELS));
-  int n=0;for(int i=0;i<SPARKLES_PIXELS;i++)n+=p[i]!=rest[i];
-  assert(n>2000);
+  assert(!memcmp(p,rest,sizeof rest));
  }
 }
 static void still_again(void){
@@ -112,5 +110,5 @@ static void full_roster(void){
 }
 int main(void){
  confined_to_tile();same_bubbles();still_again();clock_keeps_pace();press_is_seen();full_roster();
- puts("Sessions: the tile shows the Deep page's bubbles, only inside its glass, still again without them; full rosters stay in the frame: PASS");
+ puts("Sessions: the tile shows the Deep page's bubbles at its places, only on its page, still again without them; full rosters stay in the frame: PASS");
 }

@@ -11,10 +11,6 @@
 #include <string.h>
 #include "home_render.h"
 static int tile_of(home_page page){for(int i=0;i<HOME_TILES;i++)if(home_tiles[i].page==page)return i;return -1;}
-/* Light + Orange Home tiles (SPEC3 Contract S): tile i's paper is white mixed toward the accent
- * (238,112,28) at 16 / 24 / 32 / 40 % in carousel order (independent oracle of theme.h theme_tile_paper). */
-static uint16_t tile_paper(int tile){static const int pct[4]={16,24,32,40};int p=pct[tile%4];
- return sp_pack_lcd(255-((255-238)*p+50)/100,255-((255-112)*p+50)/100,255-((255-28)*p+50)/100);}
 static home_ui board(void){
  home_ui s;memset(&s,0,sizeof s);s.page=HOME;s.saved=s.connected=true;
  s.pair.state=PAIR_ENROLLED_UNPAIRED;s.input.stamp_us=s.live_now_us=100LL*1000*1000;
@@ -156,12 +152,13 @@ static int count(const uint16_t*p,int x0,int y0,int x1,int y1,uint16_t c){int n=
 static void render(void){
  int sp=tile_of(SPARKLES);
  home_ui l=board();l.tile=sp;home_render(&l,A,SPARKLES_PIXELS);
- assert(A[200*368+18]==tile_paper(sp));                       /* not greyed out: its own shade */
- assert(count(A,32,346,340,376,HOME_TILE_OFF_PILL)>300);          /* the status pill */
- assert(count(A,32,346,340,376,HH_ORANGE)>0);                     /* the spinner head */
+ home_sparkle_still(B,home_tile_sparkle_style());                 /* not greyed out: its page's own water */
+ assert(!memcmp(A,B,HOME_PILL_Y*368*sizeof*A));
+ assert(count(A,32,HOME_PILL_Y,340,HOME_PILL_Y+30,HOME_TILE_OFF_PILL)>300);   /* the status pill */
+ assert(count(A,32,HOME_PILL_Y,340,HOME_PILL_Y+30,HH_ORANGE)>0);              /* the spinner head */
  home_ui l2=l;l2.input.scene.time+=0.5f;assert(!home_visual_equal(&l,&l2));   /* spinner turns */
  home_ui on=board();live(&on,200,1);on.tile=sp;home_render(&on,B,SPARKLES_PIXELS);
- assert(count(B,32,346,340,376,HOME_TILE_OFF_PILL)==0);
+ assert(count(B,32,HOME_PILL_Y,340,HOME_PILL_Y+30,HOME_TILE_OFF_PILL)==0);
  /* A state change repaints even when nothing else moved. */
  home_ui off=on;live(&off,0,30);assert(!home_visual_equal(&on,&off));
  home_ui on2=on;on2.input.scene.time+=0.5f;

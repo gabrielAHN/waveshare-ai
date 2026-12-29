@@ -39,8 +39,8 @@ typedef struct {
  tile_provider provider;
  tile_need need;
  tile_gate gate;
- tile_icon icon;        /* (its paper while usable: Light = a shade of the accent by carousel position,
-                         * theme.h theme_tile_paper; Dark = black; closed = grey) */
+ tile_icon icon;        /* its graphic on Home (home_icons.h): one paper for every tile, theme.h
+                         * theme_tile_paper; closed = the same graphic in greys */
 } tile_plugin;
 static const tile_plugin home_tiles[]={
 #if WAVESHARE_AI_PLUGIN_SPARKLES

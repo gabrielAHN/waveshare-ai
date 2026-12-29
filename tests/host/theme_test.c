@@ -199,11 +199,13 @@ int main(void){
    label+=px[y*368+x]==theme_color_of(m,a,TA_ON);fill+=px[y*368+x]==theme_color_of(m,a,TA_FILL);}
   assert(label>300&&fill>label*4);
  }
- /* Home, every tile, Dark: black page, no leftovers; a closed tile stays readable */
+ /* Home, every tile, Dark: black page, no leftovers outside the graphic; a closed tile stays readable. The Sparkles
+  * tile is its page (the same in both themes), so only its pill is checked. */
  for(int t=0;t<HOME_TILES;t++){
+  bool water=home_tiles[t].icon==TILE_ICON_SPARKLES;int y1=water?HOME_PILL_Y:HI_PILL_TOP;
   home_ui s;working(&s);s.tile=t;s.theme_mode=THEME_DARK;assert(home_render(&s,px,SPARKLES_PIXELS));
-  assert(px[4*368+4]==0&&px[440*368+184]==0&&leftovers_outside(px,88,130,280,322)==0);
-  s.connected=false;s.saved=true;assert(home_render(&s,px,SPARKLES_PIXELS));assert(leftovers_outside(px,88,130,280,322)==0&&px[4*368+4]==0);  /* loading pills */
+  assert((water||(px[4*368+4]==0&&px[440*368+184]==0))&&leftovers_outside(px,water?0:20,0,water?368:348,y1)==0);
+  s.connected=false;s.saved=true;assert(home_render(&s,px,SPARKLES_PIXELS));assert(leftovers_outside(px,water?0:20,0,water?368:348,y1)==0&&(water||px[4*368+4]==0));  /* loading pills */
  }
  /* Sensor page, Dark: black page, status hues kept (never the accent), no leftovers */
  {home_ui s;working(&s);s.page=SENSORS;s.input.stamp_us=now;s.sensors.attempts=1;s.sensors.http=200;
@@ -259,51 +261,21 @@ int main(void){
   a.page=b.page=SENSORS;b=a;b.accent=1;assert(!home_visual_equal(&a,&b));
   home_ui c=a;c.theme_mode=7;c.accent=9;assert(home_render(&a,px,SPARKLES_PIXELS)&&home_render(&c,px2,SPARKLES_PIXELS));
   assert(!memcmp(px,px2,sizeof px));}
- /* ---- 5. Light Home tiles follow the accent (SPEC3 Contract S): in carousel order each usable tile's
-  *         paper is white mixed toward the accent at 16 / 24 / 32 / 40 % (repeating); the label and
-  *         icon keep the dark ink, >= 4.5:1 on every shade of every accent; closed tiles stay the
-  *         neutral grey; the Sparkles picture stays a picture; Dark stays black. ---- */
- {static const int pct[4]={16,24,32,40};double tile_low=99;char tile_low_at[96]="";
-  for(int a=0;a<THEME_ACCENTS;a++){
-   theme_rgb ac=theme_accent_color(a),ink=theme_rgb_of(THEME_LIGHT,a,TC_HOME_INK);
-   uint16_t seen[8];
-   for(int t=0;t<8;t++){
-    int p=pct[t%4];  /* the independent oracle: round(255 - (255 - accent) * p / 100) per channel */
-    theme_rgb want={(uint8_t)(255-((255-ac.r)*p+50)/100),(uint8_t)(255-((255-ac.g)*p+50)/100),(uint8_t)(255-((255-ac.b)*p+50)/100)};
-    theme_rgb got=theme_tile_paper(a,t);assert(got.r==want.r&&got.g==want.g&&got.b==want.b);
-    double c=contrast(ink,want);if(c<tile_low){tile_low=c;snprintf(tile_low_at,sizeof tile_low_at,"accent=%s %d%% bg=(%d,%d,%d)",theme_accent_name(a),p,want.r,want.g,want.b);}
-    assert(c>=4.5);
-    seen[t]=theme_565(want);
-    if(t>=HOME_TILES)continue;
-    /* drawn: the paper edge to edge (corners and below the icon), and no words on it */
-    home_ui s;working(&s);s.tile=t;s.accent=(uint8_t)a;assert(home_render(&s,px,SPARKLES_PIXELS));
-    assert(px[10*368+10]==seen[t]&&px[440*368+360]==seen[t]&&px[300*368+20]==seen[t]);
-    for(int y=HI_Y+HI_BOX;y<448;y++)for(int x=0;x<368;x++)assert(px[y*368+x]==seen[t]);
+ /* ---- 5. Home tiles: one paper for every tile in every accent, open or closed (Light the warm white
+  *         (255,252,247), Dark black), and no tile draws the accent: a tile looks the same in every accent. ---- */
+ {int frames=0;
+  for(int dark=0;dark<2;dark++)for(int closed=0;closed<2;closed++)for(int t=0;t<HOME_TILES;t++){
+   const uint16_t paper=dark?0:sp_pack_lcd(255,252,247);
+   assert(theme_565(theme_tile_paper(dark))==paper);
+   for(int a=0;a<THEME_ACCENTS;a++){
+    home_ui s;working(&s);s.tile=t;s.accent=(uint8_t)a;s.theme_mode=(uint8_t)dark;if(closed)s.phone.st.state=PH_NONE;
+    assert(home_render(&s,a?px2:px,SPARKLES_PIXELS));frames++;
+    if(home_tiles[t].icon!=TILE_ICON_SPARKLES){uint16_t*q=a?px2:px;assert(q[10*368+10]==paper&&q[440*368+360]==paper&&q[300*368+8]==paper);}
+    if(a)assert(!memcmp(px,px2,sizeof px));
    }
-   for(int t=0;t<4;t++)for(int u=0;u<t;u++)assert(seen[t]!=seen[u]);   /* four different shades */
-   for(int t=4;t<8;t++)assert(seen[t]==seen[t-4]);                       /* then they repeat */
-   /* a closed tile (signed out of Hermes: Ask grey) stays the neutral grey in every accent */
-   {home_ui s;working(&s);s.tile=home_tile_index(HELPER);s.phone.st.state=PH_NONE;s.accent=(uint8_t)a;
-    assert(home_tile_disabled(&s,s.tile)&&home_render(&s,px,SPARKLES_PIXELS));
-    assert(px[10*368+10]==theme_color_of(THEME_LIGHT,a,TC_TILE_OFF_PAPER)&&px[10*368+10]==sp_pack_lcd(214,214,210));}
-   /* Dark: every tile black in every accent */
-   for(int t=0;t<HOME_TILES;t++){home_ui s;working(&s);s.tile=t;s.accent=(uint8_t)a;s.theme_mode=THEME_DARK;
-    assert(home_render(&s,px,SPARKLES_PIXELS)&&px[10*368+10]==0&&px[440*368+360]==0&&px[300*368+20]==0);}
   }
-  /* The Sparkles glass icon (Light): the subject deep inside the glass is the same in every accent; the glow
-   * round it follows the accent; the box corners outside the glow are the accent's own flat paper. */
-  {int sp=home_tile_index(SPARKLES);home_ui s;working(&s);s.tile=sp;assert(home_render(&s,px,SPARKLES_PIXELS));
-   int inner=0,ring=0,ringdiff=0,clear=0;
-   for(int a=1;a<THEME_ACCENTS;a++){s.accent=(uint8_t)a;assert(home_render(&s,px2,SPARKLES_PIXELS));
-    for(int y=0;y<HI_BOX;y++)for(int x=0;x<HI_BOX;x++){
-     int i=(HI_Y+y)*368+HI_X+x;float fx=x+.5f-HI_CX,fy=y+.5f-HI_CY,d=hi_sd(fx,fy);
-     if(d<-30.f){inner++;assert(px[i]==px2[i]);}
-     if(d>2.f&&d<7.f&&fy<20.f){ring++;ringdiff+=px[i]!=px2[i];}
-     if(x<3&&y<3){clear++;assert(px2[i]==theme_565(theme_tile_paper(a,sp)));}}}
-   assert(inner>20000&&ring>1000&&ringdiff>ring/2&&clear>20);}
-  printf("TILE_SHADES 16/24/32/40%% x %d accents, ink (%d,%d,%d) lowest contrast %.2f (%s)\n",THEME_ACCENTS,
-   theme_rgb_of(THEME_LIGHT,0,TC_HOME_INK).r,theme_rgb_of(THEME_LIGHT,0,TC_HOME_INK).g,theme_rgb_of(THEME_LIGHT,0,TC_HOME_INK).b,tile_low,tile_low_at);}
- printf("theme: palette pinned (Light + Orange = original, %d roles), %d accents, %d Dark text/background pairs >= 4.5:1 (lowest %.2f), NVS mode|accent<<4 (invalid = light + Orange), Dark pages black, Light tiles = accent shades: PASS\n",
+  printf("TILE_PAPER one paper per theme, %d tile frames the same in every accent\n",frames);}
+ printf("theme: palette pinned (Light + Orange = original, %d roles), %d accents, %d Dark text/background pairs >= 4.5:1 (lowest %.2f), NVS mode|accent<<4 (invalid = light + Orange), Dark pages black, Home tiles one paper: PASS\n",
   THEME_ROLES,THEME_ACCENTS,pairs,lowest);
  return 0;
 }

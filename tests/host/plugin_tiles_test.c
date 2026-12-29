@@ -24,10 +24,9 @@ static home_ui ready(void){
  s.pair.state=PAIR_ENROLLED_UNPAIRED;s.pair.live_http=200;
  return s;
 }
-/* Light + Orange Home tiles (SPEC3 Contract S): tile i's paper is white mixed toward the accent
- * (238,112,28) at 16 / 24 / 32 / 40 % in carousel order (independent oracle of theme.h theme_tile_paper). */
-static uint16_t tile_paper(int tile){static const int pct[4]={16,24,32,40};int p=pct[tile%4];
- return sp_pack_lcd(255-((255-238)*p+50)/100,255-((255-112)*p+50)/100,255-((255-28)*p+50)/100);}
+/* Light Home tiles: one warm white paper for all of them, (255,252,247) (independent oracle of theme.h
+ * theme_tile_paper); the Sparkles tile is its page, edge to edge. */
+static uint16_t tile_paper(void){return sp_pack_lcd(255,252,247);}
 int main(void){
  const int S=WAVESHARE_AI_PLUGIN_SPARKLES,A=WAVESHARE_AI_PLUGIN_AI,H=WAVESHARE_AI_PLUGIN_HOME_ASSISTANT;
  /* 1. The tile list: enabled plugins only, fixed order, Settings last. */
@@ -44,15 +43,16 @@ int main(void){
  assert(home_page_enabled(HOME)&&home_page_enabled(SETTINGS));
  assert(home_page_enabled(SPARKLES)==S&&home_page_enabled(HELPER)==A&&home_page_enabled(SENSORS)==H);
 
- /* 2. Every tile renders edge to edge in its own paper: no gap (the Home background never shows at rest). */
+ /* 2. Every tile renders edge to edge: the Sparkles page, or the one tile paper (the Home background never shows). */
  home_ui s=ready();
  const uint16_t bg=sp_pack_lcd(181,207,213);
  for(int k=0;k<HOME_TILES;k++){
   s.tile=k;p[0]=p[SPARKLES_PIXELS+1]=0x9876;
   assert(home_render(&s,p+1,SPARKLES_PIXELS));
   assert(p[0]==0x9876&&p[SPARKLES_PIXELS+1]==0x9876);
-  assert(p[1+200*368+18]==tile_paper(k)&&p[1+200*368+18]!=bg);
-  assert(p[1+20*368+350]==tile_paper(k));
+  if(home_tiles[k].icon==TILE_ICON_SPARKLES){assert(p[1+200*368+18]!=bg&&p[1+200*368+18]!=tile_paper());continue;}
+  assert(p[1+200*368+18]==tile_paper()&&p[1+200*368+18]!=bg);
+  assert(p[1+20*368+350]==tile_paper());
  }
  s.tile=0;
 

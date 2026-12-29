@@ -35,15 +35,15 @@ static void loading_motion_is_sleepy(void) {
   assert(hi - lo >= .8f);  /* he really nods off */
 }
 
-/* The Home Ask tile: loading = sleepy and animated (two moments differ), in colour, inside its icon box;
- * on = still (time does not change it); closed = the grey sleep. */
+/* The Home Ask tile: loading = sleepy and animated (two moments differ), in colour, inside his grid's rows and clear of
+ * the status pill; on = still (time does not change it); closed = the grey sleep. */
 static int draw_tile(uint16_t *p, int state, float t) {
   for (int i = 0; i < SPARKLES_PIXELS; i++) p[i] = BG;
   home_bots_tile(p, 0, state, t);
   int out = 0;
   for (int y = 0; y < 448; y++)
     for (int x = 0; x < 368; x++)
-      if (p[y * 368 + x] != BG && (x < 88 || x >= 280 || y < 108 || y >= 300)) out++;
+      if (p[y * 368 + x] != BG && (x < 20 || x >= 348 || y < HI_BOT_Y0 || y >= HI_BOT_Y1 || y >= HI_PILL_TOP)) out++;
   return out;
 }
 static unsigned diff(void) { unsigned n = 0; for (int i = 0; i < SPARKLES_PIXELS; i++) n += a[i] != b[i]; return n; }

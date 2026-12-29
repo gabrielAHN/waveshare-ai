@@ -197,17 +197,9 @@ static inline bool theme_dark(void){return theme_now.ready&&theme_now.mode==THEM
 static inline int theme_mode_now(void){return theme_now.ready?theme_now.mode:THEME_LIGHT;}
 static inline int theme_accent_now(void){return theme_now.ready?theme_now.accent:0;}
 
-/* Light Home tiles (SPEC3 Contract S): each usable tile's paper is a different light shade of the accent,
- * in carousel order white mixed toward the accent at 16, 24, 32, 40 % (then again from 16 %). The tile
- * ink (TC_HOME_INK) stays >= 4.5:1 on every shade of every accent (tests/host/theme_test.c). Closed tiles keep
- * TC_TILE_OFF_PAPER; Dark tiles stay TC_HOME_BG (black). */
-#define THEME_TILE_SHADES 4
-static const uint8_t theme_tile_pct[THEME_TILE_SHADES]={16,24,32,40};
-static inline uint8_t theme_tile_mix(uint8_t c,int pct){return (uint8_t)(255-((255-c)*pct+50)/100);}
-static inline theme_rgb theme_tile_paper(int accent,int tile){
- theme_rgb a=theme_accent_color(accent);int pct=theme_tile_pct[(tile<0?0:tile)%THEME_TILE_SHADES];
- theme_rgb r={theme_tile_mix(a.r,pct),theme_tile_mix(a.g,pct),theme_tile_mix(a.b,pct)};return r;
-}
+/* Every Home tile's page: one plain paper for all of them, so two pages meet without a seam. Light: the theme's
+ * warm white paper; Dark: black (the panel's pixels stay off). The graphics carry the colour (home_icons.h). */
+static inline theme_rgb theme_tile_paper(int mode){return theme_rgb_of(mode,0,TC_PAPER);}
 
 /* Ask glass (bubbles, bot pill): Light halves what is underneath and adds half the tint (the original
  * blend); Dark keeps a quarter of it under 3/4 of the tint, so a light ink stays readable over the

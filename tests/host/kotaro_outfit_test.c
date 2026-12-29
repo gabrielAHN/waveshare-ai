@@ -352,15 +352,15 @@ static void never_cut_off(void) {
   CHECK(wb.x0 >= 0 && wb.x1 <= 368 && cb.x0 >= 0 && cb.x1 <= 368, "box off the panel\n");
   CHECK(wb.y0 > HELPER_DOTS_Y + 8 && wb.y1 < HELPER_BOT_TEXT_Y, "welcome box %d..%d hits the dots or the text\n", wb.y0, wb.y1);
   CHECK(cb.y0 >= HELPER_CHAT_CLIP_BOTTOM && cb.y1 <= ASK_SIDE_Y, "chat box %d..%d hits the chat, the control row or the bottom band\n", cb.y0, cb.y1);
-  /* the Home Ask tile: one plain Kotaro inside its 192 px icon box, on and closed */
+  /* the Home Ask tile: one plain Kotaro, on and closed, inside his grid's rows and clear of the status pill */
   for (int off = 0; off < 2; off++) {
     for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = 0x0841;
     home_bots_tile(fr, 0, off ? HOME_BOT_TILE_OFF : HOME_BOT_TILE_ON, .6f);
     int out = 0;
     for (int y = 0; y < 448; y++)
       for (int x = 0; x < 368; x++)
-        if (fr[y * 368 + x] != 0x0841 && (x < 88 || x >= 280 || y < 108 || y >= 300)) out++;
-    CHECK(!out, "Home tile (off=%d): %d px outside its icon box\n", off, out);
+        if (fr[y * 368 + x] != 0x0841 && (x < 20 || x >= 348 || y < HI_BOT_Y0 || y >= HI_BOT_Y1 || y >= HI_PILL_TOP)) out++;
+    CHECK(!out, "Home tile (off=%d): %d px outside his place\n", off, out);
   }
   printf("never cut off: %d frames inside the bot box with room on the sprite grid; boxes clear the chat, status row, dots, text and bottom band\n", box_frames);
 }

@@ -2,11 +2,10 @@
 #include <stdio.h>
 #include "home_ui.h"
 #include "home_font.h"
-#include "tile_art.h"
 #include "bot_art.h"
 #include "battery_estimate.h"
 #include "theme.h"  /* colour roles: Light / Dark + accent (Settings > Display) */
-#include "home_icons.h"  /* the Home tile icons: one glass set, cached per tile (home_icons.h) */
+#include "home_icons.h"  /* the Home tiles: each service's own page, cached per tile (home_icons.h) */
 #define HC_BG 0xe77b
 #define HC_TEXT theme_c(TC_HOME_INK)  /* light: 0x322a */
 #define HC_MUTED 0x5b91
@@ -52,27 +51,36 @@ static inline bool home_live_tile_visible(const home_ui*s){
  int tile=home_tile_index(SPARKLES);if(tile<0)return false;
  int x=(tile-s->tile)*368+s->drag_offset;return s->page!=HOME||(x>-368&&x<368);
 }
-#define HOME_PILL_Y 346     /* why a tile is not ready, under its icon */
-/* The Sparkles tile's bubbles: the Deep page's own list and shapes (sparkles_deep.h), the page's area laid over the
- * glass, so opening the tile finds every bubble where it was. They follow the icon's pose in a swipe. */
-#define HOME_BUBBLE_SCALE (1.2f*HI_BODY/368.f)   /* a little larger than the page's scale: it is a small picture */
-static bool home_tile_glass(int x,int y,const void*pose){return home_icon_inside(x,y,pose);}
+#define HOME_PILL_Y 390     /* why a tile is not ready, below its graphic (home_icons.h HI_PILL_TOP), above the pull band */
+/* The Sparkles tile's live layer: the open sessions of the page it opens, drawn by the page's own functions at the
+ * page's own places over its cached still water (home_icons.h home_sparkle_still), so opening the tile finds every
+ * bubble where it was. Deep: the page's bubble list, stepped and shaped as sp_deep_bubbles does it, laid straight onto
+ * the picture (sp_deep_over) and kept to the tile's columns in a swipe. Any other style: the page itself, drawn by
+ * sp_style_draw with the sessions, when the tile is at rest (its water then moves too); in a swipe its still. */
+static bool home_tile_columns(int x,int y,const void*ctx){const int*c=ctx;(void)y;return x>=c[0]&&x<c[1];}
 static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
- unsigned count=home_live_points(s);if(s->page!=HOME||(!count&&!sp_deep_n)||!home_live_tile_visible(s))return;   /* the last one still pops */
- int tile=home_tile_index(SPARKLES);
- home_icon_pose q=home_icon_pose_at((tile-s->tile)*368+s->drag_offset,tile==s->tile?s->tile_pop:0.f);
- float now=s->input.scene.time,crowd=sp_deep_crowd(count),k=(float)HI_BODY*q.scale,mid=q.cy+(HI_CY-HI_BOX*.5f)*q.scale,dim=1.f-q.fade*(1.f/32.f);
+ unsigned count=home_live_points(s);if(s->page!=HOME||!home_live_tile_visible(s))return;
+ int tile=home_tile_index(SPARKLES),ox=(tile-s->tile)*368+s->drag_offset;
+ float now=s->input.scene.time;
+ if(home_tile_sparkle_style()!=SP_DEEP){
+  if(!count||ox)return;
+  sparkles_state sc=s->input.scene;sc.style=sc.style_from=home_tile_sparkle_style();
+  sc.bubble_count=count;sc.bubble_ids=s->live.ids;sc.bubble_idle=s->live.idle;
+  sp_style_draw(sc.style,&sc,p,368,256);return;
+ }
+ if(!count&&!sp_deep_n)return;   /* the last one still pops */
+ float crowd=sp_deep_crowd(count);
  sp_deep_step(s->live.ids,s->live.idle,count,now,crowd);
  sp_deep_sprite_n=0;
  for(unsigned i=0;i<sp_deep_n;i++){
-  const sp_deep_bubble*b=&sp_deep_b[i];float r=sp_deep_size(b,now,crowd),px,py,a;
-  sp_deep_place(b,now,r,&px,&py,&a);
+  sp_deep_bubble*b=&sp_deep_b[i];float r=sp_deep_size(b,now,crowd),x,y,a;
+  sp_deep_place(b,now,r,&x,&y,&a);
   if(b->gone>=0){float u=b->gone*(1.f/SP_DEEP_POP);r*=1+.55f*u;a*=(1-u)*(1-u);}
-  float size=r*HOME_BUBBLE_SCALE*q.scale;
-  sp_deep_shape h=sp_deep_shape_of(b->form,now,size,.4f*sp_deep_softness(b),0,sp_deep_lean(b->y)*b->work);   /* so small, a soft one would be lost */
-  sp_deep_put(q.cx+(px*(1.f/368.f)-.5f)*k,mid+(py*(1.f/448.f)-.5f)*k,size,a*dim,&h,q.cx+HI_DEEP_SUN_X*q.scale,mid+HI_DEEP_SUN*q.scale);
+  sp_deep_shape h=sp_deep_shape_of(b->form,now,r,sp_deep_softness(b)*(1-b->swell),.55f*b->swell,sp_deep_lean(b->y)*b->work);
+  sp_deep_put(x+ox,y,r,a,&h,SP_DEEP_SUN_X+ox,SP_DEEP_SUN_Y);b->sx=x;b->sy=y;b->sr=r;
  }
- sp_deep_over(p,368,home_tile_glass,&q);   /* only inside the glass */
+ int cols[2]={ox<0?0:ox,ox+368>368?368:ox+368};
+ sp_deep_over(p,368,ox?home_tile_columns:NULL,cols);
 }
 /* Sparkles swipe style: its name and one position dot per style for SPARKLE_LABEL_S after a swipe. */
 #define SPARKLE_LABEL_S 1.3f
@@ -417,19 +425,11 @@ static inline void helper_render_page(const home_ui*s,uint16_t*p){
  char reset[28];bots_reset_text(bots_reset_left(&s->bots,s->helper.bot,s->live_now_us),reset,sizeof reset);
  helper_render_view(&s->helper,p,bots_name(&s->bots,helper_header_bot(&s->helper)),bot_look_of(bots_id(&s->bots,s->helper.bot)),reset);
 }
-/* Home Ask tile: just Kotaro, once, in no clothes (user rule 2026-10-06: each bot's outfit shows on
- * its Ask page, not here), sitting still in the same style as the Ask page (4 px cells); dozing in
- * colour while the tile is loading (eyes shut, a slow nod, Zz: user, 2026-10-07), greys asleep when it
- * is closed. Inside the 192 px icon box (x+88.., y 108..300). His tail makes him lopsided: on the tile
- * centre his ink mass sits 2 px left of it and his outline 2 px right. */
-enum {HOME_BOT_TILE_ON,HOME_BOT_TILE_LOADING,HOME_BOT_TILE_OFF};
-static inline void home_bots_tile(uint16_t*p,int x,int state,float time){
- bool off=state==HOME_BOT_TILE_OFF,loading=state==HOME_BOT_TILE_LOADING;
- bot_pose b;memset(&b,0,sizeof b);
- b.t=loading?time:.6f;b.mood_t=b.t;b.shadow=true;b.grey=off;b.mood=off?BOT_SLEEP:(loading?BOT_LOADING:BOT_IDLE);
- b.look=BOT_LOOK_PLAIN;b.u=1.1f;b.cx=(float)x+184.f;b.cy=212.f;b.gaze=0;
- bot_art_draw(p,&b);
-}
+/* Home Ask tile: just Kotaro, in no clothes (each bot's outfit shows on its Ask page, not here), sitting still
+ * in the same style as the Ask page, 7 px cells; dozing in colour while the tile is loading (eyes shut, a slow nod,
+ * Zz), greys asleep when it is closed. The page's left edge at x; `time` = his doze clock. home_icons.h draws the same. */
+enum {HOME_BOT_TILE_ON=HI_ON,HOME_BOT_TILE_LOADING=HI_LOADING,HOME_BOT_TILE_OFF=HI_OFF};
+static inline void home_bots_tile(uint16_t*p,int x,int state,float time){bot_pose b=hi_bot_pose(x,state,time);bot_art_draw(p,&b);}
 
 /* ---- Settings: one warm screen, no text entry, large buttons, all inside the safe area ---- */
 #define PHONE_QR_INK sp_pack_lcd(0,0,0)
@@ -976,7 +976,6 @@ static inline void sensors_tile_draw(uint16_t*p,int x,int y,const sensors_tile*t
  if(t->detail[0])sensors_detail_draw(p,x+SN_PAD,y+SN_DETAIL_Y,t->detail,label);
  sensors_gauge_draw(p,x+SN_PAD,y+SN_TILE_H-SN_BAR_BOTTOM-SN_BAR_H,t,fill);
 }
-#define HOME_TILE_OFF_PAPER theme_c(TC_TILE_OFF_PAPER)  /* (214,214,210) */
 #define HOME_TILE_OFF_INK theme_c(TC_TILE_OFF_INK)      /* (112,112,108) */
 #define HOME_TILE_OFF_PILL theme_c(TC_TILE_OFF_PILL)    /* (236,236,232) */
 static inline void sensors_render(const home_ui*s,uint16_t*p){
@@ -1071,7 +1070,6 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   unsigned ac=home_live_points(a),bc=home_live_points(b);
   if(ac!=bc)return false;
   if((ac||sp_deep_n)&&(home_live_tile_visible(a)||home_live_tile_visible(b)))return false; /* bubbles rise in the Sparkles tile, and the last one pops */
-  if(a->tile_pop!=b->tile_pop)return false;  /* the icon is pressed or lands (home_ui.h) */
   tile_status ta=home_tile_status(a,a->tile),tb=home_tile_status(b,b->tile);
   if(ta.state==TILE_LOADING||tb.state==TILE_LOADING)return false; /* spinner turns */
   if(ta.state!=tb.state||ta.blocks!=tb.blocks||strcmp(ta.label,tb.label))return false;
@@ -1093,8 +1091,8 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   a->signin_shared==b->signin_shared&&a->menu_top==b->menu_top&&  /* one account row/tab instead of two; the menu's scroll position */
   pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((a->settings_tab!=SETTINGS_MENU&&a->settings_tab!=SETTINGS_BOTS&&!home_bot_tab(a->settings_tab))||bots_settings_equal(a,b))&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
 }
-/* What a Home tile's icon looks like now (home_icons.h): its kind, grey or in colour, the flat paper under it,
- * and for a loading Ask tile the doze step (HI_DOZE_HZ: each step repaints the whole icon). */
+/* What a Home tile looks like now (home_icons.h): its kind, grey or in colour, the theme and the one paper of every
+ * tile, the Sparkles style, and for a loading Ask tile the doze step (HI_DOZE_HZ: each step repaints his picture). */
 static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_status*st){
  const tile_plugin*tp=&home_tiles[i];
  bool off=st->blocks&&st->state!=TILE_ON;
@@ -1102,17 +1100,15 @@ static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_
  sp.kind=(uint8_t)tp->icon;sp.state=off?HI_OFF:HI_ON;
  if(tp->icon==TILE_ICON_BOTS&&st->state==TILE_LOADING){
   float t=s->input.scene.time;sp.state=HI_LOADING;  /* Kotaro dozes in colour; only the tile the strip is on follows the clock, */
-  sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*HI_DOZE_HZ)&0xffffu:0u);  /* so a neighbour's cached box stays valid */
+  sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*HI_DOZE_HZ)&0xffffu:0u);  /* so a neighbour's cached picture stays valid */
  }
- sp.mode=(uint8_t)theme_mode_now();sp.accent=(uint8_t)theme_accent_now();
- /* Light: each usable tile a different light shade of the accent, in carousel order (theme.h
-  * theme_tile_paper: 16 / 24 / 32 / 40 % toward the accent). Dark: every tile on black (the panel's
-  * pixels stay off); its art and label carry it. */
- sp.paper=off?HOME_TILE_OFF_PAPER:(theme_dark()?theme_c(TC_HOME_BG):theme_565(theme_tile_paper(theme_accent_now(),i)));
+ sp.mode=(uint8_t)theme_mode_now();
+ if(tp->icon==TILE_ICON_SPARKLES)sp.style=(uint8_t)home_tile_sparkle_style();
+ sp.paper=theme_565(theme_tile_paper(sp.mode));
  return sp;
 }
 /* The owner calls this while the picture is still (Home, or Settings where the theme changes): one missing Home
- * icon is painted on the spare frame `canvas`. Returns its tile, -1 = nothing to do. */
+ * tile picture is painted on the spare frame `canvas`, the nearest first. Returns its tile, -1 = nothing to do. */
 static inline int home_icons_still(const home_ui*s,uint16_t*canvas){
  if(s->page!=HOME&&s->page!=SETTINGS)return -1;
  theme_use(s->theme_mode,s->accent);
@@ -1142,38 +1138,30 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
  uint16_t background=theme_c(TC_HOME_BG);
  if(s->page!=HOME)for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=background;  /* a page whose plugin is not built */
  if(s->page==HOME){
-  /* One edge-to-edge service per 368px page. Only background bleeds into
-   * rounded corners; all labels/art controls stay inside the AMOLED safe area. */
+  /* One service per 368 px page, side by side 1:1 with the finger: each page is its cached picture (rows of
+   * memcpy), painted in this frame first when it is missing (home_icons.h). */
   tile_status sts[HOME_TILES];home_icon_spec specs[HOME_TILES];
   for(int i=0;i<HOME_TILES;i++){sts[i]=home_tile_status(s,i);specs[i]=home_icon_spec_of(s,i,&sts[i]);}
-  /* The icon boxes come first: a missing one is painted in this frame's own rest-position box, then the
-   * tiles are drawn over it (home_icons.h). A swipe frame then only resamples finished boxes. */
   home_icons_prepare(p,specs,s->tile,s->drag_offset);
-  uint16_t paper=home_icon_strip_paper(specs,s->tile,s->drag_offset);
-  home_icon_paper(p,paper);
+  home_icons_strip(p,specs,s->tile,s->drag_offset);
+  home_tile_bubbles(s,p);   /* under the pills */
   for(int i=0;i<HOME_TILES;i++){
    int x=(i-s->tile)*368+s->drag_offset;
    if(x>=368||x+368<=0)continue;
    /* One plugin row per tile (tile_plugins.h). A Hermes-required tile (Ask, Sensor) is drawn grey
     * while closed and a tap opens the fix (home_ui.h home_tap); a Hermes-optional tile (Sparkles)
-    * keeps its colours and only shows its link state in the pill. */
+    * keeps its colours and only shows its link state in the pill. The graphic says which service it
+    * is; only a tile that is not ready has words, in a pill below the graphic, riding with its page. */
    tile_status st=sts[i];
-   home_icon_put(p,i,x,&specs[i],paper,i==s->tile?s->tile_pop:0.f);
-   /* The icon says which service it is; only a tile that is not ready has words, centred below it. They ride 1:1 with
-    * the finger, ahead of the icon, and are gone half a page out, so two never mix. */
-   unsigned gone=(unsigned)(abs(x)*64/368);if(gone>=32)continue;
-#define HOME_FADED(c) hi_mix565((c),hi_spread(paper),gone)
    if(st.state!=TILE_ON&&st.label[0]){const char*why=st.label;bool loading=st.state==TILE_LOADING;
     /* "No Wi-Fi" / "Set up Hermes" / "Sign in" / "Hermes unavailable"; while loading a small spinner
      * leads "Joining Wi-Fi" / "Checking sign-in" / "Connecting to Hermes". */
     int w=(int)strlen(why)*9+36+(loading?24:0),px=x+(368-w)/2;
-    home_rect(p,px,HOME_PILL_Y,w,30,15,HOME_FADED(HOME_TILE_OFF_PILL));
-    if(loading)home_spinner(p,px+24,HOME_PILL_Y+15,9,s->input.scene.time,HOME_FADED(HH_ORANGE),HOME_FADED(theme_c(TC_TILE_SPIN)));
-    home_text(p,px+18+(loading?24:0),HOME_PILL_Y+7,why,1,HOME_FADED(HOME_TILE_OFF_INK));}
-#undef HOME_FADED
+    home_rect(p,px,HOME_PILL_Y,w,30,15,HOME_TILE_OFF_PILL);
+    if(loading)home_spinner(p,px+24,HOME_PILL_Y+15,9,s->input.scene.time,HH_ORANGE,theme_c(TC_TILE_SPIN));
+    home_text(p,px+18+(loading?24:0),HOME_PILL_Y+7,why,1,HOME_TILE_OFF_INK);}
   }
  }
- home_tile_bubbles(s,p);
  return 1;
 }
 /* Every page, then the power-off countdown on top of it (power_ui.h; nothing while idle). */

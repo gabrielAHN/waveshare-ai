@@ -8,7 +8,7 @@
  *    the pull-up from the newest message; USB WGS1 15 replays the top pull.
  *  - Home carousel: 1:1 drag, 0.35x rubber band past the ends, flick (>= 0.35 px/ms over the last 80 ms
  *    and >= 24 px) = one tile, else the nearest tile; the settle lasts 120..300 ms by distance and
- *    starts at the finger's speed; neighbour art moves 0.8x of its paper; translation only.
+ *    starts at the finger's speed; the tiles move as pages, 1:1, translation only.
  *  - Every animation is a function of elapsed time (irregular sample gaps give the same picture).
  *  - Compositor (the tile open), repaint only while moving, log notes; WGS1 3/1/15/5 replays.
  * Literal numbers pin the contract. `home_motion_test <section>` runs one section. */
@@ -189,39 +189,26 @@ static void settle(void) {
   assert(fabsf(v + 2.f) <= .3f);
   puts("G settle: 120..300 ms by distance, monotone ease-out, starts at the finger's speed");
 }
-/* ---- Depth: the paper blends from one tile to the next, the leaving icon shrinks, sinks and softens. ---- */
+/* ---- Pages: the tiles move side by side 1:1 with the finger, as the pages they are: a swipe frame is the two resting
+ * pages, cut at the strip's offset, and nothing shrinks, sinks or fades. ---- */
 static void parallax(void) {
-  home_ui s = ready(HOME); s.tile = 0;
-  assert(home_render(&s, f0, N));
-  home_ui n = ready(HOME); n.tile = 1; assert(home_render(&n, f2, N));
-  uint16_t paper0 = f0[50 * 368 + 184], paper1 = f2[50 * 368 + 184];
-  assert(paper0 != paper1);
-  int d0 = 0, last = 0;
-  for (int drag = 0; drag >= -368; drag -= 23) {
-    s.drag_offset = drag; assert(home_render(&s, f1, N));
-    uint16_t paper = f1[50 * 368 + 184];
-    for (int y = 0; y < 90; y++) for (int x = 0; x < 368; x++) assert(f1[y * 368 + x] == paper);  /* one paper, no seam */
-    int d = abs((paper >> 11) - (paper0 >> 11)) + abs(((paper >> 5) & 63) - ((paper0 >> 5) & 63)) + abs((paper & 31) - (paper0 & 31));
-    assert(d >= last - 1); last = d;
-    if (!drag) assert(paper == paper0);
-    if (drag == -368) assert(paper == paper1);
-    d0 += paper != paper0;
+  for (int k = 0; k + 1 < HOME_TILES; k++) {
+    home_ui s = ready(HOME); s.tile = k; assert(home_render(&s, f0, N));
+    home_ui n = ready(HOME); n.tile = k + 1; assert(home_render(&n, f2, N));
+    for (int drag = -1; drag >= -367; drag -= 23) {
+      s.drag_offset = drag; assert(home_render(&s, f1, N));
+      int c = 368 + drag;                                         /* page k's columns [0, c), page k+1's after */
+      for (int y = 0; y < 448; y++) {
+        assert(!memcmp(f1 + y * 368, f0 + y * 368 - drag, (size_t)c * sizeof *f1));
+        assert(!memcmp(f1 + y * 368 + c, f2 + y * 368, (size_t)-drag * sizeof *f1));
+      }
+    }
   }
-  assert(d0 > 8);
-  s.drag_offset = 80; assert(home_render(&s, f1, N)); assert(f1[50 * 368 + 184] == paper0);        /* past the first tile: its paper */
-  /* The icon 100 px on: 80 px (0.8x) across, smaller and lower by its pose; the next one is on its way in. */
-  s.drag_offset = -100; assert(home_render(&s, f1, N));
-  home_icon_pose q = home_icon_pose_at(-100, 0);
-  assert(q.cx == 104.f && q.scale < .95f && q.scale > HI_FAR_SCALE && q.cy > 226.f && q.fade > 0 && q.fade < HI_FADE_MAX);
-  uint16_t paper = f1[50 * 368 + 184]; int x0 = 368, x1 = 0, y0 = 448, y1 = 0;
-  for (int y = 90; y < 340; y++) for (int x = 0; x < 200; x++) if (abs(((f1[y * 368 + x] >> 5) & 63) - ((paper >> 5) & 63)) > 8) {
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y; }
-  printf("icon at -100 px: x %d..%d, y %d..%d, scale %.3f\n", x0, x1, y0, y1, q.scale);
-  assert(abs((x0 + x1) / 2 - 104) <= 4 && abs((x1 - x0) - (int)(HI_BODY * q.scale)) <= 10);
-  puts("G depth: one paper that blends between tiles; the icon moves 0.8x, smaller, lower and softer");
+  /* past the first tile: its page 1:1, the paper beyond it */
+  home_ui s = ready(HOME); s.tile = HOME_TILES - 1; assert(home_render(&s, f0, N));
+  s.drag_offset = -60; assert(home_render(&s, f1, N));
+  for (int y = 0; y < 448; y++) { assert(!memcmp(f1 + y * 368, f0 + y * 368 + 60, 308 * sizeof *f1)); for (int x = 308; x < 368; x++) assert(f1[y * 368 + x] == f0[10]); }
+  puts("G pages: a swipe frame is the two resting pages side by side, 1:1; the paper past the end");
 }
 /* ---- The icon answers: pressed by a resting finger, one swell when a swipe lands. ---- */
 static void icon_pop(void) {

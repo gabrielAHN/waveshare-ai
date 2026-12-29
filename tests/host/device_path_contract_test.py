@@ -36,7 +36,6 @@ class DevicePathContract(unittest.TestCase):
             "tests/preview/demo_public_art_test.py",
             "tests/preview/docs_layout_test.py",
             "tests/preview/generate_home_font.py",
-            "tests/preview/generate_tile_art.py",
             "tests/preview/motion_output_test.py",
             "tools/generate_material_symbols.py",
         ):
