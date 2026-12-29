@@ -379,6 +379,7 @@ static inline void sp_direct_tint(int *r,int *g,int *b,float theme,float gradien
  *b=(int)sp_clamp(*b+t*.55f-q*.55f,0,255);
 }
 static inline uint16_t sp_pack_lcd(unsigned r,unsigned g,unsigned b){return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
+#include "sparkles_finger.h"
 #include "sparkles_deep.h"
 /* ---- Swipe styles (Sparkles page: swipe left = next, right = previous, wrapping; home_ui.h) ----
  * 0 Sea: light blue water with white star glints.

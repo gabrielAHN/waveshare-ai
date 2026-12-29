@@ -42,78 +42,71 @@ static void finger(int ms, bool down, int x, int y) {   /* polled every 10 ms, d
   assert(home_render(&f, px, SPARKLES_PIXELS));
 }
 static void fresh(void) { memset(&f, 0, sizeof f); f.page = SPARKLES; home_sparkle_entry(&f); f.input.stamp_us = 1000000; f.live.valid = true; finger(500, false, 0, 0); }
-static void box(int *x0, int *y0, int *x1, int *y1) {
-  mask_sum(); *x0 = SPARKLES_W; *y0 = SPARKLES_H; *x1 = *y1 = -1;
-  for (int y = 0; y < SPARKLES_H; y++) for (int x = 0; x < SPARKLES_W; x++) if (drawn[y * SPARKLES_W + x] > 6) {
-    if (x < *x0) *x0 = x;
-    if (x > *x1) *x1 = x;
-    if (y < *y0) *y0 = y;
-    if (y > *y1) *y1 = y; }
+/* ---- what a finger makes on open water (sparkles_finger.h) ---- */
+static int owns(void) { return (int)sp_own_n; }
+static int holds(void) { int n = 0; for (unsigned i = 0; i < sp_own_n; i++) n += sp_own_large(&sp_owns[i]); return n; }   /* without the small ones on a finger's way */
+static const sp_own *mine(void) { const sp_own *o = NULL; for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].loose < 0) { assert(!o); o = &sp_owns[i]; } return o; }   /* at the finger: never two */
+static void tap(void) {
+  /* A tap that starts and ends between two frames makes one small bubble. It grows on its way up, no faster than a
+   * session's goes, and nothing stays. */
+  for (int at = 0; at < 12; at++) { fresh(); assert(mask_sum() == 0 && !owns()); const int gx = 40 + at * 26, gy = 420 - at * 25;
+    finger(30, true, gx, gy); finger(90, false, 0, 0); assert(owns() == 1 && !mine() && sp_owns[0].r < 8 && hypotf(sp_owns[0].x - (float)gx, sp_owns[0].y - (float)gy) < 16);
+    float y = sp_owns[0].y, r = sp_owns[0].r, from = y; int n = 0;
+    while (finger(60, false, 0, 0), owns()) { const sp_own *o = &sp_owns[0]; n++; assert(owns() == 1 && o->y <= y && (y - o->y) / .06f < 46 && o->r >= r && o->r - r < 1.5f); y = o->y; r = o->r; if (n == 12) assert(r > 9 && mask_sum() > 500); }
+    assert(r > 12 && r < 19 && y < from - 40 && fabsf((float)n * .06f - SP_OWN_LIFE) < .2f && mask_sum() == 0); }
 }
-static bool same_sprites(const sp_deep_sprite *a, int n) {
-  if (n != sp_deep_sprite_n) return false;
-  for (int i = 0; i < n; i++) { const sp_deep_sprite *b = &sp_deep_sprites[i]; if (a[i].cx != b->cx || a[i].cy != b->cy || a[i].R != b->R || a[i].amp != b->amp) return false; }
-  return true;
+static void hold(void) {
+  /* It swells out of the fingertip: slowly, never by a jump, clear of the finger; full-grown it goes and the next one
+   * starts. A finger that stays where it is makes no small ones. */
+  fresh(); float r = 0, most = 0; int next = 0; const sp_own *o;
+  for (int k = 1; k <= 300; k++) { finger(40, true, 184, 300); o = mine(); assert(o && owns() <= 3);
+    if (o->r < r) { next++; assert(r == SP_OWN_BIG && o->r < 8); } else most = fmaxf(most, o->r - r);
+    r = o->r; for (unsigned i = 0; i < sp_own_n; i++) assert(sp_owns[i].loose < 0 || sp_owns[i].r == SP_OWN_BIG);
+    if (k == 12) assert(r > 12 && r < 17);
+    if (k == 25) assert(r > 22 && r < 28);
+    if (k == 50) assert(r > 40 && r < 46);
+    if (o->age > .8f) assert(o->y + o->r * .6f < 300 - 25 && fabsf(o->x - 184) < 3); }
+  printf("hold: %d let go in 12 s, grows at most %.2f px in 40 ms\n", next, most); assert(next >= 2 && next <= 3 && most < 5);
+  /* along with the finger; let go, up and away */
+  for (int k = 0; k < 40; k++) finger(20, true, 184 - 2 * k, 300 - k);
+  for (int k = 0; k < 6; k++) finger(60, true, 106, 261);
+  o = mine(); assert(fabsf(o->x - 106) < 4 && fabsf(o->y - (261 - SP_OWN_ABOVE - o->r)) < 4);
+  finger(4800, false, 0, 0); for (int k = 0; k < 80; k++) finger(60, false, 0, 0); assert(!owns() && mask_sum() == 0);
+  /* wherever the finger is: in the picture, and above or beside it */
+  for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); for (int k = 0; k < 38; k++) finger(90, true, gx, gy);
+    o = mine(); assert(o->r > SP_OWN_BIG - 1 && o->x > o->r && o->x < SPARKLES_W - o->r && o->y > o->r * .85f && o->y < SPARKLES_H && hypotf(o->x - (float)gx, o->y - (float)gy) > 60); }
 }
-static void fizz(void) {
-  /* A quick tap that starts and ends between two frames still makes bubbles: around the finger first, then rising. */
-  fresh(); assert(mask_sum() == 0);
-  finger(30, true, 184, 300); finger(90, false, 0, 0);
-  int x0, y0, x1, y1; box(&x0, &y0, &x1, &y1); assert(x1 > x0 && y1 > y0);
-  assert(x0 > 184 - 80 && x1 < 184 + 80 && y0 > 300 - 150 && y1 < 300 + 60);
-  unsigned long early = mask_sum(); finger(300, false, 0, 0); unsigned long later = mask_sum(); assert(later > early);  /* they come loose one after another */
-  finger(800, false, 0, 0); { int a0, b0, a1, b1; box(&a0, &b0, &a1, &b1); assert(a1 > a0 && b0 < y0 - 10); }
-  finger(1600, false, 0, 0); assert(mask_sum() == 0);                                            /* and nothing stays */
-  /* The same moment is the same picture, however it was reached; a hold streams more than a tap. */
-  fresh(); finger(30, true, 100, 260); home_ui a = f; finger(600, false, 0, 0);
-  static sp_deep_sprite keep[SP_DEEP_SPRITES]; int kept = sp_deep_sprite_n; assert(kept > 4); memcpy(keep, sp_deep_sprites, (size_t)kept * sizeof *keep);
-  f = a; for (int k = 0; k < 10; k++) finger(60, false, 0, 0); assert(same_sprites(keep, kept));
-  f = a; finger(1500, false, 0, 0); int tap = sp_deep_sprite_n;
-  fresh(); for (int k = 0; k < 25; k++) finger(60, true, 100, 260);
-  printf("after 1.5 s: tap %d, hold %d bubbles\n", tap, sp_deep_sprite_n);
-  assert(sp_deep_sprite_n > tap && sp_deep_sprite_n <= 16);      /* more, but never a tangle of rims */
-  /* A long drag never re-bursts its oldest point: from frame to frame at most a few bubbles come or go. */
-  fresh(); int most = 0, before = 0;
-  for (int k = 0; k < 90; k++) {
-    int x = 184 + (int)(100 * cosf(k * .2f)), y = 240 + (int)(100 * sinf(k * .2f)); finger(20, true, x, y);
-    sparkles_state *c = &f.input.scene; int n = 0; float now = c->time;
-    sp_deep_sprite_n = 0; n = sp_deep_fizz(c, now); assert(n <= SP_DEEP_FIZZ_MAX);
-    if (k > 45 && abs(n - before) > most) most = abs(n - before);
-    before = n;
-  }
-  printf("drag: %d bubbles, at most %d come or go per frame\n", before, most); assert(before > 6 && before <= 30 && most <= 4);
-  /* A stroke longer than the ring: the oldest point left in it is not a new touch, so it brings one bubble at most. */
-  { sparkles_state c = {0}; c.trail_count = SP_TRAIL_MAX; c.trail_next = 5;
-    for (int i = 0; i < SP_TRAIL_MAX; i++) c.trail[(5 + i) % SP_TRAIL_MAX] = (sp_trail_particle){100 + i, 300, i ? 99.f : 10.f};
-    sp_deep_sprite_n = 0; assert(sp_deep_fizz(&c, 10.72f) <= 1);
-    c.trail_count = 1; c.trail_next = 6; assert(sp_deep_fizz(&c, 10.72f) == 8); }           /* a touch with nothing before it does burst */
-  /* A tap is seen at once: a quarter of a second on, a large bubble is just above the finger. */
-  fresh(); finger(30, true, 184, 300); finger(230, false, 0, 0);
-  { int big = 0; for (int i = 0; i < sp_deep_sprite_n; i++) { const sp_deep_sprite *b = &sp_deep_sprites[i]; big += b->R > 40 && b->amp > .95f && fabsf(b->cx - 184) < 20 && b->cy < 300 - 40 && b->cy > 300 - 90; }
-    assert(big == 1 && mask_sum() > 1500); }
-  /* Room for each other: hardly any two clearly visible ones cross rims, in a tap, a hold and a drag. */
-  { int pairs = 0, crossed = 0;
-    for (int how = 0; how < 3; how++) { fresh();
-      for (int k = 0; k < 40; k++) {
-        finger(60, how ? true : k == 0, how == 2 ? 184 + (int)(90 * cosf(k * .3f)) : 184, 300);
-        for (int i = 0; i < sp_deep_sprite_n; i++) for (int j = 0; j < i; j++) { const sp_deep_sprite *a1 = &sp_deep_sprites[i], *b = &sp_deep_sprites[j];
-          if (a1->amp < .5f || b->amp < .5f) continue;
-          pairs++; crossed += hypotf(a1->cx - b->cx, a1->cy - b->cy) < (a1->R + b->R) * .95f; } } }
-    printf("rims crossed: %d of %d pairs\n", crossed, pairs); assert(pairs > 500 && crossed * 50 < pairs); }
-  /* And room for the sessions: a finger dragged through working ones hardly ever puts a bubble across their rims. */
-  { int pairs = 0, crossed = 0; fresh();
-    f.live.count = 6; f.live.level = 2; for (int i = 0; i < 6; i++) f.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77;
+static float way_x(float t) { return 184 + 130 * cosf(t); }
+static float way_y(float t) { return 250 + 110 * sinf(t * 1.3f); }
+static void drag(void) {
+  /* A moving finger leaves small ones behind: where it was, one after the other, each growing in its place. */
+  static uint32_t known[4000]; static float was[4000]; int made[3] = {0}; float at_end[3];
+  for (int way = 0; way < 3; way++) { const int ms = (int[]){40, 60, 100}[way]; int n = 0; fresh();
+    for (int k = 0; k * ms < 6000; k++) { const float t = (float)(k * ms) * .0011f, x = way_x(t), y = way_y(t); finger(ms, true, (int)x, (int)y);
+      for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; int j = 0; while (j < n && known[j] != o->k) j++;
+        if (j == n) { known[n++] = o->k; if (o->loose >= 0) { made[way]++; assert(o->r < 3 && o->full < 12 && hypotf(o->x - x, o->y - y) < 16); } }
+        else assert(o->r >= was[j] && (o->loose < 0 || o->r - was[j] < .02f * (float)ms));
+        was[j] = o->r; } }
+    at_end[way] = mine()->r; }
+  printf("drag: %d, %d and %d small ones in 6 s, drawn every 40, 60 and 100 ms\n", made[0], made[1], made[2]);
+  assert(made[0] >= 12 && made[0] <= 30 && abs(made[0] - made[1]) <= 4 && abs(made[0] - made[2]) <= 6 && fabsf(at_end[0] - at_end[1]) < 3 && fabsf(at_end[0] - at_end[2]) < 4);
+  /* Room for each other, and for the sessions: hardly any two clearly visible ones cross rims. */
+  for (int with = 0; with < 2; with++) { int pairs = 0, crossed = 0; fresh();
+    if (with) { f.live.count = 6; f.live.level = 2; for (int i = 0; i < 6; i++) f.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77; }
     for (int k = 0; k < 60; k++) finger(60, false, 0, 0);
-    for (int k = 0; k < 120; k++) {
-      finger(60, true, 184 + (int)(130 * cosf(k * .11f)), 250 + (int)(110 * sinf(k * .17f)));
-      for (int i = 0; i < sp_deep_sprite_n; i++) for (int j = 0; j < sp_deep_sprite_n; j++) { const sp_deep_sprite *big = &sp_deep_sprites[i], *b = &sp_deep_sprites[j];
-        if (big->R <= SP_DEEP_FIZZ_BIG || b->R > SP_DEEP_FIZZ_BIG || big->amp < .5f || b->amp < .5f) continue;   /* a working session and anything smaller */
-        float d = hypotf(big->cx - b->cx, big->cy - b->cy);
-        pairs++; crossed += d < (big->R + b->R) * .95f; } }
-    printf("session rims crossed: %d of %d pairs\n", crossed, pairs); assert(pairs > 500 && crossed * 1000 < pairs); }
-  /* Sizes: the cloud is smaller than any session, the few large ones smaller than a working one. */
-  for (uint32_t k = 1; k < 4000; k++) assert(sp_deep_radius(sp_hash(k), 0, 1) > SP_DEEP_FIZZ_R && sp_deep_radius(sp_hash(k), 1, 1) > SP_DEEP_FIZZ_BIG);
-  puts("fizz: a tap, a hold and a drag stir bubbles that rise and are gone; same moment, same picture");
+    for (int k = 0; k < 240; k++) { finger(60, k % 80 < 70, (int)way_x((float)k * .11f), (int)way_y((float)k * .13f));
+      for (int i = 0; i < sp_deep_sprite_n; i++) for (int j = 0; j < i; j++) { const sp_deep_sprite *a = &sp_deep_sprites[i], *b = &sp_deep_sprites[j]; if (a->amp < .5f || b->amp < .5f) continue;
+        pairs++; crossed += hypotf(a->cx - b->cx, a->cy - b->cy) < (a->R + b->R) * .9f; } }
+    printf("rims crossed%s: %d of %d pairs\n", with ? " with sessions" : "", crossed, pairs); assert(pairs > 3000 && crossed * 100 < pairs); }
+  /* Whatever a finger does for minutes: no more of them than there is place for, all of them in the picture. */
+  fresh(); uint32_t h = 7; int full = 0;
+  for (int k = 0; k < 6000; k++) { h = sp_hash(h + 1); finger(30, (h & 15) != 0, (int)(h >> 4 & 0xffff) % SPARKLES_W, (int)(h >> 16) % SPARKLES_H); full = owns() > full ? owns() : full;
+    for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x > o->r && o->x < SPARKLES_W - o->r && o->y > -90 && o->y < SPARKLES_H + 20 && o->r > 0 && o->r <= SP_OWN_BIG); } }
+  printf("a wild finger: at most %d at once\n", full); assert(full <= SP_OWN_MAX && full > 20);
+  for (int k = 0; k < 90; k++) finger(60, false, 0, 0);
+  assert(!owns() && mask_sum() == 0);
+  /* Small ones are smaller than any session's bubble. */
+  for (uint32_t k = 1; k < 4000; k++) assert(sp_deep_radius(sp_hash(k), 0, 1) > 11.5f);
 }
 /* The outlines of the footage, each sampled over time: caps wider than high, arched on top, flat or hollow below; never
  * torn, always inside their own box and reach. */
@@ -261,30 +254,6 @@ static void alone(void) {
   s.page = SPARKLES; printf("alone: %ld lit pixels on the page, %ld on the Home tile, all of them a session's\n", lit, tile); assert(lit > 100000 && tile > 300);
 }
 
-/* The bubble at the finger: there at once, above the fingertip, along with it, away when let go, gone in time. */
-static sp_deep_held held[SP_PRESSES];
-static int holds(void) { return sp_deep_hold(&f.input.scene, f.input.scene.time, held); }
-static void hold(void) {
-  fresh(); assert(holds() == 0);
-  finger(60, true, 184, 300); assert(holds() == 1 && held[0].a > .8f && held[0].r > 15 && fabsf(held[0].x - 184) < 2 && fabsf(held[0].y - 300) < 30);
-  finger(300, true, 184, 300); holds(); float r = held[0].r; assert(r > 45 && held[0].y + r * .5f < 300 - 45);                /* clear of the fingertip: it hides about 45 px above the contact */
-  finger(1700, true, 184, 300); assert(holds() == 1 && held[0].r > r + 6 && held[0].r < 64 && held[0].a == 1);                 /* grows a little while held, and stays */
-  finger(5000, true, 184, 300); assert(holds() == 1 && held[0].a == 1);
-  for (int k = 0; k < 40; k++) finger(20, true, 184 - 2 * k, 300 - k);
-  finger(300, true, 106, 261); holds(); assert(fabsf(held[0].x - 106) < 4 && fabsf(held[0].y - 181) < 4);                       /* follows */
-  /* let go: up and to the right, faster than the stream, never back, and gone */
-  float x = held[0].x, y = held[0].y, y0 = y; int n = 0;
-  while (finger(30, false, 0, 0), holds()) { assert(held[0].y <= y + .01f && held[0].x > x - 6); x = held[0].x; y = held[0].y; n++; }
-  assert(y < y0 - 150 && x > 106 + 30 && n > 60 && n < 80); finger(400, false, 0, 0); assert(mask_sum() == 0);
-  /* wherever the finger is, the bubble is in the picture and mostly beside or above it */
-  for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); finger(700, true, gx, gy); assert(holds() == 1);
-    assert(held[0].x > held[0].r && held[0].x < SPARKLES_W - held[0].r && held[0].y > held[0].r * .8f && held[0].y < SPARKLES_H);
-    assert(hypotf(held[0].x - gx, held[0].y - gy) > 60); }
-  /* three quick taps: three bubbles; a fourth takes the place of the oldest */
-  fresh(); for (int k = 0; k < 3; k++) { finger(40, true, 80 + 100 * k, 380); finger(160, false, 0, 0); } assert(holds() == 3);
-  finger(40, true, 184, 200); assert(holds() == 3); finger(4000, false, 0, 0); assert(holds() == 0);
-}
-
 /* ---- a session's bubble at the finger ---- */
 static void fresh_deep(void) { sp_deep_time = -1; sp_deep_n = 0; }
 static void open_f(int working, int idle, int settle) {
@@ -302,9 +271,9 @@ static void grab(void) {
     for (int i = 0; i < w + d; i++) { open_f(w, d, 40 + 3 * i); uint32_t key = sp_deep_key(f.live.ids[i]); const sp_deep_bubble *b = bubble(f.live.ids[i]); assert(b); if (!whole(b)) continue;
       int over = 0; for (unsigned j = 0; j < sp_deep_n; j++) over += &sp_deep_b[j] != b && hypotf(sp_deep_b[j].sx - b->sx, sp_deep_b[j].sy - b->sy) - sp_deep_b[j].sr < 0; if (over) continue;
       float r = b->sr, x = b->sx, y = b->sy; taps++;
-      finger(40, true, (int)x, (int)y); finger(20, false, 0, 0); assert(holds() == 0); b = bubble(f.live.ids[i]); assert(b->sr > r * 1.15f);          /* at once */
-      float big = 0; for (int k = 0; k < 14; k++) { finger(60, false, 0, 0); big = fmaxf(big, bubble(f.live.ids[i])->sr); assert(holds() == 0 && open_bubbles() == (unsigned)(w + d)); }
-      least = fminf(least, big / r); most = fmaxf(most, big); assert(big >= 38 && big < 62 && big > r * 1.4f);
+      finger(40, true, (int)x, (int)y); finger(20, false, 0, 0); assert(holds() == 0);
+      float big = bubble(f.live.ids[i])->sr; assert(big < r + 3.2f); for (int k = 0; k < 20; k++) { finger(60, false, 0, 0); const float now = bubble(f.live.ids[i])->sr; assert(now < big + 3.2f); big = fmaxf(big, now); assert(holds() == 0 && open_bubbles() == (unsigned)(w + d)); }   /* slowly */
+      least = fminf(least, big / r); most = fmaxf(most, big); assert(big >= 36 && big < 62 && big > r * 1.4f);
       finger(60, false, 0, 0); assert(sp_deep_caught_n == 1 && sp_deep_caught[0].key == key);
       for (int k = 0; k < 80; k++) finger(60, false, 0, 0);
       b = bubble(f.live.ids[i]); assert(b && b->swell < .02f && open_bubbles() == (unsigned)(w + d)); } }
@@ -330,7 +299,7 @@ static void grab(void) {
       seen = 1; finger(60, true, 300, 400); finger(300, true, 300, 400); assert(holds() == 1 && open_bubbles() == 3); for (unsigned j = 0; j < sp_deep_n; j++) assert(sp_deep_b[j].swell == 0); }
     assert(seen); }
   /* A session that closes under the finger pops; the press does not bring another bubble. */
-  open_f(0, 2, 60); { const sp_deep_bubble *b = bubble(f.live.ids[1]); int x = (int)b->sx, y = (int)b->sy; finger(400, true, x, y); finger(60, true, x, y); assert(large(30) == 1);
+  open_f(0, 2, 60); { const sp_deep_bubble *b = bubble(f.live.ids[1]); int x = (int)b->sx, y = (int)b->sy; for (int k = 0; k < 30; k++) finger(60, true, x, y); assert(large(30) == 1);
     f.live.count = f.live.idle_count = 1; finger(60, true, x, y); for (int k = 0; k < 10; k++) finger(60, true, x, y); assert(open_bubbles() == 1 && sp_deep_n == 1 && holds() == 0 && large(30) == 0); }
   /* A press on open water just below a session takes that one: a bubble of its own would swell into it. */
   open_f(0, 1, 60); { const sp_deep_bubble *b = &sp_deep_b[0]; for (int k = 0; k < 3; k++) { sp_deep_b[0].x = 184; sp_deep_b[0].y = 250; finger(60, false, 0, 0); }
@@ -361,12 +330,12 @@ static void aside(void) {
       open_f(cases[c][0], cases[c][1], 30); float px0[32], py0[32], pr[32], po[32]; const int sweep = gy / 50 % 2;
       for (int i = 0; i < n; i++) pr[i] = 0;
       for (int k = 0; k < 45; k++) { int x = gx + (sweep ? 45 * k : 0); x %= 2 * SPARKLES_W - 2; if (x >= SPARKLES_W) x = 2 * SPARKLES_W - 2 - x;      /* to and fro, 750 px/s */
-        finger(60, touch && k < 25, x, gy); assert(sp_deep_n == (unsigned)n); frames += touch; float now = f.input.scene.time; const int m = holds();
+        finger(60, touch && k < 25, x, gy); assert(sp_deep_n == (unsigned)n); frames += touch; float now = f.input.scene.time; 
         for (int i = 0; i < n; i++) { const sp_deep_bubble *b = &sp_deep_b[i]; const sp_press *p = sp_deep_grip(&f.input.scene, b->key); bool down = p && p->up < 0;
           if (pr[i] > 0 && b->out == po[i]) { float d = hypotf(b->sx - px0[i], b->sy - py0[i]); if (down) jump_held = fmaxf(jump_held, d); else if (touch) jump = fmaxf(jump, d); }
           px0[i] = b->sx; py0[i] = b->sy; pr[i] = b->sr; po[i] = b->out;
           cut[touch] += now - b->out > 2 && (b->sx < b->sr * .8f || b->sy > SPARKLES_H - b->sr * .5f);                       /* off the left or the lower edge: no way of its own leads there */
-          if (!sweep && k > 12 && k < 25 && !down) for (int j = 0; j < m; j++) { near++; under += hypotf(b->sx - held[j].x, b->sy - held[j].y) < .8f * (b->sr + held[j].r); }
+          if (!sweep && k > 12 && k < 25 && !down) for (unsigned j = 0; j < sp_own_n; j++) if (sp_own_large(&sp_owns[j])) { near++; under += hypotf(b->sx - sp_owns[j].x, b->sy - sp_owns[j].y) < .8f * (b->sr + sp_owns[j].r); }
           for (int j = 0; j < i; j++) { const sp_deep_bubble *o = &sp_deep_b[j]; pairs[touch]++; close[touch] += hypotf(b->sx - o->sx, b->sy - o->sy) < .75f * (b->sr + o->sr); } } } }
     printf("aside: %2d sessions: farthest move in a frame %.0f px, held %.0f px; clearly crossing %.2f%% of pairs, %.2f%% without a finger; under the finger's %ld of %ld; cut off %ld, %ld without\n", n, jump, jump_held, close[1] * 100. / pairs[1], close[0] * 100. / pairs[0], under, near, cut[1], cut[0]);
     assert(jump < 34 && jump_held < 60 && frames > 1000 && near > 300 && under == 0 && cut[1] <= cut[0] + frames * n / 2000);
@@ -390,7 +359,7 @@ static void grid(void) {
           if (mode < 0 || lost || b->sx > SPARKLES_W || b->sy < 0 || now - b->out < 1) continue;
           for (int j = 0; j < i; j++) { const sp_deep_bubble *o = &sp_deep_b[j]; if (o->sr <= 0 || o->sx > SPARKLES_W || o->sy < 0 || now - o->out < 1) continue;
             const sp_press *q = sp_deep_grip(&f.input.scene, o->key); float d = hypotf(b->sx - o->sx, b->sy - o->sy) / (b->sr + o->sr); all++;
-            if (mine || (q && q->up < 0)) { dragged += d < .5f; if (mode == 0 && at > 700) beside = fminf(beside, d); } else if (d < worst) worst = d; } } } }
+            if (mine || (q && q->up < 0)) { dragged += d < .5f; if (mode == 0 && at > 1000) beside = fminf(beside, d); } else if (d < worst) worst = d; } } } }
     assert(away0 > 300 && away0 < 1500); }
   printf("grid: closest pair %.2f of touching; beside one that is held %.2f; at most %.0f px/s; under a dragged one %ld of %ld pairs; out of sight at most %d ms longer than without a finger\n", worst, beside, fast, dragged, all, late);
   assert(worst > .8f && beside > .85f && fast < 520 && dragged * 2000 < all && late <= 300);
@@ -404,7 +373,7 @@ static void days(void) {
     finger(20, false, 0, 0); int wx = x > 184 ? 40 : 330; finger(20, true, wx, 330); assert(sp_deep_caught_n == 1 && holds() == 1); }
   /* The frames stop for a while with the finger down: it still has its session after that. Let go in between: no more. */
   for (int up = 0; up < 2; up++) { open_f(1, 1, 60); const sp_deep_bubble *b = bubble(f.live.ids[1]); int x = (int)b->sx, y = (int)b->sy; for (int k = 0; k < 5; k++) finger(60, true, x, y);
-    finger(2500, !up, x, y); for (int k = 0; k < 10; k++) finger(60, !up, x, y);
+    finger(2500, !up, x, y); for (int k = 0; k < 30; k++) finger(60, !up, x, y);
     assert((sp_deep_caught_n == 1) == !up && holds() == 0); if (!up) assert(bubble(f.live.ids[1])->swell > .9f && large(38) == 1); }
 }
 /* An idle session's bubble stays in the cloud whatever the finger does, unless the finger takes that very bubble: pushed
@@ -516,7 +485,7 @@ int main(void) {
     assert(deep_row(a, 4, a, 4, w, SP_DEEP_PAL, 0, out, 3) == 1 && out[0] == 7);
     assert(deep_row(a, 4, a, 4, w, 4, 0, out, 4) == 1 && out[0] == 7); }
   plain_reference(); alone(); flow(); apart();
-  fizz(); hold(); grab(); aside(); grid(); cloud(); days(); later(); unlike(); crowded();
+  tap(); hold(); drag(); grab(); aside(); grid(); cloud(); days(); later(); unlike(); crowded();
   /* Crossfades to and from the other styles draw. */
   for (int k = 0; k < SP_STYLES + 1; k++) { home_sparkle_style(&s, 1); run(.8f); }
   puts("sparkle_deep: one bubble per open session, new ones enter, closed ones pop, idle ones hover, no session = empty water: PASS");

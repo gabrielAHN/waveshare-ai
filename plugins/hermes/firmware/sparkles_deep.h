@@ -10,12 +10,10 @@
  * The path, its width and its pace are measured from the reference footage (feature tracks over its 30 frames).
  * Shapes follow the reference footage: caps with a flat base, domes, beans, balls, ovals, discs and pears, each
  * session its own, all flapping as they rise; a dark band inside the edge, clouds of light inside; idle ones are partly out of focus.
- *   finger on a session's bubble = that bubble grows and goes with the finger; let go, it goes its way again
- *   finger on open water         = a large bubble of its own swells out of the fingertip; let go, it floats away
- *                     Small ones (fizz) burst from the contact, and the session bubbles near it move aside and shake
+ *   finger on a session's bubble = that bubble slowly grows and goes with the finger; let go, it goes its way again
+ *   finger on open water         = bubbles of its own, as slow as the rest (sparkles_finger.h): one swells out of the
+ *                     fingertip, small ones stay behind a moving finger; the session bubbles near it move aside
  *   session starts to work = its bubble swells for a moment and joins the stream
- * Fizz stays smaller than a working session's bubble, and all of it is gone seconds after the finger, so sessions
- * remain countable.
  * The Home tile (home_icons.h, home_render.h) draws this same scene small: sp_deep_backdrop, sp_deep_step and
  * sp_deep_shade are shared with it.
  * Memory: 85 KB of tables and 20 KB of bubbles waiting to be drawn are in PSRAM on the board; the light profiles
@@ -69,7 +67,7 @@ typedef struct {float c,s,ia,iu,id,bend,skew,taper,full,lift,ext,left,right,top,
 static uint8_t*sp_deep_cloud;
 /* One bubble to draw: centre and radius in px, the unit vector to the sun, its panel rows and columns. */
 typedef struct {sp_deep_shape h;const sp_deep_tone*look;float cx,cy,R,inv,amp,sx,sy;int16_t x0,x1,y0,y1,next;} sp_deep_sprite;
-#define SP_DEEP_SPRITES 195              /* 128 sessions, 3 at the finger, 64 of fizz */
+#define SP_DEEP_SPRITES (SP_DEEP_MAX+SP_OWN_MAX)
 static sp_deep_sprite*sp_deep_sprites;
 static int sp_deep_sprite_n;
 static inline uint32_t sp_deep_key(uint64_t id){return sp_hash((uint32_t)id^sp_hash((uint32_t)(id>>32)+0x9e3779b9u));}
@@ -272,10 +270,10 @@ static inline uint32_t sp_deep_form(uint32_t key){
 }
 /* ---- a session's bubble at the finger ----
  * A press on a session's bubble, where the page last drew it, takes hold of that bubble; so does one just below it,
- * where a bubble of the finger's own would swell into it. Any other press gets its own (sp_deep_hold). Kept here: which
+ * where a bubble of the finger's own would swell into it. Any other press gets its own (sparkles_finger.h). Kept here: which
  * press has which session. A press goes by its number, the how manieth it is: after days awake the clock takes steps
  * that are longer than a frame, and times no longer tell one press from the next. */
-#define SP_DEEP_ABOVE 80.f       /* a bubble at the finger stands this far above it, clear of the fingertip */
+#define SP_DEEP_ABOVE (SP_OWN_ABOVE+SP_OWN_BIG)   /* a full-grown one of the finger's own stands this far above it */
 static struct {unsigned press;uint32_t key;} sp_deep_caught[SP_PRESSES];
 static unsigned sp_deep_caught_n;
 static unsigned sp_deep_looked;  /* this many presses have been dealt with */
@@ -311,10 +309,6 @@ static inline void sp_deep_catch(const sparkles_state*s,float now){
   if(hit){sp_deep_caught[sp_deep_caught_n%SP_PRESSES].press=j;sp_deep_caught[sp_deep_caught_n++%SP_PRESSES].key=hit->key;}
  }
  sp_deep_looked=s->press_n;
-}
-/* Above the finger; where there is no room above, beside it. */
-static inline void sp_deep_aside(float*x,float*y,float low){
- if(*y<low){*x+=(*x>SPARKLES_W*.5f?-1.f:1.f)*sp_clamp((low-*y)*1.3f,0,96.f);*y=low;}
 }
 /* ---- room at the finger ----
  * A large bubble at the finger takes a good part of the water at once. The others are settled around it all together:
@@ -425,14 +419,15 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
   if(b.gone>=0){b.gone+=dt;if(b.gone>=SP_DEEP_POP||fresh)continue;}
   /* A tap grows it as much as a hold; a session that starts to work grows less. */
   const sp_press*p=s&&!fresh&&b.gone<0?sp_deep_grip(s,b.key):NULL;bool down=p&&p->up<0;
-  float big=p&&(down||now-p->born<.75f)?1.f:(now-b.kick<.8f?.4f:0.f);
-  b.swell+=(big-b.swell)*(1-expf(-dt*(big>b.swell?9.f:1.7f)));if(big==0&&b.swell<.004f)b.swell=0;
+  float big=p&&(down||now-p->born<1.1f)?1.f:(now-b.kick<.8f?.4f:0.f);
+  b.swell+=big>b.swell?fminf((big-b.swell)*4.f,.9f)*dt:(big-b.swell)*(1-expf(-dt*1.7f));   /* as slowly as one of the finger's own */
+  if(big==0&&b.swell<.004f)b.swell=0;
   if(!s)b.sr=0;
   float r=sp_deep_size(&b,now,crowd);bool off=false;                   /* off: more than half over the edge, and leaving */
-  if(down){   /* with the finger: it grows where it is, then stands above the fingertip */
-   float age=now-p->born,edge=r*1.36f+3,x=p->x,y=p->y-(r*.75f+34.f)*sp_smooth((age-.10f)*(1.f/.30f));
-   sp_deep_aside(&x,&y,r*.95f+4);x=sp_clamp(x,edge,SPARKLES_W-edge);y=fminf(y,SPARKLES_H-r*.8f);
-   float f=1-expf(-dt*12.f*sp_smooth(age*4.f));b.x+=(x-b.x)*f;b.y+=(y-b.y)*f;
+  if(down){   /* with the finger: it grows where it is and slowly comes to stand above the fingertip */
+   float age=now-p->born,edge=r*1.36f+3,x=p->x,y=p->y-(r*.75f+34.f)*sp_smooth(age);
+   sp_own_aside(&x,&y,r*.95f+4);x=sp_clamp(x,edge,SPARKLES_W-edge);y=fminf(y,SPARKLES_H-r*.8f);
+   float f=1-expf(-dt*11.f*sp_smooth(age*1.4f));b.x+=(x-b.x)*f;b.y+=(y-b.y)*f;
   }else{
    float home=sp_deep_depth(b.key),go=sp_deep_going(&b);
    /* slow in the cloud, more than twice as fast at the top, as in the footage; a swollen one is quicker */
@@ -637,100 +632,35 @@ static inline void sp_deep_compose(uint16_t*out,unsigned stride){
   }
  }
 }
-/* ---- the bubble at the finger ----
- * A press on open water swells one large bubble out of the fingertip. It stands above it, where the finger does not hide it, follows
- * it, and when let go rises with the stream and fades. All of it follows from the press (sparkles.h) and the time. */
-static inline uint32_t sp_deep_bits(float f){uint32_t u;memcpy(&u,&f,sizeof u);return u;}
-#define SP_DEEP_LOOSE 2.2f       /* seconds from letting go until it is gone */
-typedef struct {float x,y,r,a,shake,lean;uint32_t k;} sp_deep_held;
-static inline float sp_deep_room(float x,float mid){return sp_clamp((SPARKLES_W-14.f-x)/fmaxf(SPARKLES_W-14.f-mid,60.f),0,1);}   /* how far it can join the stream's way before the edge */
-static inline int sp_deep_hold(const sparkles_state*s,float now,sp_deep_held out[SP_PRESSES]){
- int n=0;
- for(unsigned j=sp_deep_oldest(s);j<s->press_n&&n<SP_PRESSES;j++){
-  const sp_press*p=&s->press[j%SP_PRESSES];float age=now-p->born,loose=p->up<0?0:now-p->up;
-  if(age<0||loose<0||loose>=SP_DEEP_LOOSE||sp_deep_taken(j))continue;
-  uint32_t k=sp_hash(0x70726573u^sp_deep_bits(p->born));
-  for(int t=0;t<16&&sp_deep_kind(k)>SP_DEEP_DOME;t++)k=sp_hash(k);       /* a cap or a dome */
-  float r=(16.f+34.f*sp_smooth(age*(1.f/.30f))+10.f*sp_smooth((age-loose-.3f)*(1.f/1.6f)))*(1-.15f*sp_smooth(loose));
-  float x=p->x,y=p->y-SP_DEEP_ABOVE*sp_smooth(age*(1.f/.34f));
-  sp_deep_aside(&x,&y,r*.9f+4);
-  float rise=118.f*(loose-(1-expf(-4*loose))*(1.f/4.f)),mid=sp_deep_path(y),room=sp_deep_room(x,mid);
-  x+=(sp_deep_path(y-rise)-mid)*room+sinf(loose*3.4f)*3.f*loose;x=sp_clamp(x,r*1.05f,SPARKLES_W-r*1.05f);y-=rise;
-  out[n++]=(sp_deep_held){x,y,r,sp_smooth(age*(1.f/.09f)+.3f)*(1-sp_smooth((loose-1.4f)*(1.f/.8f))),.75f*expf(-3*age)+(p->up<0?0:.8f*expf(-1.6f*loose)),sp_deep_lean(y)*room*sp_smooth(loose*2),k};
+/* ---- what a finger makes (sparkles_finger.h), as bubbles ----
+ * Let go, one rises with the stream at a session's pace and follows its way as far as there is room before the edge.
+ * Small ones slide off the sessions' bubbles, which make room for the large ones (sp_deep_settle). */
+static inline float sp_deep_room(float x,float mid){return sp_clamp((SPARKLES_W-14.f-x)/fmaxf(SPARKLES_W-14.f-mid,60.f),0,1);}
+static inline void sp_deep_drift(sp_own*o,float now,float dt){
+ const float mid=sp_deep_path(o->y),go=sp_smooth(o->loose*(1.f/.9f)),ph=sp_random(o->k+3)*6.2831853f;   /* it starts gently */
+ const float rise=(13.f+25.f*(1-sp_clamp(o->y*(1.f/SPARKLES_H),0,1)))*(.85f+.35f*sp_random(o->k+6))*go*dt;
+ o->x+=(sp_deep_path(o->y-rise)-mid)*sp_deep_room(o->x,mid)+cosf(now*(1.f+.9f*sp_random(o->k+5))+ph)*6.f*go*dt;o->y-=rise;
+ for(unsigned i=0;i<sp_deep_n&&!sp_own_large(o);i++){
+  const sp_deep_bubble*b=&sp_deep_b[i];if(b->sr<=0||b->gone>=0)continue;
+  float dx=o->x-b->sx,dy=o->y-b->sy,d2=dx*dx+dy*dy;const float want=(o->r+b->sr)*1.14f+2;
+  if(d2>=want*want)continue;
+  if(d2<.25f){dx=o->k&1?1.f:-1.f;dy=0;d2=1;}
+  const float d=sqrtf(d2),push=fminf(want-d,110.f*dt)/d;o->x+=dx*push;o->y+=dy*push;
  }
- return n;
 }
-/* ---- fizz: what else a finger does ----
- * Every point of the touch trail (direct_input.h, sampled with the touch and not with the frames, so a quick tap
- * counts too) lets go a few small bubbles. Where each one is follows from its birth and its age alone: nothing is
- * stored, and a dropped frame changes nothing. */
-#define SP_DEEP_FIZZ_LIFE 2.4f   /* the oldest birth that can still have a bubble */
-#define SP_DEEP_FIZZ_MAX 64      /* per frame; the newest go first */
-#define SP_DEEP_FIZZ_R 9.f       /* the small ones: an idle session starts at 12 */
-#define SP_DEEP_FIZZ_BIG 17.f    /* a few larger ones in a hold stay under this; a working session starts at 19 */
-typedef struct {float x,y,r,a,soft,shake,lean;uint32_t k;} sp_deep_fizzle;
-static inline int sp_deep_fizz(const sparkles_state*s,float now){
- static sp_deep_fizzle f[SP_DEEP_FIZZ_MAX];
- int n=0;unsigned count=s->trail_count>SP_TRAIL_MAX?SP_TRAIL_MAX:s->trail_count;
- for(unsigned i=0;i<count&&n<SP_DEEP_FIZZ_MAX;i++){
-  const sp_trail_particle*b=&s->trail[(s->trail_next+2*SP_TRAIL_MAX-1-i)%SP_TRAIL_MAX];
-  float age=now-b->born;if(age<0)continue;
-  if(age>=SP_DEEP_FIZZ_LIFE)break;                 /* births are in order: the rest are older */
-  /* A full ring has lost what came before its oldest point: that one is not a new touch. */
-  float gap=i+1<count?b->born-s->trail[(s->trail_next+2*SP_TRAIL_MAX-2-i)%SP_TRAIL_MAX].born:(count<SP_TRAIL_MAX?1.f:0.f);
-  uint32_t seed=sp_hash(sp_deep_bits(b->born)^sp_hash(sp_deep_bits(b->x)+31u*sp_deep_bits(b->y)));
-  /* Few and apart, or their rims tangle: a new touch lets go a handful of small ones round the large one; a hold
-   * streams single bubbles; a fast stroke leaves a thin line of them. */
-  bool touch=gap>.25f,stream=gap>.03f;
-  if(!touch&&sp_random(seed+6)<(stream?.60f:.75f))continue;
-  for(int j=0;j<(touch?8:1)&&n<SP_DEEP_FIZZ_MAX;j++){
-   uint32_t k=sp_hash(seed+977u*(unsigned)j);float size=sp_random(k),life=1.1f+.6f*sp_random(k+1);
-   bool big=!touch&&stream&&sp_random(seed+5)<.08f;
-   float old=age-(touch?.60f:.12f)*sp_random(k+7);
-   if(big)life=1.5f+.4f*sp_random(k+1);
-   if(old<0||old>=life)continue;
-   float turn=sp_random(k+2)*6.2831853f,ph=sp_random(k+3)*6.2831853f,ease=1-.75f*expf(-4*old);
-   float ox=cosf(turn),oy=sinf(turn)*.7f,out=(touch?16.f+36.f*sp_random(k+4):6.f+34.f*sp_random(k+4))*ease;
-   float rise=(big?112.f+26.f*size:58.f+70.f*size)*(old-(1-expf(-4*old))*(1.f/4.f));   /* starts still, then rises: the big ones faster */
-   /* they join the stream's way: as far to the right as it goes over that height, less where the edge is near */
-   float mid=sp_deep_path(b->y),room=sp_deep_room(b->x,mid);
-   float x=b->x+ox*out+(sp_deep_path(b->y-rise)-mid)*room+sinf(old*(3.f+2.f*sp_random(k+5))+ph)*(1.5f+3.f*old),y=b->y+oy*out-rise;
-   float r=1.8f+4.4f*size*size;                                    /* mostly specks */
-   if(big)r=10.f+5.f*size;
-   else if(!touch&&sp_random(k+8)<.25f)r=5.5f+(SP_DEEP_FIZZ_R-5.5f)*size;
-   r*=.5f+.5f*sp_smooth(old*(1.f/.18f));
-   float a=(big?1.f:.76f+.24f*size)*sp_smooth(old*(1.f/.08f)+.35f)*(1-sp_smooth((old/life-.62f)*(1.f/.38f)))*sp_smooth((y-14.f)*(1.f/36.f));
-   /* some out of focus; a fresh large one wobbles hard */
-   f[n++]=(sp_deep_fizzle){x,y,r,sp_clamp(a,0,1),!big&&sp_random(k+6)<.22f?.75f:0.f,big?1-sp_smooth(old):0.f,sp_deep_lean(y)*room,k};
+static inline void sp_deep_owns(float now){
+ const int noted=sp_deep_sprite_n;                                        /* the sessions' */
+ for(unsigned i=0;i<sp_own_n;i++){
+  const sp_own*o=&sp_owns[i];float a=sp_own_alpha(o);if(a<=0)continue;
+  uint32_t k=o->k;if(sp_own_large(o))for(int t=0;t<16&&sp_deep_kind(k)>SP_DEEP_DOME;t++)k=sp_hash(k);   /* a cap or a dome */
+  for(int j=0;j<noted&&!sp_own_large(o);j++){                             /* no room left between two sessions: it fades */
+   const sp_deep_sprite*b=&sp_deep_sprites[j];const float dx=o->x-b->cx,dy=o->y-b->cy,near=o->r+b->R;
+   if(dx*dx+dy*dy<near*near)a*=sp_clamp(1-(near-sqrtf(dx*dx+dy*dy))*2.f/o->r,0,1);
   }
+  const float off=fmaxf(o->loose,0),lean=sp_deep_lean(o->y)*sp_deep_room(o->x,sp_deep_path(o->y))*sp_smooth(off);
+  sp_deep_shape h=sp_deep_shape_of(k,now,o->r,0,o->loose<0?.12f:.5f*sp_smooth(off*4.f)*expf(-1.6f*off),lean);
+  sp_deep_put(o->x,o->y,o->r,a,&h,SP_DEEP_SUN_X,SP_DEEP_SUN_Y);
  }
- /* They make room, or their rims tangle: from the oldest on, each is pushed clear of the session bubbles already noted
-  * and of the older ones, as far as those are visible, so a bubble that appears or fades moves its neighbours gently. */
- const int noted=sp_deep_sprite_n;
- for(int i=n-1;i>=0;i--){
-  sp_deep_fizzle*b=&f[i];
-  for(int j=0;j<noted;j++){
-   const sp_deep_sprite*o=&sp_deep_sprites[j];
-   float dx=b->x-o->cx,dy=b->y-o->cy,want=(b->r+o->R)*1.12f+2,d2=dx*dx+dy*dy;
-   if(d2>=want*want)continue;
-   if(d2<.25f){dx=b->k&1?1.f:-1.f;dy=0;d2=1;}
-   float d=sqrtf(d2),push=(want-d)*o->amp/d;b->x+=dx*push;b->y+=dy*push;
-  }
-  for(int j=n-1;j>i;j--){
-   const sp_deep_fizzle*o=&f[j];float dx=b->x-o->x,dy=b->y-o->y,want=(b->r+o->r)*1.22f+2,d2=dx*dx+dy*dy;
-   if(d2>=want*want)continue;
-   if(d2<.25f){dx=b->k&1?1.f:-1.f;dy=0;d2=1;}
-   float d=sqrtf(d2),push=(want-d)*o->a/d;b->x+=dx*push;b->y+=dy*push*.6f;
-  }
-  for(int j=0;j<noted;j++){                                           /* no room left between two sessions: it fades */
-   const sp_deep_sprite*o=&sp_deep_sprites[j];
-   float dx=b->x-o->cx,dy=b->y-o->cy,near=b->r+o->R;
-   if(dx*dx+dy*dy<near*near)b->a*=sp_clamp(1-(near-sqrtf(dx*dx+dy*dy))*2.f/b->r,0,1);
-  }
-  sp_deep_shape h=sp_deep_shape_of(b->k,now,b->r,b->soft,b->shake,b->lean);
-  sp_deep_put(b->x,b->y,b->r,b->a,&h,SP_DEEP_SUN_X,SP_DEEP_SUN_Y);
- }
- return n;
 }
 /* Where a session's bubble is drawn now: its slow sway on top of the stepped position. The stream runs out over the
  * right edge, as it does in the footage; idle ones stay whole. */
@@ -745,9 +675,9 @@ static inline float sp_deep_softness(const sp_deep_bubble*b){return (1-b->work)*
 /* Every bubble of the frame, noted down for sp_deep_compose or sp_deep_over. */
 static inline void sp_deep_bubbles(const sparkles_state*s,float now){
  sp_deep_bubbles_init();sp_deep_sprite_n=0;
- float crowd=sp_deep_crowd(s->bubble_count);sp_deep_held held[SP_PRESSES];sp_deep_block own[SP_PRESSES];int owns=0;
- sp_deep_catch(s,now);const int holds=sp_deep_hold(s,now,held);
- for(int j=0;j<holds;j++)if(held[j].a>.3f)own[owns++]=(sp_deep_block){held[j].x,held[j].y,held[j].r*1.18f+3};
+ float crowd=sp_deep_crowd(s->bubble_count);sp_deep_block own[SP_DEEP_BLOCKS-1];int owns=0;   /* one place is for a session in the hand */
+ sp_deep_catch(s,now);sp_own_step(s,now,sp_deep_taken,sp_deep_drift);
+ for(unsigned i=sp_own_n;i-->0&&owns<SP_DEEP_BLOCKS-1;){const sp_own*o=&sp_owns[i];if(sp_own_large(o)&&sp_own_alpha(o)>.3f)own[owns++]=(sp_deep_block){o->x,o->y,o->r*1.18f+3};}
  sp_deep_move(s->bubble_ids,s->bubble_idle,s->bubble_count,now,crowd,s,own,owns);
  const float fx=(s->touch_x+1)*.5f*(SPARKLES_W-1),fy=(s->touch_y+1)*.5f*(SPARKLES_H-1);
  for(unsigned i=0;i<sp_deep_n;i++){
@@ -758,9 +688,5 @@ static inline void sp_deep_bubbles(const sparkles_state*s,float now){
   sp_deep_shape h=sp_deep_shape_of(b->form,now,r,sp_deep_softness(b)*(1-b->swell),shake,sp_deep_lean(b->y)*b->work);
   sp_deep_put(x,y,r,a,&h,SP_DEEP_SUN_X,SP_DEEP_SUN_Y);b->sx=x;b->sy=y;b->sr=r;
  }
- for(int j=0;j<holds;j++){
-  const sp_deep_held*o=&held[j];sp_deep_shape h=sp_deep_shape_of(o->k,now,o->r,0,o->shake,o->lean);
-  sp_deep_put(o->x,o->y,o->r,o->a,&h,SP_DEEP_SUN_X,SP_DEEP_SUN_Y);
- }
- sp_deep_fizz(s,now);
+ sp_deep_owns(now);
 }
