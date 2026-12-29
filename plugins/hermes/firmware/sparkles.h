@@ -34,6 +34,10 @@
 #define SP_TRAIL_MAX 64
 #define SP_TRAIL_LIFE 1.15f
 typedef struct {float x,y,born;} sp_trail_particle;
+/* A press, in panel px and scene seconds: where the finger is (or let go), when it came down and when it left (<0 = still
+ * down). The last few are kept, so what a press lets go can outlive it. */
+typedef struct {float x,y,born,up;} sp_press;
+#define SP_PRESSES 3
 /* reach: seconds the finger has been down in this press (hold OR move); widens the generation area
  * and is NOT reset by re-anchoring, only by a fresh press. 0 for synthetic/test states. */
 /* style: the Sparkles-page swipe style 0..SP_STYLES-1 (0 = the original sea, zero-init). style_from +
@@ -45,6 +49,7 @@ typedef struct {float time,x,y,strength,touch_x,touch_y,theme,gradient,contact_s
   * (home_render.h), so they point into that frame's live_state. idle[i] = open but not working. */
  const uint64_t*bubble_ids;const uint8_t*bubble_idle;unsigned bubble_count;
  float time_rest;                 /* seconds not yet in `time` (sparkles_advance) */
+ sp_press press[SP_PRESSES];unsigned press_n;int pressed;   /* the newest is press[(press_n-1)%SP_PRESSES] */
 } sparkles_state;
 typedef struct {float distance,x,y; unsigned steps;} sparkles_ray;
 typedef struct {float x,y,z;} sp_v3;
@@ -144,6 +149,12 @@ static inline void sparkles_advance(sparkles_state*s,float dt,float x,float y,in
  float k=1.f-expf(-dt*5.f);if(dt==0 && down)k=1;
  s->x+=(sp_clamp(down?x:0,-1,1)-s->x)*k;s->y+=(sp_clamp(down?y:0,-1,1)-s->y)*k;
  if(down){s->touch_x=sp_clamp(x,-1,1);s->touch_y=sp_clamp(y,-1,1);}
+ if(down){
+  float px=(s->touch_x+1)*.5f*(SPARKLES_W-1),py=(s->touch_y+1)*.5f*(SPARKLES_H-1);
+  if(!s->pressed||!s->press_n)s->press[s->press_n++%SP_PRESSES]=(sp_press){px,py,s->time,-1};
+  else{sp_press*p=&s->press[(s->press_n-1)%SP_PRESSES];float f=1-expf(-dt*14.f);p->x+=(px-p->x)*f;p->y+=(py-p->y)*f;}   /* follows, a little behind */
+ }else if(s->pressed&&s->press_n)s->press[(s->press_n-1)%SP_PRESSES].up=s->time;
+ s->pressed=down!=0;
  /* Keep the last contact fixed while its glints fade after up/cancel. */
  s->strength=down?1:s->strength*expf(-dt*2.8f);
  /* Held-duration accumulator: grows only while the finger is down; frozen on
