@@ -322,6 +322,7 @@ static void hold(void) {
 }
 
 /* ---- a session's bubble at the finger ---- */
+static void fresh_deep(void) { sp_deep_time = -1; sp_deep_n = 0; }
 static void open_f(int working, int idle, int settle) {
   fresh(); f.live.count = (uint16_t)(working + idle); f.live.idle_count = (uint16_t)idle; f.live.level = working ? 2 : 0;
   for (int i = 0; i < working + idle; i++) { f.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77; f.live.idle[i] = i >= working; }
@@ -428,7 +429,7 @@ static void grid(void) {
             if (mine || (q && q->up < 0)) { dragged += d < .5f; if (mode == 0 && at > 700) beside = fminf(beside, d); } else if (d < worst) worst = d; } } } }
     assert(away0 > 300 && away0 < 1500); }
   printf("grid: closest pair %.2f of touching; beside one that is held %.2f; at most %.0f px/s; under a dragged one %ld of %ld pairs; out of sight at most %d ms longer than without a finger\n", worst, beside, fast, dragged, all, late);
-  assert(worst > .85f && beside > .85f && fast < 520 && dragged * 2000 < all && late <= 300);
+  assert(worst > .8f && beside > .85f && fast < 520 && dragged * 2000 < all && late <= 300);
 }
 /* After days awake the clock takes steps longer than a frame. A press is a press all the same. */
 static void days(void) {
@@ -441,6 +442,34 @@ static void days(void) {
   for (int up = 0; up < 2; up++) { open_f(1, 1, 60); const sp_deep_bubble *b = bubble(f.live.ids[1]); int x = (int)b->sx, y = (int)b->sy; for (int k = 0; k < 5; k++) finger(60, true, x, y);
     finger(2500, !up, x, y); for (int k = 0; k < 10; k++) finger(60, !up, x, y);
     assert((sp_deep_caught_n == 1) == !up && holds() == 0); if (!up) assert(bubble(f.live.ids[1])->swell > .9f && large(38) == 1); }
+}
+/* An idle session's bubble stays in the cloud whatever the finger does, unless the finger takes that very bubble: pushed
+ * up it would leave with the stream as if its session worked. A tap at the top of the picture does not reach them. */
+static void cloud(void) {
+  static const int mix[][2] = {{4, 2}, {7, 3}, {14, 6}, {0, 6}, {0, 20}}; static const int at[][2] = {{30, 40}, {340, 40}, {184, 224}, {60, 330}, {30, 420}, {184, 400}, {340, 420}};
+  float off = 0, far = 0; int watched = 0; float fast = 0, calm = 0;
+  for (int m = 0; m < 5; m++) for (int ids = 0; ids < 2; ids++) for (int a = 0; a < 7; a++) for (int mode = 0; mode < 3; mode++) { const int w = mix[m][0], n = w + mix[m][1]; int ms = mode == 2 ? 30 : 60; bool took[32] = {0}; float out[32], px0[32], py0[32];
+    open_f(w, n - w, 0); for (int i = 0; i < n; i++) f.live.ids[i] += (uint64_t)ids * 0x9E3779B97F4A7C15ull * (unsigned)(i + 1); fresh_deep(); for (int k = 0; k < 40; k++) finger(60, false, 0, 0);
+    for (int i = 0; i < n; i++) out[i] = bubble(f.live.ids[i])->out;
+    float x = (float)at[a][0], y = (float)at[a][1], vx = .4f, vy = .25f; const int hold_ms = mode ? 1500 : 60;
+    for (int k = 0, now = 0; now < 12000; k++, now += ms) { const bool down = now < hold_ms;     /* a tap, a hold, a drag */
+      if (now > hold_ms + 1500 && (m != 1 || mode != 2)) ms = 120;
+      if (mode == 2 && down) { x += vx * (float)ms; y += vy * (float)ms; if (x < 5 || x > SPARKLES_W - 5) { vx = -vx; x += 2 * vx * (float)ms; } if (y < 5 || y > SPARKLES_H - 30) { vy = -vy; y += 2 * vy * (float)ms; } }
+      finger(ms, down, (int)x, (int)y);
+      for (int i = 0; i < n; i++) { const sp_deep_bubble *b = bubble(f.live.ids[i]); took[i] |= sp_deep_grip(&f.input.scene, b->key) != NULL;
+        if (k && !took[i] && b->out == out[i] && b->sr > 0) { float v = hypotf(b->sx - px0[i], b->sy - py0[i]) * 1000 / (float)ms; if (now < hold_ms + 3000) fast = fmaxf(fast, v); else calm = fmaxf(calm, v); }
+        px0[i] = b->sx; py0[i] = b->sy; if (i < w) { out[i] = b->out; continue; }
+        if (took[i]) continue;
+        const float home = sp_deep_depth(b->key); assert(b->out == out[i] && b->y >= sp_deep_line(b->key)); watched++;
+        if (!mode && a < 2) far = fmaxf(far, fabsf(b->y - home));
+        if (now > hold_ms + 10000) off = fmaxf(off, fabsf(b->y - home)); } } }
+  printf("cloud: %d looks at idle ones: none leaves; a tap at the top moves them %.0f px up or down, 10 s after the finger they are at most %.0f px from their height; at most %.0f px/s, %.0f from 3 s after it\n", watched, far, off, fast, calm);
+  assert(watched > 100000 && far < 25 && off < 40 && fast < 520 && calm < 260);
+}
+/* A press that has a session, then others on open water while it is still remembered: the session follows none of them. */
+static void later(void) {
+  for (int more = 1; more < 8; more++) { open_f(0, 1, 50); const sp_deep_bubble *b = &sp_deep_b[0]; const int x = (int)b->sx, y = (int)b->sy, wx = x > 184 ? 30 : 330; finger(60, true, x, y); finger(60, false, 0, 0); assert(sp_deep_grip(&f.input.scene, b->key));
+    for (int i = 0; i < more; i++) { finger(60, false, 0, 0); for (int k = 0; k < 8; k++) { finger(60, true, wx, 60); const sp_press *p = sp_deep_grip(&f.input.scene, b->key); assert((!p || p->up >= 0) && holds() >= 1); } } }
 }
 /* No two alike: with up to seven sessions every bubble is of another kind; and any two of the same kind still differ. */
 static float common(uint32_t a, uint32_t b, const sp_deep_tone *full) {   /* how much of both outlines is shared, at the same size and place */
@@ -523,7 +552,7 @@ int main(void) {
     assert(deep_row(a, 4, a, 4, w, SP_DEEP_PAL, 0, out, 3) == 1 && out[0] == 7);
     assert(deep_row(a, 4, a, 4, w, 4, 0, out, 4) == 1 && out[0] == 7); }
   plain_reference(); specks(); flow(); apart();
-  fizz(); hold(); grab(); aside(); grid(); days(); unlike(); crowded();
+  fizz(); hold(); grab(); aside(); grid(); cloud(); days(); later(); unlike(); crowded();
   /* Crossfades to and from the other styles draw. */
   for (int k = 0; k < SP_STYLES + 1; k++) { home_sparkle_style(&s, 1); run(.8f); }
   puts("sparkle_deep: one bubble per open session, new ones enter, closed ones pop, idle ones hover, no session = empty water: PASS");

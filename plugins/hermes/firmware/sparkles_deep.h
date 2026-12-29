@@ -277,7 +277,8 @@ static inline float sp_deep_size(const sp_deep_bubble*b,float now,float crowd){
 }
 /* 1 = it goes with the stream, 0 = it floats in the cloud. Bubbles do not sink: one whose session goes idle high up
  * leaves with the stream and is in the cloud again. */
-static inline float sp_deep_going(const sp_deep_bubble*b){return b->y<sp_deep_depth(b->key)-SPARKLES_H*.12f?1.f:b->work;}
+static inline float sp_deep_line(uint32_t k){return sp_deep_depth(k)-SPARKLES_H*.12f;}   /* above this it goes, whatever its session does */
+static inline float sp_deep_going(const sp_deep_bubble*b){return b->y<sp_deep_line(b->key)?1.f:b->work;}
 /* The kinds of outline (sp_deep_shape_of), and which one a seed gives. */
 enum {SP_DEEP_CAP,SP_DEEP_DOME,SP_DEEP_BEAN,SP_DEEP_BALL,SP_DEEP_OVAL,SP_DEEP_DISC,SP_DEEP_PEAR,SP_DEEP_KINDS};
 static inline int sp_deep_kind(uint32_t k){
@@ -344,6 +345,8 @@ static inline void sp_deep_aside(float*x,float*y,float low){
 typedef struct {float x,y,r;} sp_deep_block;   /* what the sessions make room for */
 #define SP_DEEP_BLOCKS 4
 #define SP_DEEP_HURRY 320.f      /* px/s: how fast they do */
+#define SP_DEEP_EASY 120.f       /* and on their way back, once it is gone */
+#define SP_DEEP_NEAR 40.f        /* px from the finger's bubble: they give way in every direction */
 #define SP_DEEP_BACK 6.f         /* seconds until they are back where they were */
 #define SP_DEEP_LEAVE 1.8f       /* radii/s more for one that is mostly over the edge: small ones have less to go */
 typedef struct {float lo,hi,top,low;} sp_deep_box;   /* where a push may take a bubble */
@@ -368,16 +371,21 @@ static inline void sp_deep_yield(float*x,float*y,const sp_deep_block*o,float rea
  }
  *x=px;*y=py;sp_deep_inside(x,y,w);
 }
-/* The bubbles apart from each other, all of them once. firm: the one with the finger, which gives no way, and those
- * that are leaving. */
-static inline bool sp_deep_apart(float*x,float*y,const float*reach,const uint8_t*firm,const sp_deep_box*box){
+/* The bubbles apart from each other, all of them once. how: SP_DEEP_FIRM gives no way: the one with the finger, and
+ * those that are leaving. SP_DEEP_LOOSE is close to the finger and goes wherever there is room. Elsewhere one that
+ * travels passes one that floats in the cloud sideways, and does not take it along; two alike also go up or down. */
+enum {SP_DEEP_OWN_WAY,SP_DEEP_LOOSE,SP_DEEP_FIRM};
+static inline bool sp_deep_apart(float*x,float*y,const float*reach,const uint8_t*how,const sp_deep_box*box){
  bool moved=false;
  for(unsigned i=0;i<sp_deep_n;i++)for(unsigned j=i+1;j<sp_deep_n;j++){
   float dx=x[j]-x[i],dy=y[j]-y[i],want=reach[i]+reach[j];
-  if(dy>want||dy<-want||dx>want||dx<-want||dx*dx+dy*dy>=want*want||firm[i]||firm[j])continue;
-  float l=sqrtf(dx*dx+dy*dy),push=want-l+.5f;if(l<1){dx=sp_deep_b[i].key<sp_deep_b[j].key?1:-1;dy=0;l=1;}
-  float a=reach[i]*reach[i],b=reach[j]*reach[j],part=push*b/(a+b)/l,rest=push*a/(a+b)/l;   /* the smaller one goes farther */
-  x[i]-=dx*part;y[i]-=dy*part;x[j]+=dx*rest;y[j]+=dy*rest;sp_deep_inside(&x[i],&y[i],&box[i]);sp_deep_inside(&x[j],&y[j],&box[j]);moved=true;
+  if(dy>want||dy<-want||dx>want||dx<-want||dx*dx+dy*dy>=want*want||how[i]==SP_DEEP_FIRM||how[j]==SP_DEEP_FIRM)continue;
+  const float both=how[i]||how[j]?1:1-fabsf(sp_deep_b[i].work-sp_deep_b[j].work),way=dx<0||(dx==0&&sp_deep_b[i].key<sp_deep_b[j].key)?-1:1;
+  float l=sqrtf(dx*dx+dy*dy);if(l<1){dx=way;dy=0;l=1;}
+  const float flat=(sqrtf(want*want-dy*dy)-fabsf(dx)+.5f)*way*(1-both),push=(want-l+.5f)*both/l;
+  const float a=reach[i]*reach[i],b=reach[j]*reach[j],part=b/(a+b),rest=1-part;   /* the smaller one goes farther */
+  x[i]-=(dx*push+flat)*part;y[i]-=dy*push*part;x[j]+=(dx*push+flat)*rest;y[j]+=dy*push*rest;
+  sp_deep_inside(&x[i],&y[i],&box[i]);sp_deep_inside(&x[j],&y[j],&box[j]);moved=true;
  }
  return moved;
 }
@@ -387,21 +395,24 @@ static inline void sp_deep_pace(float*x,float*y,float most){          /* no fart
   if(far>most){x[i]=b->x+dx*most/far;y[i]=b->y+dy*most/far;}
  }
 }
-static inline void sp_deep_settle(const sp_deep_block*block,int blocks,const uint8_t*firm,const float*reach,float now,float crowd,float dt){
+static inline void sp_deep_settle(const sp_deep_block*block,int blocks,uint8_t*how,const float*reach,float now,float crowd,float dt){
  static float x[SP_DEEP_MAX],y[SP_DEEP_MAX];static sp_deep_box box[SP_DEEP_MAX];const int passes=sp_deep_n>40?2:8;
  for(unsigned i=0;i<sp_deep_n;i++){                                   /* what is over an edge on its own way may stay there */
   const sp_deep_bubble*b=&sp_deep_b[i];const float r=sp_deep_size(b,now,crowd),edge=r*1.36f+3;
   x[i]=b->x;y[i]=b->y;box[i]=(sp_deep_box){fminf(edge,b->x),fmaxf(SPARKLES_W-edge,b->x),fminf(r*.95f+4,b->y),fmaxf(SPARKLES_H-r*.8f,b->y)};
+  /* One that floats in the cloud stays there: pushed higher up it would leave with the stream. */
+  if(sp_deep_going(b)<.5f)box[i].top=fmaxf(box[i].top,fminf(b->y,sp_deep_line(b->key)+2));
+  for(int k=0;k<blocks&&!how[i];k++){float dx=b->x-block[k].x,dy=b->y-block[k].y,d=reach[i]+block[k].r+SP_DEEP_NEAR;if(dx*dx+dy*dy<d*d)how[i]=SP_DEEP_LOOSE;}
  }
  for(int pass=0;pass<passes;pass++){
-  for(unsigned i=0;i<sp_deep_n;i++)if(!firm[i])for(int k=0;k<blocks;k++)sp_deep_yield(&x[i],&y[i],&block[k],reach[i],&box[i],sp_deep_b[i].key&1);
-  if(!sp_deep_apart(x,y,reach,firm,box))break;
+  for(unsigned i=0;i<sp_deep_n;i++)if(how[i]!=SP_DEEP_FIRM)for(int k=0;k<blocks;k++)sp_deep_yield(&x[i],&y[i],&block[k],reach[i],&box[i],sp_deep_b[i].key&1);
+  if(!sp_deep_apart(x,y,reach,how,box))break;
  }
  /* All at the same pace they would meet on the way: apart again, and those in front a little faster. */
- sp_deep_pace(x,y,SP_DEEP_HURRY*dt);
- for(int pass=0;pass<passes&&sp_deep_apart(x,y,reach,firm,box);pass++){}
- sp_deep_pace(x,y,SP_DEEP_HURRY*1.5f*dt);
- for(unsigned i=0;i<sp_deep_n;i++)if(!firm[i]){sp_deep_b[i].x=x[i];sp_deep_b[i].y=y[i];}
+ const float most=(blocks?SP_DEEP_HURRY:SP_DEEP_EASY)*dt;sp_deep_pace(x,y,most);
+ for(int pass=0;pass<passes&&sp_deep_apart(x,y,reach,how,box);pass++){}
+ sp_deep_pace(x,y,most*1.5f);
+ for(unsigned i=0;i<sp_deep_n;i++)if(how[i]!=SP_DEEP_FIRM){sp_deep_b[i].x=x[i];sp_deep_b[i].y=y[i];}
 }
 /* Match the bubbles to the open sessions, then move them by the time that passed. s: whose presses hold bubbles (NULL:
  * none, the Home tile); blocks: the finger's own bubbles. */
@@ -429,7 +440,7 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
   if(want>b->want&&b->y>SPARKLES_H*.3f)b->kick=now;       /* not one that is about to leave the picture */
   b->want=want;b->gone=-1;b->work+=(want-b->work)*(1-expf(-dt*1.8f));
  }
- sp_deep_block block[SP_DEEP_BLOCKS];int blocks=0;static uint8_t firm[SP_DEEP_MAX];bool tight=owns>0;   /* tight: something large is at the finger or was just now */
+ sp_deep_block block[SP_DEEP_BLOCKS];int blocks=0;static uint8_t how[SP_DEEP_MAX];bool tight=owns>0;   /* tight: something large is at the finger or was just now */
  for(int i=0;i<owns&&blocks<SP_DEEP_BLOCKS;i++)block[blocks++]=own[i];
  unsigned keep=0;float level=0;
  for(unsigned i=0;i<sp_deep_n;i++){
@@ -464,7 +475,7 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
   }
   float here=(b.gone>=0?1-b.gone*(1.f/SP_DEEP_POP):1.f)*sp_smooth((now-b.born)*(1.f/1.5f))*(.30f+.70f*b.work);
   if(here>level)level=here;
-  firm[keep]=down||off;tight|=p&&b.swell>.02f;
+  how[keep]=down||off?SP_DEEP_FIRM:SP_DEEP_OWN_WAY;tight|=p&&b.swell>.02f;
   if(down&&blocks<SP_DEEP_BLOCKS)block[blocks++]=(sp_deep_block){b.x,b.y,sp_deep_size(&b,now,crowd)*1.20f+3};
   sp_deep_b[keep++]=b;
  }
@@ -475,7 +486,7 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
  for(unsigned i=0;i<sp_deep_n;i++)reach[i]=sp_deep_size(&sp_deep_b[i],now,crowd)*1.20f+2*crowd;
  static float calm;                                                     /* what was pushed aside also keeps clear on its way back */
  if(tight||fresh)calm=fresh?now:now+SP_DEEP_BACK;
- if(now<calm){sp_deep_settle(block,blocks,firm,reach,now,crowd,dt);return;}
+ if(now<calm){sp_deep_settle(block,blocks,how,reach,now,crowd,dt);return;}
  const float ease=sp_clamp(dt*3.f,0,.5f);
  for(int pass=0;pass<(fresh?12:1);pass++)for(unsigned i=0;i<sp_deep_n;i++)for(unsigned j=i+1;j<sp_deep_n;j++){
   sp_deep_bubble*a=&sp_deep_b[i],*b=&sp_deep_b[j];float dy=b->y-a->y,dx=b->x-a->x;
