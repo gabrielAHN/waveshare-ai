@@ -76,7 +76,7 @@ static bool erase_hotspot(void*ctx){
  (void)ctx;if(!storage_ready)return false;
  esp_err_t e=nvs_erase_key(nvs,"hotspot");return (e==ESP_OK||e==ESP_ERR_NVS_NOT_FOUND)&&nvs_commit(nvs)==ESP_OK;
 }
-/* What drives the Sparkles (sparkle_source.h): 0 off, 1 Hermes sessions, 2 Home Assistant. -1 = absent or
+/* What drives the Sparkles (sparkle_source.h): 0 off, 1 Hermes sessions, 2 Home Assistant.
  * -2 = absent, -1 = unreadable (sparkle_mode_decode treats both and any unknown value as Hermes). */
 static int load_session_toggle(void){
  if(!storage_ready)return -1;

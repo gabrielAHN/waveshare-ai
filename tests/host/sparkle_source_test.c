@@ -257,6 +257,8 @@ static void polling(void) {
   s.sensors.fails = 1;
   assert(!sparkle_sensors_due(&s.sensors, 100 * S1 + SENSORS_RETRY_US - 1) && sparkle_sensors_due(&s.sensors, 100 * S1 + SENSORS_RETRY_US));
   assert(SENSORS_POLL_US == 10 * S1);
+  s.sensors.http = 409;                                       /* refused: no sign-in at the bridge */
+  assert(!sparkle_sensors_due(&s.sensors, 100 * S1 + 59 * S1) && sparkle_sensors_due(&s.sensors, 100 * S1 + 60 * S1));
 }
 
 /* Hermes session frame with the very entries the readings make (ids, idle flags, level, unknown provider). */

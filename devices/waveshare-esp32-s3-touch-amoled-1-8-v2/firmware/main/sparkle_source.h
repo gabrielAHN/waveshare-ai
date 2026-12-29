@@ -52,8 +52,9 @@ static inline void sparkle_from_sensors(live_state*out,const sensors_view*v,int6
  out->level=off?(uint8_t)((bad?3:1)+(off>1)):0;
 }
 /* Reading the sensors for the Sparkles (not the Sensor page): every 10 s, every 5 s after a failure, and at once
- * when there is no attempt yet. No quicker reopen poll: swiping between Home and Sparkles never adds requests. */
+ * when there is no attempt yet. A refusal (409: no sign-in at the bridge) is no hiccup: once a minute, like its sign-in
+ * status. No quicker reopen poll: swiping between Home and Sparkles never adds requests. */
 static inline bool sparkle_sensors_due(const sensors_view*v,int64_t now_us){
  if(!v->attempts)return true;
- return now_us-v->attempt_us>=(v->fails?SENSORS_RETRY_US:SENSORS_POLL_US);
+ return now_us-v->attempt_us>=(v->http==409?60000000LL:v->fails?SENSORS_RETRY_US:SENSORS_POLL_US);
 }
