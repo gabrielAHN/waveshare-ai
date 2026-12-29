@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "ask_move.h"     /* how the chat leaves and the next one comes */
 #include "orbs.h"
 #include "voice_wire.h"
 #include "ask_controls.h"  /* the control row, the settings sheet (ask_prefs.h: the choice and its commands) */
@@ -32,6 +33,8 @@ typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, 
 #define HELPER_BOT_SCALE 1.1f
 #define HELPER_BOT_TEXT_Y 306     /* welcome layout: status / hint / why-disabled text under the bot */
 #define HELPER_BOT_SLOP 8         /* fingertip margin around the graphic's box */
+#define HELPER_GLOW_R 86.f        /* listening: how far the light round him reaches while you are quiet (orbs.h), ... */
+#define HELPER_GLOW_UP 8.f        /* ... and how far above his body centre its middle is */
 #define HELPER_TRANSCRIPT_Y 86
 #define HELPER_TRANSCRIPT_LINES 3
 #define HELPER_REPLY_Y 330
@@ -53,16 +56,22 @@ typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, 
 #define HELPER_USER_COLS 30
 #define HELPER_BOT_COLS 34
 #define HELPER_WRAP_MAX 64
-#define HELPER_WAVE 22
 #define HELPER_REVEAL_CPS 70.f
 #define HELPER_MIN_US (400LL * 1000)
 /* Gesture disambiguation on the Ask page: a press on the bot that stays within HELPER_ARM_SLOP px
- * starts recording after HELPER_ARM_US; horizontal travel > HELPER_SWIPE_PX before release is a
- * bot swipe (never a recording). At the first/last bot a swipe only nudges (rubber band). */
+ * starts recording after HELPER_ARM_US. A drag never records; its first px settle what it is:
+ *  - sideways: another bot (let go past HELPER_SWIPE_PX), the last one followed by the first. With only
+ *    one bot on the page it just gives a little (rubber band);
+ *  - down, from the top of the page or where nothing older is left to read: a new chat (let go past
+ *    HELPER_DOWN_PX);
+ *  - up or down in a longer chat: reading back. What the page does then: ask_move.h. */
 #define HELPER_ARM_US (400LL * 1000)
 #define HELPER_ARM_SLOP 12
 #define HELPER_SWIPE_PX 40
 #define HELPER_NUDGE_PX 44
+#define HELPER_DOWN_PX 110
+#define HELPER_SINK_Y (ASK_ROW_CY - ASK_GLOW_R)   /* a chat that comes down is gone here, just above the mic, ... */
+#define HELPER_SINK_H 56                          /* ... and fades over this much */
 #define HELPER_BOTS 3
 /* Bot pill + page dots at the top of the page; chat bubbles never paint above HELPER_CHAT_CLIP. */
 #define HELPER_PILL_Y 10
@@ -70,17 +79,12 @@ typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, 
 #define HELPER_DOTS_Y 46
 #define HELPER_CHAT_CLIP 60
 #define HELPER_MAX_US (15LL * 1000 * 1000)
-/* Conversation: earlier turns of the current Hermes session stay on screen (scroll with a vertical
- * drag in the chat). Pulling the newest message up past HELPER_NEW_PX and releasing starts a new
- * session (the next hold sends session.new). The log keeps the newest turns that fit. */
+/* Conversation: earlier turns of the current Hermes session stay on screen (scroll with a vertical drag in
+ * the chat); after a new chat the next hold sends session.new. The log keeps the newest turns that fit. */
 #define HELPER_LOG_MAX 4096
 #define HELPER_SCROLL_SLOP 14
-#define HELPER_NEW_PX 72
-#define HELPER_PULL_MAX 110
-/* Top swipe: a drag that starts in the top band (above the chat: the bot pill and dots) and comes down
- * to the centre starts a new session on the current bot (user rule 2026-09-29). */
+/* A drag that starts in the top band (the bot's name and the dots) always pulls down a new chat. */
 #define HELPER_TOP_BAND 72
-#define HELPER_TOP_NEW_Y 190
 enum { HELPER_CMD_PRESS = 1, HELPER_CMD_RELEASE = 2, HELPER_CMD_STOP = 3 };
 enum { HELPER_SWIPE_NEXT = 1, HELPER_SWIPE_PREV = 2 };
 
@@ -147,14 +151,14 @@ typedef struct {
   bool chat;              /* a command was sent: chat layout (sticky until a cancelled empty hold) */
   float user_in, bot_in;  /* 0..1 entrance progress of the user / reply bubbles */
   float reveal;           /* reply characters revealed so far (typewriter) */
-  float wave_t;
-  unsigned char wave[HELPER_WAVE]; /* recent mic levels 0..250 for the listening waveform */
   int64_t press_us, stamp_us;
   unsigned level_milli;
   char id[33];
   char transcript[VOICE_TRANSCRIPT_MAX + 1];
   char reply[VOICE_TEXT_MAX + 1];
   char note[48];
+  float note_s;           /* > 0: the note goes away by itself in this many seconds */
+  float room, loud;       /* this hold's quietest and loudest readings (helper_voice) */
   orbs_motion orbs;
   /* Bots: selected index, how many exist, why the selected bot's mic is disabled (bots_reason,
    * refreshed by the page owner; 0 = enabled), per-bot memory, and bot_save = persist selection. */
@@ -164,19 +168,18 @@ typedef struct {
   bool bot_save;
   helper_memo memo[HELPER_BOTS];
   /* Conversation: cont = the next command continues this bot's Hermes session (false = "new": at
-   * boot and after a swipe-up); log = earlier turns; scroll = px scrolled back from the newest
-   * message (>= 0) while pull = px the newest was pulled up (swipe-up for a new chat);
+   * boot and after a pull down); log = earlier turns; scroll = px scrolled back from the newest message;
    * scroll_max = the renderer's last measured limit (owner writes it back after a paint). */
   bool cont, scrolling;
   helper_log log;
-  int scroll, scroll0, pull, scroll_max;
-  bool top_pull;         /* a press that started in the top band (possible top swipe) */
-  /* Gesture: armed = finger on the mic, not yet recording; swiping = horizontal drag between bots.
-   * slide = horizontal offset (px) of the page content; eases back to 0 (slide-in / spring-back). */
-  bool touching, armed, swiping;
-  int tx0, ty0, tdx;
+  int scroll, scroll0, scroll_max;
+  /* Gesture: armed = finger on the mic, not yet recording; swiping = dragged sideways (another bot),
+   * pulling = dragged down (a new chat). move = where the chat is on its way, to = the bot that comes. */
+  bool touching, armed, swiping, pulling;
+  int tx0, ty0, tdx, tdy;
   int64_t t0;
-  float slide;
+  ask_move move;
+  int to;
   /* Bot mood clock: seconds the page has shown the current state (bot_art.h: a happy face right after
    * a reply, sad X eyes right after an error, then calmer faces). */
   helper_state mood_state;
@@ -236,6 +239,15 @@ static inline void helper_note(helper_view *h, const char *text) {
   if (n >= sizeof h->note) n = sizeof h->note - 1;
   memcpy(h->note, text, n);
   h->note[n] = 0;
+  h->note_s = 0;
+}
+/* A word that goes away by itself. */
+#define HELPER_HINT_S 2.6f
+static inline void helper_hint(helper_view *h, const char *text) { helper_note(h, text); h->note_s = HELPER_HINT_S; }
+/* The voice while he listens (0..1, already smooth); the light, the mic and Kotaro all follow this one. */
+static inline float helper_level(const helper_view *h) {
+  float v = h->state == HV_LISTENING ? h->orbs.level : 0;
+  return v < 0 ? 0 : (v > 1 ? 1 : v);
 }
 /* Kotaro's reactions (helper_kotaro): a quick tap on him (not when it woke him), a command sent. */
 static inline void helper_kotaro_tap(helper_view *h) {
@@ -270,7 +282,7 @@ static inline bool helper_has_history(const helper_view *h) { return h->log.used
 static inline void helper_press(helper_view *h, int64_t now) {
   if (!helper_can_record(h) || h->block) return;  /* no quota / sign-in / unavailable provider: mic disabled */
   helper_archive(h);  /* the last answer stays on screen as history; this turn continues the chat */
-  h->scroll = h->pull = 0;
+  h->scroll = 0;
   h->scrolling = false;
   h->state = HV_LISTENING;
   h->holding = true;
@@ -278,9 +290,9 @@ static inline void helper_press(helper_view *h, int64_t now) {
   h->want_record = true;
   h->want_send = h->want_cancel = h->want_stop = false;
   h->level_milli = 0;
+  h->room = h->loud = h->note_s = 0;
   h->id[0] = h->transcript[0] = h->reply[0] = h->note[0] = 0;
   h->user_in = h->bot_in = h->reveal = 0;
-  memset(h->wave, 0, sizeof h->wave);
   ask_steps_clear(&h->steps);
 }
 
@@ -313,9 +325,16 @@ static inline void helper_stop(helper_view *h) {
   h->want_stop = true;
 }
 
+/* The finger is gone, or this touch is not the page's any more: what it dragged goes back. */
+static inline void helper_let_go(helper_view *h) {
+  h->touching = h->armed = h->swiping = h->pulling = h->scrolling = false;
+  if (h->move.phase == ASK_DRAG) ask_move_back(&h->move);
+}
+static inline void helper_settle(helper_view *h);
 static inline void helper_leave(helper_view *h) {
-  h->touching = h->armed = h->swiping = h->scrolling = false;
-  h->pull = 0;
+  helper_settle(h);
+  helper_let_go(h);
+  h->move = (ask_move){0};
   ask_sheet_close(&h->ask);
   if (h->state == HV_LISTENING) {
     h->state = HV_IDLE;
@@ -330,6 +349,12 @@ static inline bool helper_bot_shown(const helper_view *h, int i) { return i >= 0
 /* The next bot that shows from the selected one in direction dir (+1 / -1), or -1. */
 static inline int helper_next_bot(const helper_view *h, int dir) {
   for (int i = h->bot + dir; i >= 0 && i < helper_nbots(h); i += dir) if (helper_bot_shown(h, i)) return i;
+  return -1;
+}
+/* The bot a swipe brings: the next one that shows, and after the last one the first again; -1 = there is no other. */
+static inline int helper_turn_bot(const helper_view *h, int dir) {
+  const int n = helper_nbots(h);
+  for (int k = 1; k < n; k++) { int i = ((h->bot + dir * k) % n + n) % n; if (helper_bot_shown(h, i)) return i; }
   return -1;
 }
 /* Switching bots only between commands: never while listening, sending, running or stopping. */
@@ -353,8 +378,9 @@ static inline void helper_memo_load(helper_view *h) {
   h->chat = m->chat;
   h->cont = m->cont;
   h->log = m->log;
-  h->scroll = h->pull = 0;
+  h->scroll = 0;
   h->scrolling = false;
+  h->note_s = 0;
   memcpy(h->transcript, m->transcript, sizeof h->transcript);
   memcpy(h->reply, m->reply, sizeof h->reply);
   memcpy(h->note, m->note, sizeof h->note);
@@ -363,18 +389,16 @@ static inline void helper_memo_load(helper_view *h) {
   h->user_in = h->transcript[0] ? 1.f : 0;
   h->bot_in = h->reply[0] || (h->state == HV_ERROR && h->transcript[0]) ? 1.f : 0;
   h->level_milli = 0;
-  memset(h->wave, 0, sizeof h->wave);
 }
-/* Select bot `index` (clamped). slide = where the new content starts (0 = no animation). */
-static inline bool helper_select(helper_view *h, int index, float slide) {
+/* Select bot `index` (clamped), at once. */
+static inline bool helper_select(helper_view *h, int index) {
   int n = helper_nbots(h);
   index = index < 0 ? 0 : (index >= n ? n - 1 : index);
   if (index == h->bot || !helper_can_switch(h)) return false;
   helper_memo_save(h);
   h->bot = index;
   helper_memo_load(h);
-  h->orbs.tint = index;
-  h->slide = slide;
+  orbs_tint(&h->orbs, index);
   h->bot_save = true;
   return true;
 }
@@ -383,31 +407,14 @@ static inline void helper_leave_hidden(helper_view *h) {
   if (helper_bot_shown(h, h->bot)) return;
   int to = helper_next_bot(h, -1);
   if (to < 0) to = helper_next_bot(h, 1);
-  if (to >= 0) helper_select(h, to, 0);
+  if (to >= 0) helper_select(h, to);
 }
 /* Restore at boot (NVS): no animation, nothing to persist. */
 static inline void helper_restore_bot(helper_view *h, int index) {
   h->bot = index >= 0 && index < HELPER_BOTS ? index : 0;
   h->orbs.tint = h->bot;
 }
-/* One step left (next bot) or right (previous bot); at the ends only a rubber-band nudge. */
-static inline bool helper_swipe(helper_view *h, unsigned dir, float from) {
-  if (dir != HELPER_SWIPE_NEXT && dir != HELPER_SWIPE_PREV) return false;
-  int to = helper_next_bot(h, dir == HELPER_SWIPE_NEXT ? 1 : -1);
-  if (!helper_can_switch(h)) { h->slide = 0; return false; }
-  if (to < 0) { h->slide = dir == HELPER_SWIPE_NEXT ? -HELPER_NUDGE_PX / 2 : HELPER_NUDGE_PX / 2; return false; }
-  /* Next bot enters from the right (content moves left), previous from the left. */
-  return helper_select(h, to, dir == HELPER_SWIPE_NEXT ? 368 + from : -368 + from);
-}
-/* Finger offset -> content offset: 1:1 towards a neighbour, rubber band (1/3, capped) at an end. */
-static inline float helper_drag(const helper_view *h, int dx) {
-  bool end = (dx < 0 && helper_next_bot(h, 1) < 0) || (dx > 0 && helper_next_bot(h, -1) < 0);
-  if (!end) return (float)(dx > 368 ? 368 : (dx < -368 ? -368 : dx));
-  float r = dx / 3.f;
-  return r > HELPER_NUDGE_PX ? HELPER_NUDGE_PX : (r < -HELPER_NUDGE_PX ? -HELPER_NUDGE_PX : r);
-}
-
-/* Swipe up in the chat: forget this bot's conversation; the next hold starts a new Hermes session. */
+/* A new chat: forget this bot's conversation; the next hold starts a new Hermes session. */
 static inline bool helper_new_session(helper_view *h) {
   if (!helper_can_switch(h)) return false;
   h->state = HV_IDLE;
@@ -416,11 +423,77 @@ static inline bool helper_new_session(helper_view *h) {
   h->log.used = 0;
   h->id[0] = h->transcript[0] = h->reply[0] = h->note[0] = 0;
   h->reveal = h->user_in = h->bot_in = 0;
-  h->scroll = h->pull = 0;
+  h->scroll = 0;
   if (h->bot >= 0 && h->bot < HELPER_BOTS) ask_sess_fresh(&h->sess[h->bot]);  /* Hermes starts fresh: the choice is sent again */
   ask_steps_clear(&h->steps);
-  helper_note(h, "New chat");
+  helper_hint(h, "New chat");
   return true;
+}
+
+/* ---- the way from one chat to the next (ask_move.h) --------------------------------------------- */
+/* How far it must be gone until nothing of it shows; coming down from above: Kotaro alone, big. */
+static inline float helper_out(const helper_view *h, bool coming) {
+  if (h->move.down) return coming ? HELPER_BOT_Y + BOT_BOTTOM * HELPER_BOT_SCALE + 6 : HELPER_SINK_Y - (h->chat ? HELPER_CHAT_CLIP : HELPER_BOT_Y - BOT_TOP * HELPER_BOT_SCALE);
+  return h->chat ? 372 : HELPER_BOT_X + BOT_HALF_W * HELPER_BOT_SCALE;
+}
+/* The one moment when nothing of the chat is on the page: now it is another one, and comes in. */
+static inline void helper_change(helper_view *h) {
+  if (h->move.down) helper_new_session(h);
+  else helper_select(h, h->to);
+  ask_move_come(&h->move, helper_out(h, true));
+}
+/* A change still on its way is made now: a touch, a command or another swipe is meant for what comes. */
+static inline void helper_settle(helper_view *h) { if (h->move.phase == ASK_LEAVE) helper_change(h); }
+/* One step left (NEXT: the chat goes left) or right (PREV). v = how fast the finger was (px/s). */
+static inline bool helper_swipe(helper_view *h, unsigned dir, float v) {
+  if (dir != HELPER_SWIPE_NEXT && dir != HELPER_SWIPE_PREV) return false;
+  helper_settle(h);
+  const int way = dir == HELPER_SWIPE_NEXT ? -1 : 1, to = helper_turn_bot(h, -way);
+  if (!helper_can_switch(h)) { ask_move_back(&h->move); return false; }
+  if (to < 0) {                               /* he is the only one: a little push, and back */
+    if (h->move.phase != ASK_DRAG) ask_move_drag(&h->move, false, way * HELPER_NUDGE_PX * .5f);
+    ask_move_back(&h->move);
+    return false;
+  }
+  h->to = to;
+  orbs_tint(&h->orbs, to);
+  ask_move_go(&h->move, false, way, v);
+  return true;
+}
+/* Where the finger's drag takes the chat: with it, or only a little when there is no other bot. */
+static inline float helper_drag(const helper_view *h, int dx) {
+  float d = dx > 0 ? fmaxf((float)dx - HELPER_ARM_SLOP, 0) : fminf((float)dx + HELPER_ARM_SLOP, 0), r = d / 3.f;
+  if (helper_turn_bot(h, 1) >= 0) return d;
+  return r > HELPER_NUDGE_PX ? HELPER_NUDGE_PX : (r < -HELPER_NUDGE_PX ? -HELPER_NUDGE_PX : r);
+}
+/* The bot whose name stands at the top: the one that comes, as soon as letting go would bring it. */
+static inline int helper_header_bot(const helper_view *h) {
+  if (h->move.down || h->move.phase == ASK_STILL) return h->bot;
+  if (h->move.phase == ASK_LEAVE) return h->to;
+  if (h->move.phase != ASK_DRAG || (h->tdx < HELPER_SWIPE_PX && h->tdx > -HELPER_SWIPE_PX)) return h->bot;
+  int to = helper_turn_bot(h, h->tdx < 0 ? 1 : -1);
+  return to < 0 ? h->bot : to;
+}
+/* A drag down pulls a new chat when it can mean nothing else: from the top of the page, or where no older message
+ * is left to read. Never from the control row (from there it goes Home). */
+static inline bool helper_can_pull(const helper_view *h) {
+  return helper_can_switch(h) && h->ty0 < ASK_SIDE_Y && (h->ty0 < HELPER_TOP_BAND || !h->chat || h->scroll >= h->scroll_max);
+}
+
+/* The voice over the room, 0..1. A reading (voice_wire.h) is loudness in dB, so a quiet room has one too, and
+ * every room another: the quietest reading of this hold is the room (it creeps up again, slowly). A voice
+ * HELPER_VOICE_SPAN above it is all of the light; who speaks louder than that is measured by himself. */
+#define HELPER_ROOM_MAX 350.f
+#define HELPER_ROOM_CREEP 30.f
+#define HELPER_VOICE_OVER 60.f
+#define HELPER_VOICE_SPAN 340.f
+static inline float helper_voice(helper_view *h, float dt) {
+  const float now = (float)h->level_milli;
+  if (now <= 0) return 0;                     /* no reading yet */
+  h->room = h->room <= 0 ? fminf(now, HELPER_ROOM_MAX) : fminf(now, h->room + HELPER_ROOM_CREEP * dt);
+  h->loud = fmaxf(now, h->loud - HELPER_ROOM_CREEP * dt);
+  const float v = (now - h->room - HELPER_VOICE_OVER) / fmaxf(h->loud - h->room - HELPER_VOICE_OVER, HELPER_VOICE_SPAN);
+  return v < 0 ? 0 : (v > 1 ? 1 : v);
 }
 
 static inline orbs_mode helper_orbs_mode(const helper_view *h) {
@@ -468,7 +541,7 @@ static inline unsigned helper_kotaro_pick(helper_kotaro *k, uint32_t r) {
 static inline void helper_kotaro_tick(helper_view *h, int64_t now, float dt, bool away) {
   helper_kotaro *k = &h->kot;
   bool id = h->id[0] != 0;
-  bool active = away || h->touching || h->holding || h->armed || h->swiping || h->scrolling || h->slide != 0 ||
+  bool active = away || h->touching || h->holding || h->armed || h->swiping || h->scrolling || h->move.phase != ASK_STILL ||
                 !helper_can_record(h) || helper_revealing(h) || h->ask.sheet || h->ask.down;
   helper_kotaro_age(&k->tap_s, dt, BOT_TAP_S);
   helper_kotaro_age(&k->nod_s, dt, BOT_NOD_S);
@@ -524,6 +597,11 @@ static inline void helper_tick(helper_view *h, int64_t now) {
   float dt = h->stamp_us && now > h->stamp_us ? (now - h->stamp_us) / 1000000.f : 0;
   if (dt > 1) dt = 1;
   h->stamp_us = now;
+  if (h->note_s > 0 && (h->note_s -= dt) <= 0) { h->note_s = 0; if (helper_can_record(h)) h->note[0] = 0; }
+  const bool air = ask_move_flies(&h->move);
+  ask_move_ready(&h->move, h->pulling && h->tdy >= HELPER_DOWN_PX, dt);
+  if (ask_move_tick(&h->move, dt, helper_out(h, false))) helper_change(h);
+  if (air && !ask_move_flies(&h->move)) h->kot.lean = 1;   /* he lands: a little crouch */
   helper_kotaro_tick(h, now, dt, away);
   if (h->mood_state != h->state) { h->mood_state = h->state; h->mood_t = 0; }
   else if (h->mood_t < 3600.f) h->mood_t += dt;
@@ -535,18 +613,13 @@ static inline void helper_tick(helper_view *h, int64_t now) {
   }
   h->user_in = h->transcript[0] || h->state == HV_LISTENING || h->state == HV_TRANSCRIBING ? helper_step(h->user_in, dt, 0.35f) : 0;
   h->bot_in = helper_bot_visible(h) ? helper_step(h->bot_in, dt, 0.4f) : 0;
-  for (h->wave_t += dt; h->wave_t >= 0.05f; h->wave_t -= 0.05f) {
-    memmove(h->wave, h->wave + 1, sizeof h->wave - 1);
-    h->wave[HELPER_WAVE - 1] = h->state == HV_LISTENING ? (unsigned char)(h->level_milli / 4) : 0;
-  }
-  /* Orbs: swell with the voice while listening; "talk" gently while the reply types out. */
-  float level = h->state == HV_LISTENING ? h->level_milli / 1000.f : (helper_revealing(h) ? 0.35f : 0);
+  /* The light: it starts to come together round Kotaro as soon as you press, is all round him while he
+   * listens, and swells with your voice; it "talks" gently while the reply types out. */
+  float cx, cy, scale;
+  helper_bot_place(h, &cx, &cy, &scale);
+  orbs_gather(&h->orbs, cx, cy - HELPER_GLOW_UP * scale, HELPER_GLOW_R * scale, h->state == HV_LISTENING ? 1.f : (h->armed && h->touching ? .4f : 0));
+  float level = h->state == HV_LISTENING ? helper_voice(h, dt) : (helper_revealing(h) ? 0.35f : 0);
   if (dt > 0) orbs_advance(&h->orbs, dt, helper_orbs_mode(h), level);
-  if (!h->swiping && h->slide != 0) {  /* slide-in / spring-back: ~90 ms time constant */
-    h->slide *= expf(-dt * 11.f);
-    if (h->slide > -0.75f && h->slide < 0.75f) h->slide = 0;
-  }
-  if (!h->scrolling && h->pull) { h->pull = (int)(h->pull * expf(-dt * 12.f)); if (h->pull < 2) h->pull = 0; }
   if (h->state == HV_LISTENING && now - h->press_us >= HELPER_MAX_US) helper_begin_send(h);
 }
 
@@ -587,45 +660,35 @@ static inline void helper_sheet_touch(helper_view *h, bool down_edge, bool down,
 /* Touch on the Ask page (not the Home pull), called for every poller sample (a touch that started in
  * the Home pull zone arrives once it turned out not to be the pull, every sample at its own time).
  * Down on the working bot (Stop badge) = stop at once. Down on the bot arms it; staying within
- * HELPER_ARM_SLOP px for HELPER_ARM_US starts recording. Horizontal travel (from anywhere) drags between bots when a
- * switch is allowed; > HELPER_SWIPE_PX at release commits, otherwise it springs back. */
+ * HELPER_ARM_SLOP px for HELPER_ARM_US starts recording. What a drag does: "Gesture disambiguation" above. */
 static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, bool down, bool up_edge, int x, int y) {
   if (h->ask.sheet) { helper_sheet_touch(h, down_edge, down, up_edge, x, y); return; }
   if (down_edge) {
+    helper_settle(h);
     h->ask.down = (int8_t)ask_row_target(x, y);   /* new chat / settings: a tap that stays put */
     h->ask.down_us = now;
     h->touching = true;
-    h->armed = h->swiping = false;
-    h->tx0 = x; h->ty0 = y; h->tdx = 0; h->t0 = now;
-    h->top_pull = y < HELPER_TOP_BAND && helper_can_switch(h);
-    if (helper_stop_hit(h, x, y)) { helper_stop(h); h->touching = false; h->top_pull = false; }
+    h->armed = h->swiping = h->pulling = h->scrolling = false;
+    h->tx0 = x; h->ty0 = y; h->tdx = h->tdy = 0; h->t0 = now;
+    if (helper_stop_hit(h, x, y)) { helper_stop(h); h->touching = false; }
     else if (helper_hold_hit(h, x, y) && helper_can_record(h) && !h->block && !h->ask.down) h->armed = true;
   }
   if (down && h->touching) {
     int dx = x - h->tx0, dy = y - h->ty0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-    h->tdx = dx;
+    h->tdx = dx; h->tdy = dy;
     if (h->ask.down && (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP)) h->ask.down = 0;
-    if (h->top_pull) {
-      /* mostly vertical, downward: never a bot swipe or a chat scroll; drifting sideways cancels */
-      if (dy < -HELPER_ARM_SLOP || (ax > HELPER_ARM_SLOP && ax * 2 > ay)) h->top_pull = false;
-      else { h->armed = false; return; }
-    }
     if (h->armed && (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP)) h->armed = false;
     if (h->armed && now - h->t0 >= HELPER_ARM_US) { h->armed = false; helper_press(h, now); }
-    if (!h->swiping && !h->holding && ax > HELPER_ARM_SLOP && ax > ay && helper_can_switch(h)) h->swiping = true;
-    if (h->swiping) h->slide = helper_drag(h, dx);
-    /* Vertical drag in the chat: finger down = read older messages, finger up past the newest
-     * = pull for a new chat (only between commands). */
-    if (!h->swiping && !h->holding && !h->scrolling && h->chat && ay > HELPER_SCROLL_SLOP && ay > ax) {
-      h->scrolling = true; h->armed = false; h->scroll0 = h->scroll;
+    if (!h->holding && !h->swiping && !h->pulling && !h->scrolling) {   /* what this drag is: settled once */
+      if (ax > HELPER_ARM_SLOP && ax > ay) h->swiping = helper_can_switch(h);
+      else if (dy > HELPER_SCROLL_SLOP && dy > ax && helper_can_pull(h)) h->pulling = true;
+      else if (h->chat && ay > HELPER_SCROLL_SLOP && ay > ax) { h->scrolling = true; h->scroll0 = h->scroll; }
     }
+    if (h->swiping) ask_move_drag(&h->move, false, helper_drag(h, dx));
+    if (h->pulling) ask_move_drag(&h->move, true, (float)(dy - HELPER_SCROLL_SLOP));
     if (h->scrolling) {
       int v = h->scroll0 + dy, max = h->scroll_max > 0 ? h->scroll_max : 0;
-      if (v > max) v = max;
-      if (v >= 0) { h->scroll = v; h->pull = 0; }
-      /* Only a drag that STARTED at the newest message pulls for a new chat: scrolling back down
-       * through history stops at the newest instead of resetting the conversation by accident. */
-      else { h->scroll = 0; h->pull = helper_can_switch(h) && h->scroll0 == 0 ? (-v > HELPER_PULL_MAX ? HELPER_PULL_MAX : -v) : 0; }
+      h->scroll = v > max ? max : (v < 0 ? 0 : v);
     }
   }
   if (up_edge) {
@@ -633,31 +696,21 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
       int pressed = h->ask.down;
       h->ask.down = 0;
       if (pressed == ask_row_target(x, y) && now - h->ask.down_us < ASK_TAP_US) helper_row_tap(h, pressed);
-      h->touching = h->armed = h->swiping = h->scrolling = h->top_pull = false;
+      helper_let_go(h);
       return;
     }
-    if (h->top_pull) {
-      h->top_pull = false;
-      if (y >= HELPER_TOP_NEW_Y) helper_new_session(h);
-      h->touching = h->armed = h->swiping = false;
-      return;
-    }
-    if (h->scrolling) {
-      h->scrolling = false;
-      if (h->pull >= HELPER_NEW_PX) helper_new_session(h);
-    }
-    else if (h->holding) helper_release(h, now);
+    const float per_s = 1e6f / (float)(now - h->t0 > 1000 ? now - h->t0 : 1000);
+    if (h->holding) helper_release(h, now);
     else if (h->swiping) {
-      int dx = h->tdx;
-      if (dx <= -HELPER_SWIPE_PX || dx >= HELPER_SWIPE_PX) {
-        h->swiping = false;
-        if (!helper_swipe(h, dx < 0 ? HELPER_SWIPE_NEXT : HELPER_SWIPE_PREV, h->slide)) h->slide = helper_drag(h, dx);
-      }
+      if (h->tdx <= -HELPER_SWIPE_PX || h->tdx >= HELPER_SWIPE_PX)
+        helper_swipe(h, h->tdx < 0 ? HELPER_SWIPE_NEXT : HELPER_SWIPE_PREV, fabsf((float)h->tdx) * per_s);
+    } else if (h->pulling) {
+      if (h->tdy >= HELPER_DOWN_PX && helper_can_switch(h)) ask_move_go(&h->move, true, 1, (float)h->tdy * per_s);
     } else if (h->armed) {  /* a quick tap: nothing recorded; on the mic a hint, on Kotaro he reacts */
-      if (ask_hit_mic(h->tx0, h->ty0)) helper_note(h, "Hold to talk");
+      if (ask_hit_mic(h->tx0, h->ty0)) helper_hint(h, "Hold to talk");
       else { helper_note(h, ""); helper_kotaro_tap(h); }
     }
-    h->touching = h->armed = h->swiping = false;
+    helper_let_go(h);
   }
 }
 /* The worker accepted the upload: later holds on this bot continue the same Hermes session. */

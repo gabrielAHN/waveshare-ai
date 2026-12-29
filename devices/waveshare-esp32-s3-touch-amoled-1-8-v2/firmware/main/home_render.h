@@ -197,11 +197,11 @@ static inline bot_pose helper_bot_pose(const helper_view*h,int look){
  bot_pose b;memset(&b,0,sizeof b);
  helper_bot_place(h,&b.cx,&b.cy,&b.u);
  b.look=(bot_look)look;b.mood=helper_bot_mood(h);b.t=h->orbs.time;b.mood_t=h->mood_state==h->state?h->mood_t:0;
- float lv=h->orbs.level>.01f?h->orbs.level:h->level_milli/1000.f;
- b.level=h->state==HV_LISTENING?lv:0;
+ b.cx+=ask_move_x(&h->move);b.cy+=ask_move_y(&h->move);  /* on his way: ask_move.h */
+ b.level=helper_level(h);
  b.talking=h->state==HV_DONE&&helper_revealing(h);
  b.stop_badge=helper_stop_visible(h);
- b.grey=b.mood==BOT_SLEEP;b.shadow=!h->chat;b.compact=h->chat;
+ b.grey=b.mood==BOT_SLEEP;b.shadow=!h->chat&&!ask_move_flies(&h->move);b.compact=h->chat;
  const helper_kotaro*k=&h->kot;
  if(k->key_state==(unsigned char)h->state&&k->key_block==h->block&&k->key_id==(h->id[0]!=0)){  /* the poller has seen this mood */
   b.from=helper_bot_mood_of((helper_state)k->from_state,k->from_block,k->from_id);
@@ -221,8 +221,8 @@ static inline const char*helper_fit(const char*t,char*out,size_t cap,int cols){
 #include "ask_render.h"  /* the control row (round mic, new chat, settings), captions, live steps, the settings sheet */
 /* Chat: the whole conversation of this bot's Hermes session, oldest at the top. Your words in
  * right-aligned orange bubbles, replies in left-aligned glass bubbles; the newest sits just above the
- * button. h->scroll (px) scrolls back through older turns, h->pull lifts the newest (swipe up = new
- * chat). Bubbles paint only between `clip` and HELPER_CHAT_CLIP_BOTTOM. */
+ * button. h->scroll (px) scrolls back through older turns. Bubbles paint only between `clip` and
+ * HELPER_CHAT_CLIP_BOTTOM; the whole of it moves with the finger (ask_move.h), that window too. */
 /* Chat layout zones (never shared):  bubbles [HELPER_CHAT_CLIP .. HELPER_CHAT_CLIP_BOTTOM)
  *   info zone [HELPER_STATUS_Y ..]: the compact bot on the left, the caption / live steps card beside it
  *   control row [ASK_SIDE_Y .. ASK_BAND_Y): new chat, the round mic with its glow, settings. */
@@ -233,11 +233,10 @@ static char helper_lines[HELPER_WRAP_MAX][HELPER_COLS+1];
 static inline int helper_role_cols(char role){return role=='U'?HELPER_USER_COLS:HELPER_BOT_COLS;}
 static inline int helper_lines_width(int n){int w=0;for(int i=0;i<n;i++){int l=(int)strlen(helper_lines[i]);if(l>w)w=l;}return w;}
 static inline int helper_bubble_h(int n,bool dots){return n?n*HELPER_LINE+20:(dots?38:0);}
-static inline void helper_bubble(uint16_t*p,char role,int n,int y,int hh,float e,int clip,bool dots,bool caret,float time){
- const int clip1=HELPER_CHAT_CLIP_BOTTOM;
+static inline void helper_bubble(uint16_t*p,char role,int n,int ox,int y,int hh,float e,int clip,int clip1,bool dots,bool caret,float time){
  int slide=(int)((1-e)*40);y+=(int)((1-e)*10);
  int w=n?helper_lines_width(n)*9+28:84;
- int x=role=='U'?368-16-w+slide:16-slide;
+ int x=ox+(role=='U'?368-16-w+slide:16-slide);
  int top=y<clip?clip:y,bot=y+hh>clip1?clip1:y+hh;
  if(bot<=top)return;
  if(role=='U'){
@@ -279,6 +278,7 @@ static inline int helper_items(const helper_view*h,helper_item*it,int cap,char*s
  return n;
 }
 static inline void helper_chat(uint16_t*p,const helper_view*h,int clip){
+ const int ox=ask_move_x(&h->move),oy=ask_move_y(&h->move),clip0=clip+oy,clip1=HELPER_CHAT_CLIP_BOTTOM+oy>448?448:HELPER_CHAT_CLIP_BOTTOM+oy;
  static helper_item it[HELPER_ITEMS];static char shown[VOICE_TEXT_MAX+1];
  static int heights[HELPER_ITEMS];
  int n=helper_items(h,it,(int)(sizeof it/sizeof it[0]),shown),total=0;
@@ -290,13 +290,13 @@ static inline void helper_chat(uint16_t*p,const helper_view*h,int clip){
  int window=HELPER_BUBBLE_BOTTOM-clip;
  helper_scroll_extent=total>window?total-window:0;
  int scroll=h->scroll>helper_scroll_extent?helper_scroll_extent:h->scroll;
- int y=HELPER_BUBBLE_BOTTOM-total+scroll-h->pull;
+ int y=HELPER_BUBBLE_BOTTOM-total+scroll+oy;
  for(int i=0;i<n;i++){
   int hh=heights[i];
-  if(hh&&y+hh>clip&&y<HELPER_CHAT_CLIP_BOTTOM){
+  if(hh&&y+hh>clip0&&y<clip1){
    int lines=it[i].text[0]?helper_wrap(it[i].text,helper_role_cols(it[i].role),HELPER_WRAP_MAX,helper_lines):0;
    float e=it[i].live_user?helper_ease(h->user_in):(it[i].live_bot?helper_ease(h->bot_in):1.f);
-   helper_bubble(p,it[i].role,lines,y,hh,e,clip,it[i].dots,it[i].caret,h->orbs.time);
+   helper_bubble(p,it[i].role,lines,ox,y,hh,e,clip0,clip1,it[i].dots,it[i].caret,h->orbs.time);
   }
   y+=hh+HELPER_GAP;
  }
@@ -304,13 +304,7 @@ static inline void helper_chat(uint16_t*p,const helper_view*h,int clip){
  if(helper_scroll_extent>0){
   int track=HELPER_CHAT_CLIP_BOTTOM-clip-8,thumb=track*window/(total>0?total:1);if(thumb<24)thumb=24;
   int ty=clip+4+(track-thumb)*(helper_scroll_extent-scroll)/helper_scroll_extent;
-  home_rect(p,362,ty,3,thumb,1,theme_c(TC_SCROLL));
- }
- /* Swipe-up affordance under the lifted conversation. */
- if(h->pull>8){
-  const char*t=h->pull>=HELPER_NEW_PX?"Release for new chat":"Swipe up for new chat";
-  int ty=HELPER_BUBBLE_BOTTOM-h->pull/2-7;if(ty<clip)ty=clip;
-  helper_text(p,184-(int)strlen(t)*9/2,ty,t,1,h->pull>=HELPER_NEW_PX?theme_c(TA_TEXT):HH_MUTED);
+  if(h->move.phase==ASK_STILL)home_rect(p,362,ty,3,thumb,1,theme_c(TC_SCROLL));
  }
 }
 /* Why the mic is off: a short 2x title + a 1x detail line (welcome layout), or one line (chat).
@@ -325,55 +319,55 @@ static inline helper_block_text helper_block_lines(const helper_view*h,const cha
  else if(h->block==BR_LOADING){t.line1="Connecting";snprintf(t.line2,sizeof t.line2,"to Hermes...");}
  return t;
 }
-/* Listening: the newest levels mirrored on both sides of the bot (clear of its listening pulse),
- * centred on its body: n bars per side, starting `gap` px from the centre. */
-#define HELPER_WAVE_GAP_BIG ((int)(76*HELPER_BOT_SCALE)+8)
-#define HELPER_WAVE_GAP_CHAT ((int)(76*HELPER_CHAT_SCALE)+6)
-static inline void helper_side_wave(uint16_t*p,const helper_view*h,int cy,int gap,int n){
- const int pitch=8;
- if(n>HELPER_WAVE)n=HELPER_WAVE;
- for(int i=0;i<n;i++){
-  int v=h->wave[HELPER_WAVE-1-i],hh=4+v*48/250;if(hh>52)hh=52;
-  uint16_t c=i<3?HH_TEXT:HH_WARM;int y=cy-hh/2;
-  home_rect(p,184+gap+i*pitch,y,5,hh,2,c);
-  home_rect(p,184-gap-i*pitch-5,y,5,hh,2,c);
- }
-}
-static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,const char*reset);
+static inline void helper_chat_info(const helper_view*h,uint16_t*p,int look,const char*reset);
 /* Everything above the orbs (bot, status, chat); bubbles never paint above `clip`. `look` = the
  * selected bot's graphic (bot_art.h bot_look_of), `reset` = countdown text of its blocking window. */
 /* Welcome layout, mic blocked: why, on an opaque pill between the bot and the control row. */
-static inline void helper_welcome_blocked(uint16_t*p,const helper_block_text*bt){
+static inline void helper_welcome_blocked(uint16_t*p,int ox,int oy,const helper_block_text*bt){
  int w1=(int)strlen(bt->line1)*18,w2=(int)strlen(bt->line2)*9,w=(w1>w2?w1:w2)+44,ch=bt->line2[0]?56:40;
  if(w>340)w=340;
- int y=HELPER_BOT_TEXT_Y-18;
- ask_pill(p,184-w/2,y,w,ch,18);
- home_text(p,184-w1/2,y+(bt->line2[0]?7:11),bt->line1,2,HH_TEXT);
- if(bt->line2[0])home_text(p,184-w2/2,y+35,bt->line2,1,HH_TEXT);
+ int y=HELPER_BOT_TEXT_Y-18+oy,cx=184+ox;
+ ask_pill(p,cx-w/2,y,w,ch,18);
+ home_text(p,cx-w1/2,y+(bt->line2[0]?7:11),bt->line1,2,HH_TEXT);
+ if(bt->line2[0])home_text(p,cx-w2/2,y+35,bt->line2,1,HH_TEXT);
 }
-static inline void helper_render_overlay(const helper_view*h,uint16_t*p,int clip,int look,const char*reset){
- bool off=helper_mic_disabled(h);helper_block_text bt=helper_block_lines(h,reset);
- if(!h->chat){
-  /* Welcome layout: the big bot in the middle (hold it, or the mic below, to talk), one caption underneath. */
-  if(h->state==HV_LISTENING)helper_side_wave(p,h,HELPER_BOT_Y,HELPER_WAVE_GAP_BIG,6);
-  helper_draw_bot(p,h,look);
-  ask_draw_row(p,h);
-  if(off){helper_welcome_blocked(p,&bt);return;}
-  const char*status=helper_status(h);
-  if(h->state==HV_IDLE&&!status[0])status="Hold to talk";
-  char line[40];helper_fit(status,line,sizeof line,34);
-  ask_caption(p,184,HELPER_BOT_TEXT_Y-6,line,h->state==HV_ERROR?HH_ERROR:HH_TEXT);
-  return;
+/* The chat itself (Kotaro, what is under him, the bubbles): all that moves when the page goes to another bot or a
+ * new chat. */
+static inline void helper_render_chat(const helper_view*h,uint16_t*p,int clip,int look,const char*reset){
+ if(h->chat){helper_chat(p,h,clip);helper_chat_info(h,p,look,reset);return;}
+ /* Welcome layout: the big bot in the middle (hold it, or the mic below, to talk), one caption underneath. */
+ helper_draw_bot(p,h,look);
+ if(ask_move_flies(&h->move))return;  /* the caption is there once he has landed */
+ int ox=ask_move_x(&h->move),oy=h->move.phase==ASK_ARRIVE?0:ask_move_y(&h->move);helper_block_text bt=helper_block_lines(h,reset);
+ if(helper_mic_disabled(h)){helper_welcome_blocked(p,ox,oy,&bt);return;}
+ const char*status=helper_status(h);
+ if(h->state==HV_IDLE&&!status[0])status="Hold to talk";
+ char line[40];helper_fit(status,line,sizeof line,34);
+ ask_caption(p,184+ox,HELPER_BOT_TEXT_Y-6+oy,line,h->state==HV_ERROR?HH_ERROR:HH_TEXT);
+}
+/* A chat that comes down goes into the light before it reaches the mic. */
+static inline void helper_sink(const helper_view*h,uint16_t*p){
+ if(!h->move.down||h->move.at<=0)return;
+ uint16_t line[368];float on=ask_sat(h->move.at/28.f);
+ for(int y=HELPER_SINK_Y-HELPER_SINK_H;y<448;y++){
+  float a=ask_sat((float)(y-HELPER_SINK_Y+HELPER_SINK_H)/HELPER_SINK_H);unsigned k=(unsigned)(255*on*a*a*(3-2*a)+.5f);
+  uint16_t*row=p+y*368;
+  orbs_row(y,line);
+  for(int x=0;x<368;x++)if(row[x]!=line[x])row[x]=k>=255?line[x]:sp_blend565(row[x],line[x],k);
  }
- helper_chat(p,h,clip);
- helper_chat_controls(h,p,look,reset);
 }
-/* Chat layout controls only (info zone + control row); disjoint from helper_chat() by construction
- * (tests/host/chat_zones_test.c renders both separately and checks no pixel is touched by both). */
-static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,const char*reset){
+/* Everything above the light: the chat, and over it what stays: the mark of a pull, the mic. */
+static inline void helper_render_overlay(const helper_view*h,uint16_t*p,int clip,int look,const char*reset){
+ helper_render_chat(h,p,clip,look,reset);
+ helper_sink(h,p);
+ ask_draw_mark(p,&h->move,clip);
+ ask_draw_row(p,h);
+}
+/* Chat layout, the info zone; disjoint from helper_chat() and the control row by construction
+ * (tests/host/chat_zones_test.c renders them separately and checks no pixel is touched by two). */
+static inline void helper_chat_info(const helper_view*h,uint16_t*p,int look,const char*reset){
  bool off=helper_mic_disabled(h);helper_block_text bt=helper_block_lines(h,reset);
  helper_draw_bot(p,h,look);
- ask_draw_row(p,h);
  char line[48];uint16_t ink=HH_TEXT;
  if(off){
   if(h->block==BR_EXHAUSTED)snprintf(line,sizeof line,"No quota%s%.27s",bt.line2[0]?" - ":"",bt.line2);
@@ -388,32 +382,20 @@ static inline void helper_chat_controls(const helper_view*h,uint16_t*p,int look,
  }
  ask_draw_card(p,h,line,ink);
 }
-/* Bot name pill + one dot per bot that shows (Settings > Bots) at the top (fixed: it does not slide with the page). */
+/* Bot name pill + one dot per bot that shows (Settings > Bots) at the top. It stays while the chat moves, and names the
+ * bot that comes as soon as letting go would bring it (helper_header_bot). */
 static inline void helper_bot_header(uint16_t*p,const helper_view*h,const char*name){
- int w=(int)strlen(name)*9+32,x=184-w/2;
+ int w=(int)strlen(name)*9+32,x=184-w/2,sel=helper_header_bot(h);
  helper_glass(p,x,HELPER_PILL_Y,w,HELPER_PILL_H,HELPER_PILL_H/2,HH_BOT);
- home_rect(p,x+12,HELPER_PILL_Y+11,6,6,3,h->block&&h->block!=BR_LOADING?HH_OFF_INK:HH_WARM);
+ home_rect(p,x+12,HELPER_PILL_Y+11,6,6,3,sel==h->bot&&h->block&&h->block!=BR_LOADING?HH_OFF_INK:HH_WARM);
  home_text(p,x+22,HELPER_PILL_Y+5,name,1,HH_TEXT);
  int n=0;for(int i=0;i<helper_nbots(h);i++)n+=helper_bot_shown(h,i);
  int total=n*8+(n-1)*8+8,dx=184-total/2;
  for(int i=0;i<helper_nbots(h);i++){
   if(!helper_bot_shown(h,i))continue;
-  bool on=i==h->bot;int dw=on?16:8;
+  bool on=i==sel;int dw=on?16:8;
   home_rect(p,dx,HELPER_DOTS_Y,dw,8,4,on?HH_ORANGE:theme_c(TC_BOT_DOT));
   dx+=dw+8;
- }
-}
-/* Shift the page content horizontally by `off` px (slide transition / rubber band); the uncovered
- * strip is the orbs' paper colour. Only runs while an animation is in progress. */
-#define HH_PAPER theme_c(TC_PAPER)  /* (255,252,247) */
-static inline void helper_shift(uint16_t*p,int off){
- if(!off)return;
- uint16_t paper=HH_PAPER;
- if(off>=368||off<=-368){for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=paper;return;}
- for(int y=0;y<448;y++){
-  uint16_t*row=p+y*368;
-  if(off>0){memmove(row+off,row,(size_t)(368-off)*2);for(int x=0;x<off;x++)row[x]=paper;}
-  else{memmove(row,row-off,(size_t)(368+off)*2);for(int x=368+off;x<368;x++)row[x]=paper;}
  }
 }
 static inline void helper_render_view(const helper_view*h,uint16_t*p,const char*name,int look,const char*reset){
@@ -424,18 +406,17 @@ static inline void helper_render_view(const helper_view*h,uint16_t*p,const char*
  SP_STAMP(1);
  helper_render_overlay(h,p,HELPER_CHAT_CLIP,look,reset);
  SP_STAMP(2);
- helper_shift(p,(int)h->slide);
  helper_bot_header(p,h,name);
  SP_STAMP(3);
 }
 static inline void helper_render(const helper_view*h,uint16_t*p){
  int i=h->bot>=0&&h->bot<HELPER_BOTS?h->bot:0;
- helper_render_view(h,p,bots_default_name[i],bot_look_of(bots_default_id[i]),"");
+ helper_render_view(h,p,bots_default_name[helper_header_bot(h)%HELPER_BOTS],bot_look_of(bots_default_id[i]),"");
 }
 /* Ask page: selected bot's name, graphic and mic gate from the latest /v1/bots frame (compiled-in names until the first frame). */
 static inline void helper_render_page(const home_ui*s,uint16_t*p){
  char reset[28];bots_reset_text(bots_reset_left(&s->bots,s->helper.bot,s->live_now_us),reset,sizeof reset);
- helper_render_view(&s->helper,p,bots_name(&s->bots,s->helper.bot),bot_look_of(bots_id(&s->bots,s->helper.bot)),reset);
+ helper_render_view(&s->helper,p,bots_name(&s->bots,helper_header_bot(&s->helper)),bot_look_of(bots_id(&s->bots,s->helper.bot)),reset);
 }
 /* Home Ask tile: just Kotaro, once, in no clothes (user rule 2026-10-06: each bot's outfit shows on
  * its Ask page, not here), sitting still in the same style as the Ask page (4 px cells); dozing in

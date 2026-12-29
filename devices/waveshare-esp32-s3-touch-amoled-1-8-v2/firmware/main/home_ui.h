@@ -1124,7 +1124,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   home_bots_sync(s,now);
   if(replay)for(int i=0;i<s->pull_n;i++)helper_touch(&s->helper,s->pull_t[i],i==0,true,false,s->pull_x[i],s->pull_y[i]);
   if(page_touch&&!(replay&&down))helper_touch(&s->helper,now,down_edge,down,up_edge,x,y);
-  else if(up_edge&&!page_touch){if(s->helper.holding)helper_release(&s->helper,now);s->helper.touching=s->helper.armed=s->helper.swiping=false;}
+  else if(up_edge&&!page_touch){if(s->helper.holding)helper_release(&s->helper,now);helper_let_go(&s->helper);}
   home_bots_sync(s,now); /* a committed swipe shows the new bot's gate in the same frame */
  }
  if(down){

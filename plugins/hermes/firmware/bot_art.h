@@ -988,22 +988,6 @@ static inline void bot_art_draw(uint16_t *p, const bot_pose *b) {
   bool mirror = bot_mirrored(&m);
   bot_grid *g = bot_grid_get();
   bot_draw_grid(g, b, &m, dress);
-  /* the listening glow round his head (empty cells only); the pulse ring stays on the grid (whole) */
-  if (b->mood == BOT_LISTEN && !m.lie) {
-    bot_body B;
-    bot_body_at(&B, m.bow, m.lie);
-    int bx, by, hx, hy, tuck;
-    bot_offsets(&m, &B, &bx, &by, &hx, &hy, &tuck);
-    float top = BOT_GY + hy + 12.5f - 10.8f, ring = (top - 1.4f) * 11.5f / 10.8f;  /* room above his head */
-    float level = bot_clamp01(b->level), rp = 1.5f + bot_frac(t * 1.1f) * fmaxf(ring - 1.5f, 0.f), hr = 1.5f + 2.5f * level;
-    for (int y = 0; y < BOT_GH; y++)
-      for (int x = 0; x < BOT_GW; x++) {
-        if (g->p[y][x] != BP_NONE) continue;
-        float ex = (x + .5f - 19.2f - hx) / 12.2f, ey = (y + .5f - BOT_GY - 12.5f - hy) / 10.8f, d = (sqrtf(ex * ex + ey * ey) - 1.f) * 11.5f;
-        if (d <= hr) g->c[y][x] = BX_HALO;
-        else if (fabsf(d - rp) < .7f && !b->compact) g->c[y][x] = BX_HALO2;
-      }
-  }
   /* colours */
   uint16_t pc[BX_N];
   uint8_t pa[BX_N];

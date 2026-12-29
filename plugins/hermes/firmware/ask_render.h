@@ -9,45 +9,10 @@
  *  - the control row, the info zone (caption / steps card, compact bot) and the bubbles never share a pixel. */
 #include <math.h>
 
-/* ---- the glow ---------------------------------------------------------------------------------- */
-/* A soft ring of light round (cx, cy) between r0 and r1: full `peak` (0..255) at r0, falling off
- * smoothly to nothing at r1. sweep > 0 makes it a slowly turning comet (a bright spot that follows
- * `phase`, with a dim ring underneath) instead of an even ring. */
-static inline void ask_glow(uint16_t *p, int cx, int cy, int r0, int r1, uint16_t col, unsigned peak, float sweep, float phase) {
-  for (int y = cy - r1; y <= cy + r1; y++) {
-    if (y < 0 || y >= ASK_BAND_Y) continue;
-    for (int x = cx - r1; x <= cx + r1; x++) {
-      if (x < 0 || x >= 368) continue;
-      int dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy;
-      if (d2 >= r1 * r1) continue;
-      float d = sqrtf((float)d2);
-      if (d < (float)r0) continue;
-      float f = 1.f - (d - (float)r0) / (float)(r1 - r0);
-      f = f * (1.6f - .6f * f);   /* wide and soft, not a thin rim */
-      if (sweep > 0.f) {
-        float c = .5f + .5f * cosf(atan2f((float)dy, (float)dx) - phase);
-        f *= (1.f - sweep) + sweep * c * c * c;
-      }
-      unsigned a = (unsigned)((float)peak * f);
-      if (a) { uint16_t *q = p + y * 368 + x; *q = sp_blend565(*q, col, a > 255 ? 255 : a); }
-    }
-  }
-}
 /* A filled disc (also a ring: draw the bigger one first). */
 static inline void ask_disc(uint16_t *p, int cx, int cy, int r, uint16_t col) { home_rect(p, cx - r, cy - r, 2 * r, 2 * r, r, col); }
 
 /* ---- icons (plain shapes, one ink colour) ---------------------------------------------------- */
-static inline void ask_icon_mic(uint16_t *p, int cx, int cy, uint16_t ink) {
-  home_rect(p, cx - 6, cy - 14, 12, 19, 6, ink);              /* the capsule */
-  for (int y = cy - 3; y <= cy + 8; y++)                      /* the U round it */
-    for (int x = cx - 11; x <= cx + 11; x++) {
-      int dx = x - cx, dy = y - (cy - 3), d2 = dx * dx + dy * dy;
-      if (d2 <= 11 * 11 && d2 >= 9 * 9 && dy >= 0) p[y * 368 + x] = ink;
-    }
-  home_rect(p, cx - 1, cy + 8, 2, 5, 0, ink);                 /* the stem and the foot */
-  home_rect(p, cx - 6, cy + 13, 12, 2, 1, ink);
-}
-static inline void ask_icon_stop(uint16_t *p, int cx, int cy, uint16_t ink) { home_rect(p, cx - 9, cy - 9, 18, 18, 4, ink); }
 static inline void ask_icon_plus(uint16_t *p, int cx, int cy, uint16_t ink) {
   home_rect(p, cx - 10, cy - 2, 20, 4, 2, ink);
   home_rect(p, cx - 2, cy - 10, 4, 20, 2, ink);
@@ -66,47 +31,7 @@ static inline void ask_icon_check(uint16_t *p, int cx, int cy, uint16_t ink) {
 }
 
 /* ---- the control row ------------------------------------------------------------------------ */
-typedef enum { ASK_MIC_IDLE, ASK_MIC_LISTEN, ASK_MIC_WORK, ASK_MIC_OFF, ASK_MIC_LOADING } ask_mic_look;
-static inline ask_mic_look ask_mic_look_of(const helper_view *h) {
-  if (helper_mic_disabled(h)) return h->block == BR_LOADING ? ASK_MIC_LOADING : ASK_MIC_OFF;
-  if (h->state == HV_LISTENING) return ASK_MIC_LISTEN;
-  if (h->state == HV_TRANSCRIBING || h->state == HV_RUNNING || h->state == HV_STOPPING) return ASK_MIC_WORK;
-  return ASK_MIC_IDLE;
-}
-static inline float ask_level(const helper_view *h) {
-  float lv = h->orbs.level > .01f ? h->orbs.level : h->level_milli / 1000.f;
-  return lv < 0 ? 0 : (lv > 1 ? 1 : lv);
-}
-/* The round mic: still and gentle idle, strong and following the voice while listening, a slow turning
- * glow while Hermes works (then it is Stop), grey with no glow when something blocks it. */
-static inline void ask_draw_mic(uint16_t *p, const helper_view *h) {
-  ask_mic_look look = ask_mic_look_of(h);
-  float t = h->orbs.time, lv = ask_level(h);
-  bool pressed = h->touching && h->armed;
-  uint16_t fill = theme_c(TA_FILL), ink = theme_c(TA_ON);
-  /* A pale cushion under the glow keeps it visible over the orange orbs; the glow itself is the accent. */
-  if (look != ASK_MIC_OFF && look != ASK_MIC_LOADING) ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, HH_WHITE, 120, 0, 0);
-  if (look == ASK_MIC_IDLE) {
-    float breath = .5f + .5f * sinf(t * 1.1f);
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, fill, (unsigned)(110 + 50 * breath + (pressed ? 70 : 0)), 0, 0);
-  } else if (look == ASK_MIC_LISTEN) {
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, fill, (unsigned)(170 + 85 * lv), 0, 0);
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_MIC_R + 3 + (int)(6 * lv), theme_c(TA_TINT), (unsigned)(120 + 135 * lv), 0, 0);
-  } else if (look == ASK_MIC_WORK) {
-    ask_glow(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, ASK_GLOW_R, fill, 255, .9f, t * 2.1f);
-  }
-  uint16_t rim = look == ASK_MIC_OFF || look == ASK_MIC_LOADING ? HH_OFF_INK : HH_WHITE;
-  ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R + 3, rim);
-  if (look == ASK_MIC_OFF || look == ASK_MIC_LOADING) {
-    ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, HH_OFF);
-    ask_icon_mic(p, ASK_MIC_X, ASK_ROW_CY, HH_OFF_INK);
-    if (look == ASK_MIC_LOADING) home_spinner(p, ASK_MIC_X, ASK_ROW_CY, 33, t, HH_OFF_INK, HH_OFF);
-    return;
-  }
-  ask_disc(p, ASK_MIC_X, ASK_ROW_CY, ASK_MIC_R, pressed ? theme_c(TA_TEXT) : fill);
-  if (look == ASK_MIC_WORK) ask_icon_stop(p, ASK_MIC_X, ASK_ROW_CY, ink);
-  else ask_icon_mic(p, ASK_MIC_X, ASK_ROW_CY, ink);
-}
+#include "ask_mic.h"   /* the round mic, and the mark over a chat that is pulled down */
 /* A side button: a glass disc with an accent ring and a dark icon; greyed when it cannot act. */
 static inline void ask_draw_side(uint16_t *p, int cx, bool enabled, bool pressed, int target) {
   const int cy = ASK_ROW_CY;
@@ -133,10 +58,10 @@ static inline void ask_draw_row(uint16_t *p, const helper_view *h) {
 }
 
 /* ---- captions ----------------------------------------------------------------------------------- */
-/* An opaque pill (paper with a soft accent edge): ink on it reads over any orb colour, Light or Dark. */
+/* A pill of the page's own paper, nearly opaque, soft edges and no outline: ink on it reads over any light. */
 static inline void ask_pill(uint16_t *p, int x, int y, int w, int h, int r) {
-  home_rect(p, x, y, w, h, r, theme_c(TA_TINT));
-  home_rect(p, x + 2, y + 2, w - 4, h - 4, r - 2, theme_c(TC_PAPER));
+  uint16_t paper = theme_dark() ? theme_c(TC_ROW) : sp_blend565(theme_c(TC_CARD), theme_c(TC_ROW), 96);
+  ss_rrect(p, (float)x, (float)y, (float)(x + w), (float)(y + h), (float)r, paper, theme_dark() ? 214 : 232, 1);
 }
 static inline void ask_caption(uint16_t *p, int cx, int y, const char *text, uint16_t color) {
   int w = (int)strlen(text) * 9 + 36;
@@ -148,8 +73,7 @@ static inline void ask_caption(uint16_t *p, int cx, int y, const char *text, uin
 /* ---- the live steps card (chat layout, beside the compact bot) -------------------------------- */
 #define ASK_CARD_COLS 20
 #define ASK_CARD_PITCH 24
-static inline void ask_step_line(uint16_t *p, int y, const char *text, bool current, float t) {
-  const int x = HELPER_CARD_X;
+static inline void ask_step_line(uint16_t *p, int x, int y, const char *text, bool current, float t) {
   char line[ASK_CARD_COLS + 4];
   helper_fit(text, line, sizeof line, ASK_CARD_COLS);
   if (current) {
@@ -163,24 +87,25 @@ static inline void ask_step_line(uint16_t *p, int y, const char *text, bool curr
   }
 }
 static inline void ask_draw_card(uint16_t *p, const helper_view *h, const char *caption, uint16_t color) {
+  const int x = HELPER_CARD_X + ask_move_x(&h->move), y0 = HELPER_STATUS_Y + ask_move_y(&h->move);
   bool work = h->state == HV_TRANSCRIBING || h->state == HV_RUNNING || h->state == HV_STOPPING;
   if (!work && !caption[0]) return;
-  ask_pill(p, HELPER_CARD_X, HELPER_STATUS_Y, HELPER_CARD_W, HELPER_CARD_H, 18);
+  ask_pill(p, x, y0, HELPER_CARD_W, HELPER_CARD_H, 18);
   if (work) {
     int n = h->steps.n;
     if (h->state == HV_STOPPING || !n) {   /* no phrase yet: the state's own words as the one current step */
-      int y = HELPER_STATUS_Y + (HELPER_CARD_H - 18) / 2;
-      ask_step_line(p, y, caption[0] ? caption : "Working...", true, h->orbs.time);
+      int y = y0 + (HELPER_CARD_H - 18) / 2;
+      ask_step_line(p, x, y, caption[0] ? caption : "Working...", true, h->orbs.time);
       return;
     }
-    int top = HELPER_STATUS_Y + (HELPER_CARD_H - (n * ASK_CARD_PITCH - 6)) / 2 + 3;
-    for (int i = 0; i < n; i++) ask_step_line(p, top + i * ASK_CARD_PITCH, h->steps.s[i], i == n - 1 && h->steps.live, h->orbs.time);
+    int top = y0 + (HELPER_CARD_H - (n * ASK_CARD_PITCH - 6)) / 2 + 3;
+    for (int i = 0; i < n; i++) ask_step_line(p, x, top + i * ASK_CARD_PITCH, h->steps.s[i], i == n - 1 && h->steps.live, h->orbs.time);
     return;
   }
   static char lines[4][HELPER_COLS + 1];
   int n = helper_wrap(caption, ASK_CARD_COLS + 2, 3, lines);
-  int top = HELPER_STATUS_Y + (HELPER_CARD_H - n * 22) / 2 + 2;
-  for (int i = 0; i < n; i++) home_text(p, HELPER_CARD_X + 16, top + i * 22, lines[i], 1, color);
+  int top = y0 + (HELPER_CARD_H - n * 22) / 2 + 2;
+  for (int i = 0; i < n; i++) home_text(p, x + 16, top + i * 22, lines[i], 1, color);
 }
 
 /* ---- the settings sheet ----------------------------------------------------------------------- */

@@ -160,7 +160,7 @@ static void feed_bots(unsigned char byte){
  if(r!=1)return;
  xSemaphoreTake(lock,portMAX_DELAY);
  bool ok=false;int from=ui->helper.bot;
- if(ui->page==HELPER){home_bots_sync(ui,ui->input.stamp_us);ok=helper_swipe(&ui->helper,dir,0);home_bots_sync(ui,ui->input.stamp_us);}
+ if(ui->page==HELPER){home_bots_sync(ui,ui->input.stamp_us);ok=helper_swipe(&ui->helper,dir,0);helper_settle(&ui->helper);home_bots_sync(ui,ui->input.stamp_us);}
  int to=ui->helper.bot;unsigned block=ui->helper.block;unsigned st=ui->helper.state;
  char id[BOTS_TEXT];snprintf(id,sizeof id,"%s",bots_id(&ui->bots,to));
  xSemaphoreGive(lock);
