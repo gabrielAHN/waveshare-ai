@@ -107,12 +107,23 @@ int main(void){
   assert(u.settings_tab==(WAVESHARE_AI_PROVIDER_HERMES?SETTINGS_HERMES:SETTINGS_WIFI));
   u.settings_tab=SETTINGS_HOME_ASSISTANT;home_sample(&u,t+=10000,false,0,0);assert(home_settings_tab_enabled(u.settings_tab));
   assert(u.settings_tab==(WAVESHARE_AI_PROVIDER_HOME_ASSISTANT?SETTINGS_HOME_ASSISTANT:SETTINGS_WIFI));
-  /* Sound page rows: completion sound (AI) and session sparkle (Sparkles) only. */
+  /* Sound page rows: completion sound (AI) and the Sparkles source (Sparkles) only. */
   if(A||S){
    u.settings_tab=SETTINGS_SOUND;settings_buttons b=home_settings_buttons(&u,0);
    assert(home_settings_content_count(&b)==A+S);  /* the two switches; Back is the third target */
    assert(home_settings_find(&b,SA_SOUND)>=0==(bool)A&&home_settings_find(&b,SA_SPARKLE)>=0==(bool)S);
    assert(b.t[0].y==SET_ROW1_Y);
+   /* The Sparkles row steps Hermes sessions -> Home Assistant -> Off -> Hermes; without the Home Assistant plugin it
+    * is Hermes <-> Off, and a stored Home Assistant choice runs as Hermes. */
+   if(S){
+    home_ui c=u;c.session_off=false;c.session_src=SPARKLE_SRC_HERMES;
+    assert(home_sparkle_mode(&c)==SPARKLE_HERMES);
+    if(H){assert(home_settings_do(&c,SA_SPARKLE)&&home_sparkle_mode(&c)==SPARKLE_HA);}
+    assert(home_settings_do(&c,SA_SPARKLE)&&home_sparkle_mode(&c)==SPARKLE_OFF);
+    assert(home_settings_do(&c,SA_SPARKLE)&&home_sparkle_mode(&c)==SPARKLE_HERMES&&c.session_save);
+    home_ui f=u;f.session_off=false;f.session_src=SPARKLE_SRC_HA;assert(home_sparkle_mode(&f)==(H?SPARKLE_HA:SPARKLE_HERMES));
+    f.session_off=true;assert(home_sparkle_mode(&f)==SPARKLE_OFF);
+   }
   }
  }
  /* 8. A shared sign-in (flag 8, SPEC3 Contract S) folds the account tabs into one only when BOTH sign-ins

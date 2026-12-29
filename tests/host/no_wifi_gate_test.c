@@ -73,7 +73,7 @@ static void render_says_no_wifi(void){
  assert(h.settings_tab==SETTINGS_WIFI&&!h.phone_ha.showing);
  btn=home_settings_buttons(&h,0);
  for(int k=0;k<btn.count;k++)assert(btn.t[k].action!=SA_SIGNIN&&btn.t[k].action!=SA_SIGNOUT_ASK&&btn.t[k].action!=SA_SCAN);
- /* Sound tab: the Session sparkle toggle (Hermes) is gone without Wi-Fi; Completion sound stays. */
+ /* Sound tab: the Sparkles source choice (Hermes sessions / Home Assistant / Off) is gone without Wi-Fi; Completion sound stays. */
  s.settings_tab=SETTINGS_SOUND;btn=home_settings_buttons(&s,0);
  assert(home_settings_find(&btn,SA_SOUND)>=0&&home_settings_find(&btn,SA_SPARKLE)<0);
  home_ui w=signed_in(true);w.page=SETTINGS;w.settings_tab=SETTINGS_SOUND;btn=home_settings_buttons(&w,0);

@@ -295,8 +295,8 @@ static void owner(void *arg){
    hardware_display_on=display_on;__atomic_store_n(&panel_hw_on,display_on,__ATOMIC_RELEASE);
    if(display_on){has_painted=false;last_page=-1;}
    xSemaphoreTake(input_lock,portMAX_DELAY);
-   ESP_LOGI(TAG,"PANEL_POWER display=%s owner_stack_free=%u page=%d bot=%d helper=%d session=%d command_present=%d stamp_us=%lld",display_on?"on":"off",
-            (unsigned)uxTaskGetStackHighWaterMark(NULL),ui.page,ui.helper.bot,ui.helper.state,!ui.session_off,ui.helper.id[0]!=0,(long long)start);
+   ESP_LOGI(TAG,"PANEL_POWER display=%s owner_stack_free=%u page=%d bot=%d helper=%d session=%s command_present=%d stamp_us=%lld",display_on?"on":"off",
+            (unsigned)uxTaskGetStackHighWaterMark(NULL),ui.page,ui.helper.bot,ui.helper.state,sparkle_mode_name(home_sparkle_mode(&ui)),ui.helper.id[0]!=0,(long long)start);
    xSemaphoreGive(input_lock);
   }
   if(!display_on){vTaskDelay(pdMS_TO_TICKS(50));continue;}
@@ -306,7 +306,7 @@ static void owner(void *arg){
    if(bsp_display_brightness_set(save.brightness)==ESP_OK)bright=save.brightness;
   }
   PHASE(owner_phase,PH_SNAPSHOT);
-  xSemaphoreTake(input_lock,portMAX_DELAY);screen=ui;xSemaphoreGive(input_lock);screen.live_now_us=start;
+  xSemaphoreTake(input_lock,portMAX_DELAY);screen=ui;xSemaphoreGive(input_lock);screen.live_now_us=start;home_sparkle_view(&screen,start);  /* source Home Assistant: the readings as the live view */
   __atomic_store_n(&guard_page,(uint32_t)screen.page,__ATOMIC_RELAXED);
   /* Nothing touched or moving for a moment: get the next Home icon ready, so a swipe never has to paint one. By
    * the clock, not by "nothing to draw": the Sparkles tile's glows never rest. shadows[back] is the spare frame:
@@ -362,9 +362,9 @@ static void owner(void *arg){
    for(int k=0;k<b.count;k++){const char*a=settings_action_name(b.t[k].action);size_t n=strlen(a);
     if(used+n+2<sizeof acts){if(k)acts[used++]=',';memcpy(acts+used,a,n);used+=n;acts[used]=0;}}
    int min_h=0;for(int k=0;k<b.count;k++)if(!min_h||b.t[k].h<min_h)min_h=b.t[k].h;
-   uint32_t key=provision_crc((const unsigned char*)acts,strlen(acts))^((uint32_t)m+1u)*2654435761u^(uint32_t)screen.session_off;
-   if(key!=painted_settings)ESP_LOGI(TAG,"SETTINGS_SCREEN screen=%s targets=%d actions=%s min_target_h=%d signed_in=%d sparkle=%d render_us=%lld transfer_us=%lld owner_stack_free=%u",
-    settings_screen_name(m),b.count,acts[0]?acts:"-",min_h,screen.phone.st.valid&&screen.phone.st.state==PH_AUTHORIZED,!screen.session_off,
+   uint32_t key=provision_crc((const unsigned char*)acts,strlen(acts))^((uint32_t)m+1u)*2654435761u^(uint32_t)home_sparkle_mode(&screen);
+   if(key!=painted_settings)ESP_LOGI(TAG,"SETTINGS_SCREEN screen=%s targets=%d actions=%s min_target_h=%d signed_in=%d sparkle=%s render_us=%lld transfer_us=%lld owner_stack_free=%u",
+    settings_screen_name(m),b.count,acts[0]?acts:"-",min_h,screen.phone.st.valid&&screen.phone.st.state==PH_AUTHORIZED,sparkle_mode_name(home_sparkle_mode(&screen)),
     (long long)(render_end-start),(long long)transfer_us,(unsigned)uxTaskGetStackHighWaterMark(NULL));
    painted_settings=key;
   }else painted_settings=0;

@@ -91,6 +91,18 @@ int main(void) {
     assert(!strcmp(value_of(&l, SETTINGS_DISPLAY), "Light, Orange"));
     assert(!strcmp(value_of(&l, SETTINGS_BATTERY), "64%"));
     assert(value_of(&l, SETTINGS_SOUND) && value_of(&l, SETTINGS_SOUND)[0]);
+    /* without the Ask tile the Sound row names what drives the Sparkles (22 small characters fit) */
+    if (!WAVESHARE_AI_PLUGIN_AI) {
+      assert(!strcmp(value_of(&l, SETTINGS_SOUND), "Hermes sparkles"));
+      for (int m = SPARKLE_OFF; m <= SPARKLE_HA; m++) assert(strlen(sparkle_mode_summary((sparkle_mode)m)) <= 22);
+      home_ui q = s;
+      q.session_src = SPARKLE_SRC_HA;
+      home_menu_items(&q, &l);
+      assert(!strcmp(value_of(&l, SETTINGS_SOUND), WAVESHARE_AI_PLUGIN_HOME_ASSISTANT ? "Assistant sparkles" : "Hermes sparkles"));
+      q.session_off = true;
+      home_menu_items(&q, &l);
+      assert(!strcmp(value_of(&l, SETTINGS_SOUND), "Sparkles off"));
+    }
     if (WAVESHARE_AI_PROVIDER_HERMES) assert(!strcmp(value_of(&l, SETTINGS_HERMES), "Signed in"));
     /* every row has an icon and a name; every value fits its room (set_fit shortens with "..." when it does not) */
     for (int i = 0; i < l.n; i++)

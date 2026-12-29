@@ -53,6 +53,10 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    working sessions' token rate (level 0..5 in the frame); Deep shows one bubble per open session. Unknown provider evidence stays neutral;
    Anthropic, OpenAI Codex and OpenRouter have explicit codes. Stale/failed/empty live evidence
    clears automatic activity; touch sparkles remain independent. Device live freshness is 10 s.
+   Settings > Sound picks what drives them (`sparkle_source.h`): Hermes sessions (default), Home Assistant or Off,
+   stored in NVS key `session` as 1, 2 or 0 (absent or unknown means Hermes). With Home Assistant the board does not
+   fetch `/v1/live`; it reads `/v1/home` while Home or Sparkles shows and turns each known reading into one entry of
+   the same live view: idle when good, working when medium or bad, level 1-2 for medium, 3-4 for bad. Freshness is 45 s.
 2. **Ask:** a stationary hold within the bot control arms after **400 ms**. The ES8311 captures
    16 kHz PCM16; firmware drops the initial settling samples and conditions speech gain.
    The board authenticates to `wss://<bridge>:8768/gadget/<bot>` with the same certificate pin.

@@ -14,7 +14,10 @@ the lower left and away to the upper right; while it is idle it is small and sta
 large bubble swells just above your fingertip, with small ones round it. It follows your finger and floats away when you
 let go; the session bubbles make room for it. The Sparkles tile on Home shows
 the same scene, small, with the same bubbles. Home tiles carry no names, only a word when one is not ready.
-Swipe sideways for Sea (pictured) and Sunset. Ask holds for 400 ms, records 16 kHz PCM16, then carries the
+Swipe sideways for Sea (pictured) and Sunset.
+In Settings > Sound, the Sparkles row picks what drives them. Tap it to change: Hermes sessions (the default), Home
+Assistant (with its plugin built; the sensor readings drive them) or Off. Off plays the water on its own.
+Ask holds for 400 ms, records 16 kHz PCM16, then carries the
 turn through the selected profile's stock SDK. The SDK remains the sole voice listener.
 
 ## Install

@@ -99,7 +99,7 @@ static void sparkles_states(void){
  /* A live answer: on, no label. Sparkles never needs the phone sign-in (the feed is board-token only). */
  home_ui a=board();live(&a,200,1);st=home_tile_status(&a,sp);assert(st.state==TILE_ON&&!st.label[0]);
  a.phone.st.valid=true;a.phone.st.state=PH_NONE;a.phone.st.flags=PHONE_FLAG_REQUIRED;assert(home_tile_status(&a,sp).state==TILE_ON);
- /* "Session sparkle" off in Settings: the tile is the plain animation, no link state at all. */
+ /* Sparkles Off in Settings: the tile is the plain animation, no link state at all. */
  home_ui o=board();o.connected=o.saved=false;o.session_off=true;st=home_tile_status(&o,sp);
  assert(st.state==TILE_ON&&!st.label[0]);
 }
@@ -113,6 +113,44 @@ static void required_states(void){
  home_ui j=board();j.connected=false;st=home_tile_status(&j,ask);assert(st.state==TILE_LOADING&&st.blocks);
 }
 /* 5. Drawing: Sparkles keeps its own paper with a status pill + spinner while loading; no pill when on. */
+#if WAVESHARE_AI_PLUGIN_SPARKLES&&WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
+/* 3b. Sparkles driven by Home Assistant: its tile says what Home Assistant is doing, never "Hermes unavailable". */
+static void ha_reading(home_ui*s,int64_t at){
+ memset(&s->sensors,0,sizeof s->sensors);s->sensors.data.valid=true;s->sensors.data.state=SS_OK;s->sensors.data.received_us=at;
+ s->sensors.http=200;s->sensors.attempts=1;s->sensors.attempt_us=at;
+ for(int i=0;i<SENSORS_COUNT;i++){s->sensors.data.r[i].known=true;s->sensors.data.r[i].quality=SQ_GOOD;}
+}
+static void sparkles_home_assistant(void){
+ int sp=tile_of(SPARKLES);tile_status st;
+ /* Hermes feed down, but the source is Home Assistant: the Hermes words are gone. */
+ home_ui h=board();h.session_src=SPARKLE_SRC_HA;h.pair.live_down=true;
+ signed_in(&h);ha_reading(&h,h.live_now_us-5000000);
+ st=home_tile_status(&h,sp);assert(st.state==TILE_ON&&!st.label[0]&&!st.blocks);       /* fresh reading: on */
+ /* Wi-Fi and bridge words stay as they are for every source */
+ home_ui w=h;w.connected=false;assert(!strcmp(home_tile_status(&w,sp).label,"Joining Wi-Fi"));
+ w.connected=w.saved=false;assert(!strcmp(home_tile_status(&w,sp).label,"No Wi-Fi"));
+ home_ui b=h;b.pair.state=PAIR_NO_BRIDGE;assert(!strcmp(home_tile_status(&b,sp).label,"Set up bridge"));
+ /* its sign-in not known yet: loading; signed out: its "Sign in"; absent on the bridge: "Not set up"; none of them closes */
+ home_ui k=h;k.phone_ha.st.valid=false;st=home_tile_status(&k,sp);assert(st.state==TILE_LOADING&&!strcmp(st.label,"Checking sign-in")&&!st.blocks);
+ home_ui o=h;o.phone_ha.st.state=PH_NONE;st=home_tile_status(&o,sp);assert(st.state==TILE_OFF&&!strcmp(st.label,"Sign in")&&!st.blocks);
+ home_ui n=h;n.phone_ha.absent=true;st=home_tile_status(&n,sp);assert(st.state==TILE_OFF&&!strcmp(st.label,"Not set up")&&!st.blocks);
+ n.tile=sp;home_tap(&n,184,224);assert(n.page==SPARKLES);    /* still opens */
+ o.tile=sp;home_tap(&o,184,224);assert(o.page==SPARKLES);
+ /* the Hermes sign-in and Hermes absence say nothing about this source */
+ home_ui hs=h;hs.phone.absent=true;assert(home_tile_status(&hs,sp).state==TILE_ON);
+ hs=h;hs.phone.st.state=PH_NONE;assert(home_tile_status(&hs,sp).state==TILE_ON);
+ /* readings: none yet / a poll on its way: loading; failed, refused or unreachable: unavailable; the 45 s hold */
+ home_ui l=h;memset(&l.sensors,0,sizeof l.sensors);st=home_tile_status(&l,sp);assert(st.state==TILE_LOADING&&!strcmp(st.label,"Loading sensors")&&!st.blocks);
+ home_ui old=h;old.live_now_us=old.sensors.data.received_us+SENSORS_FRESH_US;st=home_tile_status(&old,sp);assert(st.state==TILE_ON);      /* 45 s: still good */
+ old.live_now_us++;st=home_tile_status(&old,sp);assert(st.state==TILE_LOADING&&!strcmp(st.label,"Loading sensors"));                        /* stale, no failure yet: a poll is due */
+ old.sensors.fails=1;st=home_tile_status(&old,sp);assert(st.state==TILE_OFF&&!strcmp(st.label,"Sensors unavailable")&&!st.blocks);
+ home_ui r=h;r.sensors.data.state=SS_REFUSED;st=home_tile_status(&r,sp);assert(st.state==TILE_OFF&&!strcmp(st.label,"Sensors unavailable"));
+ home_ui f=h;f.sensors.http=409;st=home_tile_status(&f,sp);assert(st.state==TILE_OFF);
+ /* Off: no link state at all; and the Hermes source is unchanged by any of it */
+ home_ui off=h;off.session_off=true;st=home_tile_status(&off,sp);assert(st.state==TILE_ON&&!st.label[0]);
+ home_ui he=h;he.session_src=SPARKLE_SRC_HERMES;st=home_tile_status(&he,sp);assert(st.state==TILE_OFF&&!strcmp(st.label,"Hermes unavailable"));
+}
+#endif
 static uint16_t A[SPARKLES_PIXELS],B[SPARKLES_PIXELS];
 static int count(const uint16_t*p,int x0,int y0,int x1,int y1,uint16_t c){int n=0;for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)n+=p[y*368+x]==c;return n;}
 static void render(void){
@@ -132,6 +170,9 @@ static void render(void){
 int main(void){
  table();live_counter();
  if(WAVESHARE_AI_PLUGIN_SPARKLES){sparkles_states();render();}
+#if WAVESHARE_AI_PLUGIN_SPARKLES&&WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
+ sparkles_home_assistant();
+#endif
  if(WAVESHARE_AI_PLUGIN_AI)required_states();
  printf("tile_plugins: %d tiles; Sparkles link states (Wi-Fi, Hermes) without closing; PASS\n",HOME_TILES);
 }

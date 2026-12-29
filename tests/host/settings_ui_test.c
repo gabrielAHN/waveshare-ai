@@ -119,12 +119,12 @@ int main(void){
    assert(!memcmp(&t.credentials,&before.credentials,sizeof t.credentials));
    assert(!memcmp(t.pair.base,before.pair.base,sizeof t.pair.base));
    int hit=home_settings_hit(&b,x,y);
-   if(hit<0)assert(t.pair.want_scan==before.pair.want_scan&&!t.pair.enroll_requested&&!t.pair.want_cancel&&t.session_off==before.session_off&&!t.phone.want_forget&&t.phone.want_start==before.phone.want_start&&t.phone.showing==before.phone.showing&&
+   if(hit<0)assert(t.pair.want_scan==before.pair.want_scan&&!t.pair.enroll_requested&&!t.pair.want_cancel&&home_sparkle_mode(&t)==home_sparkle_mode(&before)&&!t.session_save&&!t.phone.want_forget&&t.phone.want_start==before.phone.want_start&&t.phone.showing==before.phone.showing&&
     t.theme_mode==before.theme_mode&&t.accent==before.accent&&!t.theme_save&&!t.bots_save&&!memcmp(&t.bots_off,&before.bots_off,sizeof t.bots_off)&&
     !t.phone_ha.want_forget&&t.phone_ha.want_start==before.phone_ha.want_start&&t.phone_ha.showing==before.phone_ha.showing);
   }
   for(int k=0;k<b.count;k++){home_ui t;settings_state(i,&t);home_ui before=t;tap_button(&t,k);
-   bool changed=t.settings_tab!=before.settings_tab||t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||t.session_off!=before.session_off||t.phone.want_forget||
+   bool changed=t.settings_tab!=before.settings_tab||t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||home_sparkle_mode(&t)!=home_sparkle_mode(&before)||t.phone.want_forget||
     t.theme_mode!=before.theme_mode||t.accent!=before.accent||(t.bots_save&&memcmp(&t.bots_off,&before.bots_off,sizeof t.bots_off))||
     t.phone.want_start!=before.phone.want_start||t.phone.showing!=before.phone.showing||t.phone.confirm_signout!=before.phone.confirm_signout||
     t.phone_ha.want_forget||t.phone_ha.want_start!=before.phone_ha.want_start||t.phone_ha.showing!=before.phone_ha.showing||t.phone_ha.confirm_signout!=before.phone_ha.confirm_signout;
@@ -152,9 +152,29 @@ int main(void){
  {home_ui s;settings_state(12,&s);settings_buttons b=home_settings_buttons(&s,s.live_now_us);
   assert(b.count==2&&b.t[0].action==SA_SIGNOUT_ASK&&!strcmp(b.t[0].label,"Sign out")&&b.t[1].action==SA_MENU);
   s.settings_tab=SETTINGS_SOUND;b=home_settings_buttons(&s,s.live_now_us);
-  assert(b.count==3&&b.t[0].action==SA_SOUND&&b.t[0].toggle&&b.t[0].on&&b.t[1].action==SA_SPARKLE&&b.t[1].toggle&&b.t[1].on&&b.t[2].action==SA_MENU);
-  assert(!strcmp(b.t[1].caption,SET_SPARKLE_NAME)&&!strstr(SET_SPARKLE_NAME,"Session"));  /* renamed from \"Session sparkle\" */
+  assert(b.count==3&&b.t[0].action==SA_SOUND&&b.t[0].toggle&&b.t[0].on&&b.t[1].action==SA_SPARKLE&&!b.t[1].toggle&&b.t[2].action==SA_MENU);
+  /* one row, three words (Hermes sessions is the default); the caption says a tap changes it, and all of it fits big or small */
+  assert(!strcmp(b.t[1].label,"Hermes sessions")&&!strcmp(b.t[1].caption,SET_SPARKLE_CAPTION)&&!strstr(SET_SPARKLE_CAPTION,"Session"));
+  assert((int)strlen(SET_SPARKLE_CAPTION)*9<=SET_W-2*SET_PAD);
+  for(int m=SPARKLE_OFF;m<=SPARKLE_HA;m++)assert((int)strlen(sparkle_mode_label((sparkle_mode)m))*18<=SET_W-2*SET_PAD);
   home_ui g;settings_state(15,&g);b=home_settings_buttons(&g,g.live_now_us);assert(b.t[0].action==SA_SIGNIN&&b.t[0].primary);}
+ /* 7b. The Sparkles row in each of its three words, Light and Dark: drawn big inside the safe area, caption and
+  *     label untruncated; the tap steps Hermes -> Home Assistant -> Off -> Hermes. */
+ for(int m=SPARKLE_HERMES,n=0;n<3;n++,m=(int)sparkle_mode_next((sparkle_mode)m,true))for(int dark=0;dark<2;dark++){
+  home_ui s;settings_state(12,&s);s.settings_tab=SETTINGS_SOUND;if(dark)s.theme_mode=THEME_DARK;
+  s.session_off=m==SPARKLE_OFF;s.session_src=m==SPARKLE_HA?SPARKLE_SRC_HA:SPARKLE_SRC_HERMES;
+  settings_buttons b=home_settings_buttons(&s,s.live_now_us);int k=home_settings_find(&b,SA_SPARKLE);
+  assert(k>=0&&!strcmp(b.t[k].label,sparkle_mode_label((sparkle_mode)m))&&!b.t[k].toggle&&b.t[k].h>=SET_BTN_MIN_H);
+  settings_record rec;memset(&rec,0,sizeof rec);set_rec=&rec;assert(home_render(&s,px,SPARKLES_PIXELS));set_rec=NULL;
+  bool label=false,caption=false;
+  for(int j=0;j<rec.count;j++){const settings_text*t=&rec.t[j];
+   assert(rect_safe(t->x,t->y,t->w,t->h)&&!t->truncated);
+   if(t->y<b.t[k].y||t->y>=b.t[k].y+b.t[k].h)continue;
+   if(!strcmp(t->text,b.t[k].label))label=t->scale==2;
+   if(!strcmp(t->text,SET_SPARKLE_CAPTION))caption=true;}
+  assert(label&&caption);
+  assert(home_sparkle_mode(&s)==(sparkle_mode)m);tap_button(&s,k);assert(home_sparkle_mode(&s)==sparkle_mode_next((sparkle_mode)m,true)&&s.session_save);
+ }
  /* 8. Sign out needs a large confirm; "Keep signed in" backs out. */
  {home_ui s;settings_state(12,&s);tap_button(&s,0);assert(s.phone.confirm_signout&&!s.phone.want_forget);
   tap_button(&s,find_button(&s,"Keep signed in"));assert(!s.phone.confirm_signout&&!s.phone.want_forget);
@@ -163,7 +183,9 @@ int main(void){
  {home_ui s;settings_state(9,&s);tap_button(&s,find_button(&s,"Back"));assert(!s.phone.showing&&home_settings_screen(&s)==SS_STATUS);
   home_ui e;settings_state(10,&e);tap_button(&e,find_button(&e,"Try again"));assert(e.phone.want_start&&e.phone.showing);}
  /* 10. WPC1 button hooks press exactly what a finger would (5 = first target, 6 = second). */
- {home_ui s;settings_state(12,&s);s.page=HOME;s.settings_tab=SETTINGS_SOUND;assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_B)&&s.page==SETTINGS&&s.session_off);
+ {home_ui s;settings_state(12,&s);s.page=HOME;s.settings_tab=SETTINGS_SOUND;assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_B)&&s.page==SETTINGS&&home_sparkle_mode(&s)==SPARKLE_HA&&s.session_save);  /* Hermes -> Home Assistant */
+  assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_B)&&s.session_off&&home_sparkle_mode(&s)==SPARKLE_OFF);  /* -> Off */
+  assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_B)&&!s.session_off&&home_sparkle_mode(&s)==SPARKLE_HERMES);  /* -> Hermes */
   s.settings_tab=SETTINGS_HERMES;assert(pair_cmd_apply(&s,PAIR_CMD_BUTTON_A)&&s.phone.confirm_signout);
   home_ui n;settings_state(0,&n);assert(pair_cmd_apply(&n,PAIR_CMD_BUTTON_A)&&n.settings_tab==SETTINGS_MENU); /* the Wi-Fi page's first control is its Back */
   home_ui w;settings_state(12,&w);assert(pair_cmd_apply(&w,PAIR_CMD_FORGET_WIFI)&&w.action==HOME_FORGET&&w.busy);assert(!pair_cmd_apply(&w,PAIR_CMD_FORGET_WIFI));}
@@ -195,7 +217,7 @@ int main(void){
  {home_ui s;settings_state(12,&s);s.settings_tab=SETTINGS_SOUND;
   settings_buttons b=home_settings_buttons(&s,s.live_now_us);assert(b.count==3);
   assert(b.t[0].action==SA_SOUND&&b.t[0].toggle&&b.t[0].on);
-  assert(b.t[1].action==SA_SPARKLE&&b.t[1].toggle&&b.t[1].on);
+  assert(b.t[1].action==SA_SPARKLE&&!b.t[1].toggle);
   int x=b.t[0].x+b.t[0].w/2,y=b.t[0].y+b.t[0].h/2;
   drag(&s,x,y,x-96,y+4);assert(s.settings_tab==SETTINGS_BATTERY&&!s.sound_off&&!s.sound_save);
   s.settings_tab=SETTINGS_SOUND;drag(&s,x,y,x+18,y+42);assert(s.settings_tab==SETTINGS_SOUND&&!s.sound_off);
@@ -299,7 +321,7 @@ int main(void){
   /* the accent swatch (switch slot of the Accent row) is the accent; the Theme disc is half light, half black */
   int sx=b.t[1].x+b.t[1].w-SET_PAD-SET_SWITCH_W/2,sy=b.t[1].y+b.t[1].h/2;assert(px[sy*368+sx]==theme_color_of(THEME_LIGHT,0,TA_FILL));
   home_ui before=s;tap_button(&s,0);
-  assert(s.theme_mode==THEME_DARK&&s.accent==0&&s.theme_save&&s.sound_off==before.sound_off&&s.session_off==before.session_off&&s.settings_tab==SETTINGS_DISPLAY);
+  assert(s.theme_mode==THEME_DARK&&s.accent==0&&s.theme_save&&s.sound_off==before.sound_off&&home_sparkle_mode(&s)==home_sparkle_mode(&before)&&!s.session_save&&s.settings_tab==SETTINGS_DISPLAY);
   b=home_settings_buttons(&s,s.live_now_us);assert(!strcmp(b.t[0].label,"Dark"));
   assert(!home_visual_equal(&s,&before));  /* the whole page repaints in the new theme */
   s.theme_save=false;tap_button(&s,0);assert(s.theme_mode==THEME_LIGHT&&s.theme_save);
