@@ -172,18 +172,18 @@ static inline __attribute__((always_inline)) void sp_sea_mix(uint16_t*p,int q,ui
  *p=sp_pack_lcd((unsigned)(r>255?255:r<0?0:r),(unsigned)(g>255?255:g<0?0:g),(unsigned)(b>255?255:b<0?0:b));
 }
 /* One light round (cx,cy) that ends R px away. Out of focus (sharp 0) it is a soft, round glow. As it flashes (.. 1) it comes
- * into focus: a small white bell in the middle, and the faint light round it draws in between four soft arms, the two along
- * `turn` longer than the two across, bent by `lean`: d + K*(u*v)^2 instead of the plain square of the distance d does all of
- * that. `glow`, `point`: how bright the wide and the small light are. */
+ * into focus: a small, round, white point in the middle of that glow, and four short, fine, faint rays, the two along `turn`
+ * longer than the two across, bent by `lean`. Never a diamond: the point stays round (d: the square of the distance; uv: 0
+ * along a ray). `glow`, `point`: how bright the wide and the small light are. */
 static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,float R,float turn,float lean,float glow,float point,float sharp,const uint32_t*ink){
  if(!(R>1.2f)||!(glow+point>.01f))return;
- uint8_t spot[128];const float bell=1/(.30f-.15f*sharp),wide=.88f-.12f*sharp;const int drawn=(int)(2+13*sharp);
+ uint8_t spot[128];const float bell=1/(.30f-.20f*sharp),wide=.88f-.12f*sharp;
  for(int i=0;i<128;i++){
   const float d=i*(1.f/128),a=1-d,b=fmaxf(1-d*bell,0);
   spot[i]=(uint8_t)(255*(1-(1-glow*a*a*a)*(1-point*b*b*b*(.6f+.4f*b))));
  }
  const float in=1024/R,ca=cosf(turn)*in/wide,sa=sinf(turn)*in/wide,cb=cosf(turn+lean)*in,sb=sinf(turn+lean)*in;
- const int S=(int)(sharp*sharp*.42f*256),thin=(int)(8*1024/fmaxf(.022f*1024,.55f*in)),du=(int)(cb*64),dv=(int)(-sa*64);
+ const int S=(int)(sharp*sharp*.62f*256),thin=(int)(8*1024/fmaxf(.013f*1024,.55f*in)),du=(int)(cb*64),dv=(int)(-sa*64);
  const int y0=cy-R<0?0:(int)(cy-R),y1=cy+R>SPARKLES_H-1?SPARKLES_H-1:(int)(cy+R);
  for(int y=y0;y<=y1;y++){
   const float dy=y+.5f-cy,w=R*R-dy*dy;if(w<=0)continue;
@@ -191,7 +191,7 @@ static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,f
   const float dx=x0+.5f-cx;int u=(int)((dx*cb+dy*sb)*64),v=(int)((dy*ca-dx*sa)*64);uint16_t*o=out+(size_t)y*stride;const uint8_t*q=sp_sea_grain[y%SP_SEA_GRAIN];
   for(int x=x0;x<=x1;x++,u+=du,v+=dv){
    const int U=u>>6,V=v>>6,d=(U*U+V*V)>>10;if(d>=1024)continue;
-   const int uv=U*V>>10,far=d+((uv*uv>>10)*drawn);int a=far<1024?spot[far>>3]:0;
+   const int uv=U*V>>10,far=d+(uv*uv>>9);int a=far<1024?spot[far>>3]:0;
    if(S){const int z=(uv<0?-uv:uv)*thin>>10;if(z<SP_SEA_RAYS){const int m=(1024-d)>>2;a+=(256-a)*(((sp_sea_ray[z]*m>>8)*m>>8)*S>>8)>>8;}}
    if(a>1)sp_sea_mix(o+x,q[x%SP_SEA_GRAIN],ink[a>>3],a);
   }
