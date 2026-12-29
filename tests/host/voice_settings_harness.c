@@ -327,7 +327,7 @@ int main(void) {
   int bad = 0;
   for (scenario = 0; scenario < SCENARIOS; scenario++) for (int cont = 0; cont < 2; cont++) {
     memset(&ui, 0, sizeof ui);
-    ui.helper.pref[0].think = 2;                                   /* Thinking and a model chosen on the sheet */
+    ui.helper.pref[0].think = 2;                                   /* Thinking and a model chosen on the bot's page */
     snprintf(ui.helper.pref[0].model, sizeof ui.helper.pref[0].model, "deep --provider acme");
     double s = speak(cont);
     bool ok = messages == 1 && !wrong_shown && pcm_bytes == sizeof pcm && ui.helper.state == HV_DONE && !strcmp(ui.helper.reply, "Sunny") &&

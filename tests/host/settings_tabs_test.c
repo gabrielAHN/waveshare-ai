@@ -1,4 +1,5 @@
-/* Settings pages: Wi-Fi, Display, Sound, Battery (the device core), then one tab per provider -- Hermes (titled
+/* Settings pages: Wi-Fi, Display, Sound, Battery (the device core), then the Bots page (one page per bot once the bridge's
+ * list has come, in its place), then one tab per provider -- Hermes (titled
  * WAVESHARE_AI_HERMES_ACCOUNT_NAME), Home Assistant (titled WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME) -- in that swipe
  * order. Battery is core (every build, with or without Wi-Fi), has no targets, and repaints only when the
  * battery reading visibly changes. Through the real swipe path (home_sample) and renderer. */
@@ -30,9 +31,9 @@ static int menu_pages(const home_ui *s) {
 }
 int main(void) {
   /* Order and names. */
-  assert(SETTINGS_TABS == 7 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_BOTS == 4 &&
-         SETTINGS_HERMES == 5 && SETTINGS_HOME_ASSISTANT == 6);
-  static const char *names[SETTINGS_TABS] = {"wifi", "display", "sound", "battery", "bots", "hermes", "home_assistant"};
+  assert(SETTINGS_TABS == 10 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_BOTS == 4 &&
+         SETTINGS_BOT0 == 5 && SETTINGS_BOT1 == 6 && SETTINGS_BOT2 == 7 && SETTINGS_HERMES == 8 && SETTINGS_HOME_ASSISTANT == 9);
+  static const char *names[SETTINGS_TABS] = {"wifi", "display", "sound", "battery", "bots", "bot0", "bot1", "bot2", "hermes", "home_assistant"};
   for (int k = 0; k < SETTINGS_TABS; k++) assert(!strcmp(settings_tab_name(k), names[k]));
   assert(!strcmp(settings_tab_name(SETTINGS_MENU), "menu") && SETTINGS_MENU == SETTINGS_TABS && !strcmp(settings_tab_name(SETTINGS_MENU + 1), "?"));
   assert(home_settings_tab_enabled(SETTINGS_BATTERY) && home_settings_tab_enabled(SETTINGS_WIFI) && home_settings_tab_enabled(SETTINGS_DISPLAY));
@@ -48,6 +49,17 @@ int main(void) {
   s.bots.refresh = false;
   swipe(&s, -1); assert(s.settings_tab == SETTINGS_BOTS && s.bots.refresh);  /* a swipe asks for a fresh list too */
   swipe(&s, -1); assert(s.settings_tab == SETTINGS_BATTERY);
+  /* The bridge's list has come: the bot pages take the place of the Bots page, in the list's order (2 bots here). */
+  {home_ui l = board(true);
+   l.bots.data = (bots_data){.valid = true, .count = 2, .received_us = t};
+   strcpy(l.bots.data.b[0].id, "helper"); strcpy(l.bots.data.b[0].name, "Helper"); strcpy(l.bots.data.b[1].id, "atlas"); strcpy(l.bots.data.b[1].name, "Atlas");
+   assert(home_settings_tabs(&l) == 8 && !home_settings_tab_reachable(&l, SETTINGS_BOTS) && home_settings_tab_reachable(&l, SETTINGS_BOT1) && !home_settings_tab_reachable(&l, SETTINGS_BOT2));
+   l.settings_tab = SETTINGS_BATTERY;
+   settings_page order[5]; int k = 0;
+   for (; k < 4; k++) { swipe(&l, 1); order[k] = l.settings_tab; }
+   assert(order[0] == SETTINGS_BOT0 && order[1] == SETTINGS_BOT1 && order[2] == SETTINGS_HERMES && order[3] == SETTINGS_HOME_ASSISTANT);
+   swipe(&l, -1); swipe(&l, -1); swipe(&l, -1); assert(l.settings_tab == SETTINGS_BOT0 && l.helper.mpoll.refresh);   /* arriving asks for the models again */
+   swipe(&l, -1); assert(l.settings_tab == SETTINGS_BATTERY);}
   /* The sign-in QR keeps the sign-in page: a swipe there never lands on Battery (or Sound). */
   home_ui q = board(true); q.settings_tab = SETTINGS_HERMES; q.phone.showing = true; q.phone.st.state = PH_PENDING;
   swipe(&q, 1); assert(q.settings_tab == SETTINGS_HERMES);

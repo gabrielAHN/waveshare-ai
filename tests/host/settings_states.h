@@ -4,7 +4,7 @@
 #include "home_render.h"
 #define SETTINGS_URI "https://auth.example.com/consent/openid/device-authorization?user_code=QWRT7KXM"
 #define SETTINGS_FP "479ad1dc62451c82f1cb229bf5bf629f" "1e2eb88b79d0307b6dcf1898a0cce5f7"
-#define SETTINGS_STATES 72
+#define SETTINGS_STATES 83
 /* Longest values the firmware can hold: 32-char SSID, 32-char bridge name, 32-char display name. */
 #define SETTINGS_LONG_SSID "Home-Wi-Fi 5GHz Upstairs Office1"
 #define SETTINGS_LONG_BRIDGE "Studio host in the far back room"
@@ -32,12 +32,25 @@ static inline void settings_bots(home_ui*s,int n,bool wide,unsigned off){
  }
  for(int i=0;i<n;i++)if(off>>i&1u)bots_show(&s->bots_off,&s->bots,i,false);
 }
+/* The bridge's models for the first n bots: m models each (the longest names it can send with `wide`). */
+static inline void settings_models(home_ui*s,int n,int m,bool wide){
+ memset(&s->helper.models,0,sizeof s->helper.models);s->helper.models.valid=true;s->helper.models.count=(uint8_t)n;
+ for(int i=0;i<n;i++){
+  ask_bot_models*b=&s->helper.models.b[i];snprintf(b->id,BOTS_TEXT,"%s",bots_default_id[i]);b->n=(uint8_t)m;
+  for(int k=0;k<m;k++){
+   snprintf(b->m[k].name,ASK_NAME,"%s",wide?"Model-name-long1":(k==0?"Fast":(k==1?"Deep":(k==2?"Opus 4.5":(k==3?"Sonnet":"Haiku")))));
+   if(wide)b->m[k].name[14]=(char)('1'+k);
+   snprintf(b->m[k].arg,ASK_ARG,"vendor/model-%d",k);
+  }
+ }
+}
 /* Build state i (0..SETTINGS_STATES-1); returns its short name. Indices 0..15 are stable (tests use them);
  * 30.. are the provider states (the Home Assistant tab, shared sign-in, not set up on the bridge); 44.. the
  * Display tab (colour theme, theme.h) in Light and Dark with some accents, also without Wi-Fi; 49.. more of
  * the shared account tab (SPEC3 Contract S); 54.. the Settings MENU (settings_menu.h): top, scrolled, no Wi-Fi, longest
- * names, shared sign-in, low power; 61 the Battery page in low power; 62.. the Bots page
- * (bots_shown.h): three, two and one bot, hidden ones, no list; 71 the menu with the longest bot names. */
+ * names, shared sign-in, low power; 61 the Battery page in low power; 62.. a bot's page
+ * (bots_shown.h): three, two and one bot, hidden ones, then the Bots page that waits for a list (68..70); 71 the menu with the
+ * longest bot names; 72.. the bots in the menu, a bot's page with models, both pickers, a refused choice (ask_prefs.h). */
 static inline const char*settings_state(int i,home_ui*s){
  memset(s,0,sizeof *s);s->page=SETTINGS;s->live_now_us=100LL*1000*1000;s->input.stamp_us=s->live_now_us;
  s->settings_tab=SETTINGS_HERMES;
@@ -146,17 +159,29 @@ static inline const char*settings_state(int i,home_ui*s){
    s->theme_mode=THEME_DARK;s->accent=3;return "59-menu-shared-dark";
   case 59:s->settings_tab=SETTINGS_MENU;s->battery=(battery_view){.known=true,.ok=true,.present=true,.low=true,.percent=8,.vbat_mv=3400,.eta_min=-1};settings_phone(s,PH_NONE,PHONE_FLAG_REQUIRED,0,"","","");return "60-menu-low-power-signed-out";
   case 60:s->settings_tab=SETTINGS_BATTERY;s->battery=(battery_view){.known=true,.ok=true,.present=true,.low=true,.percent=8,.vbat_mv=3400,.eta_min=-1};return "61-battery-low-power";
-  /* Settings > Bots. */
-  case 62:s->settings_tab=SETTINGS_BOTS;settings_bots(s,3,false,0);return "63-bots-three";
-  case 63:s->settings_tab=SETTINGS_BOTS;settings_bots(s,3,true,2);s->theme_mode=THEME_DARK;return "64-bots-three-long-one-hidden";
-  case 64:s->settings_tab=SETTINGS_BOTS;settings_bots(s,3,false,6);return "65-bots-three-last-one";
-  case 65:s->settings_tab=SETTINGS_BOTS;settings_bots(s,2,true,0);return "66-bots-two";
-  case 66:s->settings_tab=SETTINGS_BOTS;settings_bots(s,2,false,1);return "67-bots-two-last-one";
-  case 67:s->settings_tab=SETTINGS_BOTS;settings_bots(s,1,true,0);return "68-bots-one";
+  /* Settings > a bot (and the Bots page that waits for the list). */
+  case 62:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,0);return "63-bot-page-of-three";
+  case 63:s->settings_tab=SETTINGS_BOT1;settings_bots(s,3,true,2);s->theme_mode=THEME_DARK;return "64-bot-page-hidden-long";
+  case 64:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,6);return "65-bot-page-last-one";
+  case 65:s->settings_tab=SETTINGS_BOT0;settings_bots(s,2,true,0);return "66-bot-page-of-two";
+  case 66:s->settings_tab=SETTINGS_BOT1;settings_bots(s,2,false,1);return "67-bot-page-two-last-one";
+  case 67:s->settings_tab=SETTINGS_BOT0;settings_bots(s,1,true,0);return "68-bot-page-one";
   case 68:s->settings_tab=SETTINGS_BOTS;return "69-bots-checking";
   case 69:s->settings_tab=SETTINGS_BOTS;s->bots.fails=BOTS_GIVE_UP_FAILS;return "70-bots-no-answer";
   case 70:s->settings_tab=SETTINGS_BOTS;s->pair.state=PAIR_NO_BRIDGE;s->pair.bridge[0]=0;return "71-bots-not-connected";
   case 71:s->settings_tab=SETTINGS_MENU;s->menu_top=255;settings_bots(s,3,true,0);return "72-menu-long-bots";
+  /* The bots in the menu, a bot's page with models, the pickers, a refused choice. */
+  case 72:s->settings_tab=SETTINGS_MENU;settings_bots(s,2,false,0);settings_models(s,2,2,false);s->helper.pref[0].think=2;strcpy(s->helper.pref[1].model,"vendor/model-1");return "73-menu-two-bots";
+  case 73:s->settings_tab=SETTINGS_MENU;settings_bots(s,3,true,2);settings_models(s,3,5,true);s->helper.pref[0].think=4;strcpy(s->helper.pref[0].model,"vendor/model-4");s->helper.pref[2].think=1;s->theme_mode=THEME_DARK;s->accent=2;return "74-menu-three-bots-long";
+  case 74:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,0);settings_models(s,3,3,false);s->helper.pref[0].think=2;strcpy(s->helper.pref[0].model,"vendor/model-1");return "75-bot-page-models";
+  case 75:s->settings_tab=SETTINGS_BOT2;settings_bots(s,3,true,0);settings_models(s,3,5,true);s->helper.pref[2].think=3;strcpy(s->helper.pref[2].model,"vendor/model-4");s->theme_mode=THEME_DARK;s->accent=4;return "76-bot-page-long-dark";
+  case 76:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,0);settings_models(s,3,3,false);s->bot_pick=ASK_PICK_THINK;s->helper.pref[0].think=2;return "77-thinking-picker";
+  case 77:s->settings_tab=SETTINGS_BOT1;settings_bots(s,3,true,0);settings_models(s,3,5,true);s->bot_pick=ASK_PICK_MODEL;strcpy(s->helper.pref[1].model,"vendor/model-3");s->theme_mode=THEME_DARK;return "78-model-picker-long-dark";
+  case 78:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,0);settings_models(s,3,3,false);s->bot_pick=ASK_PICK_MODEL;return "79-model-picker-default";
+  case 79:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,0);settings_models(s,3,2,false);s->helper.pref[0].think=3;snprintf(s->helper.sess[0].think_note,ASK_NOTE,"%s","Hermes did not accept this level");snprintf(s->helper.sess[0].model_note,ASK_NOTE,"%s","Hermes does not know this model");return "80-bot-page-refused";
+  case 80:s->settings_tab=SETTINGS_MENU;settings_bots(s,3,false,0);settings_models(s,3,2,false);snprintf(s->helper.sess[0].think_note,ASK_NOTE,"%s","Hermes did not accept this level");snprintf(s->helper.sess[1].model_note,ASK_NOTE,"%s","Hermes does not know this model");s->theme_mode=THEME_DARK;return "81-menu-refused";
+  case 81:s->settings_tab=SETTINGS_BOT1;settings_bots(s,3,true,0);snprintf(s->helper.sess[1].model_note,ASK_NOTE,"%s","Hermes does not know this model, so it kept its own");return "82-bot-page-refused-one-long";
+  case 82:s->settings_tab=SETTINGS_BOT0;settings_bots(s,3,false,0);settings_models(s,3,2,false);s->helper.pref[0].think=1;snprintf(s->helper.sess[0].think_note,ASK_NOTE,"%s","Hermes did not accept this level, try Default");snprintf(s->helper.sess[0].model_note,ASK_NOTE,"%s","Hermes does not know this model");return "83-bot-page-both-refused";
   default:s->settings_tab=SETTINGS_MENU;s->theme_mode=THEME_DARK;s->battery=(battery_view){.known=true,.ok=true,.present=true,.vbus=true,.charging=true,.low=true,.percent=14,.vbat_mv=3600,.eta_min=40};return "62-menu-dark-low-charging";
  }
 }

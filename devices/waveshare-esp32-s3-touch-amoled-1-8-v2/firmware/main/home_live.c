@@ -87,9 +87,9 @@ static bool fetch_bots(const pair_record*r,const unsigned char token[32],bots_da
  }
  provision_wipe(auth,sizeof auth);*elapsed=esp_timer_get_time()-start;return ok;
 }
-/* ---- Ask settings sheet: GET /v1/models (WBM1, each bot's short model list from the bridge's optional
+/* ---- Ask bot settings: GET /v1/models (WBM1, each bot's short model list from the bridge's optional
  * configuration; ask_prefs.h). Same pinned slot and rules as /v1/bots; a bridge without the route answers 404,
- * which just means "no models" (the sheet then shows Thinking only). ---- */
+ * which just means "no models" (the bot's page then shows Thinking only). ---- */
 typedef struct {unsigned char data[ASK_MODELS_FRAME_SIZE];size_t length;bool media_ok,overflow;} models_body;
 static esp_err_t models_event(esp_http_client_event_t*event){
  models_body*b=event->user_data;
@@ -316,13 +316,14 @@ static void bots_service(bool connected,int64_t opened_us){
 }
 #endif
 #if WAVESHARE_AI_PLUGIN_AI
-/* One /v1/models poll when the Ask page is visible and due (ask_models_due), never while the mic records or a
- * voice command talks to the bridge. */
+/* One /v1/models poll when the Ask page or a bot's Settings page is visible and due (ask_models_due), never while the mic
+ * records or a voice command talks to the bridge. The answer lists the models of every bot, so a bot's page gets its own
+ * whichever bot Ask has selected. */
 static void models_service(bool connected){
  if(!connected||time(NULL)<1700000000)return;
  int64_t now=esp_timer_get_time();
  xSemaphoreTake(state_lock,portMAX_DELAY);
- bool due=!state->bots_busy&&!home_bots_paused(state)&&ask_models_due(&state->helper.mpoll,state->page==HELPER,false,now);
+ bool due=!state->bots_busy&&!home_bots_paused(state)&&ask_models_due(&state->helper.mpoll,home_models_surface(state),false,now);
  if(due)state->bots_busy=true;
  xSemaphoreGive(state_lock);
  if(!due)return;

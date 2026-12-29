@@ -1,4 +1,4 @@
-/* Settings > Bots (bots_shown.h): which bots the Ask page shows. The rules on their own (by id, never none, saved blob),
+/* Settings > a bot's page (bots_shown.h): whether the Ask page shows it. The rules on their own (by id, never none, saved blob),
  * then the page, the menu row and the Ask page through the real touch path (home_sample) and renderer. */
 #include <assert.h>
 #include <stdio.h>
@@ -118,41 +118,47 @@ static void blob(void) {
   assert(!bots_hidden_decode(&back, raw, sizeof raw - 1) && !bots_hidden_decode(&back, NULL, 0));
 }
 static void page(void) {
+  /* One page per bot (Settings > its row): Show on Ask is its first control, unless it is the last bot that shows. */
   for (int n = 1; n <= 3; n++) {
     home_ui s = board(n);
     s.settings_tab = SETTINGS_MENU;
-    assert(home_settings_open(&s, SETTINGS_BOTS) && s.bots.refresh && home_bots_surface(&s));
+    assert(home_settings_open(&s, SETTINGS_BOT0) && s.bots.refresh && home_bots_surface(&s) && s.helper.mpoll.refresh && home_models_surface(&s));
     s.bots.refresh = false;
-    assert(!home_bots_surface(&s));             /* it has its list: no more polling here */
-    assert(home_settings_screen(&s) == SS_STATUS && drawn(&s, "Bots") && drawn(&s, "Helper"));
+    assert(!home_bots_surface(&s));             /* it has its list: no more polling of it here */
+    assert(home_settings_screen(&s) == SS_BOT && drawn(&s, "Helper") && drawn(&s, "Show on Ask") && drawn(&s, "Applies from your next message"));
     settings_buttons b = home_settings_buttons(&s, t);
-    assert(b.count == (n == 1 ? 1 : n + 1) && b.t[b.count - 1].action == SA_MENU);
-    if (n == 1) { assert(drawn(&s, "The only bot on Ask")); continue; }
+    assert(b.count == (n == 1 ? 2 : 3) && b.t[b.count - 1].action == SA_MENU);   /* [Show], Thinking, Back */
+    if (n == 1) { assert(drawn(&s, "The only bot on Ask") && find(&s, SA_BOT0) < 0); continue; }
+    assert(find(&s, SA_BOT0) == 0);
+    assert(home_settings_open(&s, SETTINGS_BOT1));
     press(&s, SA_BOT1);
-    assert(s.bots_save && bots_shown_mask(&s.bots_off, &s.bots) == (n == 2 ? 1u : 5u) && drawn(&s, "Hidden"));
+    assert(s.bots_save && bots_shown_mask(&s.bots_off, &s.bots) == (n == 2 ? 1u : 5u) && drawn(&s, "Not on the Ask page"));
     s.bots_save = false;
-    if (n == 3) press(&s, SA_BOT2);
+    if (n == 3) { assert(home_settings_open(&s, SETTINGS_BOT2)); press(&s, SA_BOT2); }
     /* Helper is the last one: still drawn, but a tap on it does nothing. */
+    assert(home_settings_open(&s, SETTINGS_BOT0));
     assert(find(&s, SA_BOT0) < 0 && drawn(&s, "The only bot on Ask"));
     settings_target row;
-    home_bots_row(&s, 0, &row);
+    home_bot_show_row(&s, 0, &row);
     assert(!row.toggle);                        /* no switch that would not answer */
     s.bots_save = false;
     tap(&s, row.x + row.w / 2, row.y + row.h / 2);
-    assert(!s.bots_save && bots_shown_mask(&s.bots_off, &s.bots) == 1u && s.settings_tab == SETTINGS_BOTS);
+    assert(!s.bots_save && bots_shown_mask(&s.bots_off, &s.bots) == 1u && s.settings_tab == SETTINGS_BOT0);
+    assert(home_settings_open(&s, SETTINGS_BOT1));
     press(&s, SA_BOT1);
     assert(s.bots_save && bots_shown_mask(&s.bots_off, &s.bots) == 3u);
   }
-  /* The menu row names the bots that show, and is repainted when they change. */
+  /* The menu has a row per bot, with its name, and is repainted when one is hidden. */
   home_ui s = board(3);
   s.settings_tab = SETTINGS_MENU;
   settings_list l;
   home_menu_items(&s, &l);
-  char value[64] = "";
-  for (int k = 0; k < l.n; k++) if (!l.it[k].head && l.it[k].page == SETTINGS_BOTS) snprintf(value, sizeof value, "%s", l.it[k].value);
-  printf("BOTS_ROW value=\"%s\" items=%d\n", value, l.n);
-  assert(l.n < SET_MENU_MAX);
-  assert(!strncmp(value, "Helper, Atlas", 13));
+  char value[3][64] = {"", "", ""};
+  int rows = 0;
+  for (int k = 0; k < l.n; k++) if (!l.it[k].head && l.it[k].page >= SETTINGS_BOT0 && l.it[k].page <= SETTINGS_BOT2) { snprintf(value[l.it[k].page - SETTINGS_BOT0], 64, "%s|%s", l.it[k].name, l.it[k].value); rows++; }
+  printf("BOTS_ROWS %s / %s / %s items=%d\n", value[0], value[1], value[2], l.n);
+  assert(rows == 3 && l.n <= SET_MENU_MAX);
+  assert(!strncmp(value[0], "Helper|", 7) && !strncmp(value[1], "Atlas|", 6) && !strncmp(value[2], "Coding|", 7));
   home_ui hid = s;
   assert(home_visual_equal(&s, &hid) && bots_show(&hid.bots_off, &hid.bots, 0, false) && !home_visual_equal(&s, &hid));
   /* No list: a reason, only Back, and it keeps asking. */

@@ -1,6 +1,6 @@
 #pragma once
-/* Ask page drawing for the control row, the captions, the live steps and the settings sheet
- * (ask_controls.h / ask_prefs.h hold the geometry and the data). Included by home_render.h after the
+/* Ask page drawing for the control row (the round mic), the captions, the live steps and the cell of the
+ * Thinking / Model pickers (ask_controls.h / ask_prefs.h hold the geometry and the data). Included by home_render.h after the
  * Ask helpers it uses (HH_* colours, helper_glass_shape, helper_text, helper_wrap, home_rect, home_text).
  * Colours are theme roles (theme.h): Light and Dark both come out of the same calls.
  *
@@ -13,18 +13,6 @@
 static inline void ask_disc(uint16_t *p, int cx, int cy, int r, uint16_t col) { home_rect(p, cx - r, cy - r, 2 * r, 2 * r, r, col); }
 
 /* ---- icons (plain shapes, one ink colour) ---------------------------------------------------- */
-static inline void ask_icon_plus(uint16_t *p, int cx, int cy, uint16_t ink) {
-  home_rect(p, cx - 10, cy - 2, 20, 4, 2, ink);
-  home_rect(p, cx - 2, cy - 10, 4, 20, 2, ink);
-}
-static inline void ask_icon_sliders(uint16_t *p, int cx, int cy, uint16_t ink) {
-  static const int knob[3] = {-6, 5, -2};
-  for (int i = 0; i < 3; i++) {
-    int y = cy + (i - 1) * 9;
-    home_rect(p, cx - 11, y - 1, 22, 3, 1, ink);
-    ask_disc(p, cx + knob[i], y, 4, ink);
-  }
-}
 static inline void ask_icon_check(uint16_t *p, int cx, int cy, uint16_t ink) {
   for (int i = 0; i < 6; i++) home_rect(p, cx - 9 + i, cy + i - 1, 3, 3, 1, ink);
   for (int i = 0; i < 12; i++) home_rect(p, cx - 4 + i, cy + 4 - i, 3, 3, 1, ink);
@@ -32,30 +20,6 @@ static inline void ask_icon_check(uint16_t *p, int cx, int cy, uint16_t ink) {
 
 /* ---- the control row ------------------------------------------------------------------------ */
 #include "ask_mic.h"   /* the round mic, and the mark over a chat that is pulled down */
-/* A side button: a glass disc with an accent ring and a dark icon; greyed when it cannot act. */
-static inline void ask_draw_side(uint16_t *p, int cx, bool enabled, bool pressed, int target) {
-  const int cy = ASK_ROW_CY;
-  uint16_t ring = enabled ? theme_c(TA_FILL) : HH_OFF_INK, ink = enabled ? HH_TEXT : HH_OFF_INK;
-  ask_disc(p, cx, cy, ASK_SIDE_R + 2, ring);
-  ask_disc(p, cx, cy, ASK_SIDE_R, pressed ? theme_c(TA_TINT) : theme_c(TC_ROW));
-  if (target == ASK_T_NEW) ask_icon_plus(p, cx, cy, ink);
-  else ask_icon_sliders(p, cx, cy, ink);
-}
-static inline bool ask_has_refusal(const helper_view *h) {
-  if (h->bot < 0 || h->bot >= HELPER_BOTS) return false;
-  return h->sess[h->bot].think_note[0] || h->sess[h->bot].model_note[0];
-}
-static inline void ask_draw_row(uint16_t *p, const helper_view *h) {
-  ask_draw_mic(p, h);
-  bool can_new = helper_can_switch(h);
-  ask_draw_side(p, ASK_NEW_X + ASK_SIDE_W / 2, can_new, h->ask.down == ASK_T_NEW, ASK_T_NEW);
-  ask_draw_side(p, ASK_GEAR_X + ASK_SIDE_W / 2, true, h->ask.down == ASK_T_GEAR, ASK_T_GEAR);
-  if (ask_has_refusal(h)) {   /* a choice Hermes did not take: a red dot on the gear */
-    int bx = ASK_GEAR_X + ASK_SIDE_W / 2 + 20, by = ASK_ROW_CY - 20;
-    ask_disc(p, bx, by, 8, HH_WHITE);
-    ask_disc(p, bx, by, 6, HH_ERROR);
-  }
-}
 
 /* ---- captions ----------------------------------------------------------------------------------- */
 /* A pill of the page's own paper, nearly opaque, soft edges and no outline: ink on it reads over any light. */
@@ -108,81 +72,23 @@ static inline void ask_draw_card(uint16_t *p, const helper_view *h, const char *
   for (int i = 0; i < n; i++) home_text(p, x + 16, top + i * 22, lines[i], 1, color);
 }
 
-/* ---- the settings sheet ----------------------------------------------------------------------- */
-static inline void ask_sheet_row(uint16_t *p, ask_rect r, const char *label, const char *value, bool pressed, bool chevron) {
-  home_rect(p, r.x, r.y, r.w, r.h, 22, pressed ? theme_c(TA_TINT) : theme_c(TC_ROW));
-  home_text(p, r.x + 20, r.y + 7, label, 1, HH_MUTED);
-  char v[20];
-  helper_fit(value, v, sizeof v, 14);
-  home_text(p, r.x + 20, r.y + 27, v, 2, HH_TEXT);
-  if (chevron) home_text(p, r.x + r.w - 36, r.y + 27, ">", 2, HH_MUTED);
-}
-static inline void ask_sheet_cell(uint16_t *p, ask_rect r, const char *text, bool chosen, bool pressed) {
-  uint16_t bg = chosen ? theme_c(TA_FILL) : (pressed ? theme_c(TA_TINT) : theme_c(TC_ROW));
+/* ---- the picker cell (Settings > a bot > Thinking / Model) ------------------------------------- */
+/* One large cell: the chosen one filled in the accent with a check. The text is centred in the cell in the big font when it
+ * fits, else the small one, else cut. The check sits at the right when the text leaves room for it, else in the top right
+ * corner above the text. Returns the box the text took (`shown`, when given, gets the text as drawn), so a test can see that
+ * it and the check stay inside the cell. */
+static inline ask_rect ask_sheet_cell(uint16_t *p, ask_rect r, const char *text, bool chosen, char shown[20]) {
+  uint16_t bg = chosen ? theme_c(TA_FILL) : theme_c(TC_ROW);
   uint16_t ink = chosen ? theme_c(TA_ON) : HH_TEXT;
   home_rect(p, r.x, r.y, r.w, r.h, 22, bg);
-  int len = (int)strlen(text), scale = len <= 7 ? 2 : 1, w = len * 9 * scale;
-  if (len > 15) len = 15;
+  int room = r.w - 16;
   char t[20];
-  helper_fit(text, t, sizeof t, 15);
-  w = (int)strlen(t) * 9 * scale;
-  int x = r.x + (r.w - w) / 2 - (chosen ? 8 : 0);
-  home_text(p, x, r.y + (r.h - 17 * scale) / 2, t, scale, ink);
-  if (chosen) ask_icon_check(p, x + w + 16, r.y + r.h / 2, ink);
-}
-static inline const char *ask_model_label(const ask_pref *pf, const ask_bot_models *m, char *out, size_t cap) {
-  int c = ask_model_choice(pf, m);
-  if (c == 0) return "Default";
-  if (c > 0) { snprintf(out, cap, "%s", m->m[c - 1].name); return out; }
-  return "Custom";
-}
-static inline void ask_sheet_text_lines(uint16_t *p, int y, const char *text, int cols, int max_lines, uint16_t color) {
-  static char lines[4][HELPER_COLS + 1];
-  int n = helper_wrap(text, cols, max_lines, lines);
-  for (int i = 0; i < n; i++) home_center(p, 0, y + i * 18, 368, lines[i], 1, color);
-}
-static inline void ask_render_sheet(uint16_t *p, const helper_view *h, const char *bot_name) {
-  home_rect(p, 0, 0, 368, 448, 0, theme_c(TC_PAGE));
-  int b = h->bot >= 0 && h->bot < HELPER_BOTS ? h->bot : 0;
-  const ask_pref *pf = &h->pref[b];
-  const ask_sess *ss = &h->sess[b];
-  const ask_bot_models *m = helper_ask_models(h);
-  int models = m ? m->n : 0, scr = h->ask.sheet, down = h->ask.down;
-  const char *title = scr == ASK_S_THINK ? "Thinking" : (scr == ASK_S_MODEL ? "Model" : bot_name);
-  home_center(p, 0, 22, 368, title, 2, HH_TEXT);
-  home_center(p, 0, 58, 368, "Applies from your next message", 1, HH_MUTED);
-  char buf[ASK_NAME + 4];
-  if (scr == ASK_S_ROOT) {
-    int row = 0;
-    if (models > 0) { ask_sheet_row(p, ask_rect_row(row++), "Model", ask_model_label(pf, m, buf, sizeof buf), down == ASK_T_ROW_MODEL, true); }
-    ask_sheet_row(p, ask_rect_row(row), "Thinking", ask_think_label[pf->think < ASK_THINK_N ? pf->think : 0], down == ASK_T_ROW_THINK, true);
-    int y = ASK_ROW0_Y + (row + 1) * ASK_ROW_PITCH + 6;
-    if (models == 0) {
-      ask_sheet_text_lines(p, y, "Models are not configured on the bridge", 30, 2, HH_MUTED);
-      y += 44;
-    }
-    if (ss->think_note[0]) {
-      char l[ASK_NOTE + 24];
-      snprintf(l, sizeof l, "Thinking: %s", ss->think_note);
-      ask_sheet_text_lines(p, y, l, 34, 2, HH_ERROR);
-      y += 40;
-    }
-    if (ss->model_note[0]) {
-      char l[ASK_NOTE + 24];
-      snprintf(l, sizeof l, "Model: %s", ss->model_note);
-      ask_sheet_text_lines(p, y, l, 34, 2, HH_ERROR);
-    }
-  } else {
-    int n = ask_cells(scr, models), chosen = scr == ASK_S_THINK ? pf->think : ask_model_choice(pf, m);
-    for (int i = 0; i < n; i++) {
-      const char *text = scr == ASK_S_THINK ? ask_think_label[i] : (i == 0 ? "Default" : m->m[i - 1].name);
-      ask_sheet_cell(p, ask_rect_cell(i), text, i == chosen, down == ASK_T_CELL + i);
-    }
-    int y = ASK_ROW0_Y + ((n + 1) / 2) * ASK_ROW_PITCH + 4;
-    home_center(p, 0, y, 368, scr == ASK_S_THINK ? "Default keeps Hermes' own level" : "Default keeps Hermes' own model", 1, HH_MUTED);
-  }
-  ask_rect back = ask_rect_back();
-  home_rect(p, back.x, back.y, back.w, back.h, 28, down == ASK_T_BACK ? theme_c(TA_TINT) : theme_c(TC_ROW));
-  home_center(p, back.x, back.y + (back.h - 34) / 2, back.w, "Back", 2, HH_TEXT);
-  home_text(p, back.x + 24, back.y + (back.h - 34) / 2, "<", 2, HH_MUTED);
+  helper_fit(text, t, sizeof t, room / 9 < 15 ? room / 9 : 15);
+  int len = (int)strlen(t), scale = len * 18 <= room ? 2 : 1, w = len * 9 * scale;
+  bool corner = chosen && w > room - 30;   /* no room beside the text */
+  int x = r.x + 8 + (room - w - (chosen && !corner ? 30 : 0)) / 2, y = r.y + (r.h - 17 * scale) / 2;
+  home_text(p, x, y, t, scale, ink);
+  if (chosen) ask_icon_check(p, corner ? r.x + r.w - 22 : r.x + r.w - 26, corner ? r.y + 12 : r.y + r.h / 2, ink);
+  if (shown) memcpy(shown, t, strlen(t) + 1);
+  return (ask_rect){x, y, w, 17 * scale};
 }

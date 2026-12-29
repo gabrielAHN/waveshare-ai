@@ -103,20 +103,20 @@ static inline void ask_draw_mic(uint16_t *p, const helper_view *h) {
   const ask_mic_look look = ask_mic_look_of(h);
   const float t = h->orbs.time, voice = helper_level(h), press = ask_sat(h->kot.lean), end = ASK_GLOW_R - .5f;
   const ask_rgb white = {255, 255, 255}, black = {0, 0, 0}, fill = ask_rgb_of(TA_FILL);
-  ask_button b = {.r = ASK_MIC_R, .icon = ASK_ICON_MIC, .size = 1, .sheen = 1, .ink = ask_rgb_of(TA_ON)};
+  ask_button b = {.r = ASK_MIC_R, .icon = ASK_ICON_MIC, .size = 1.12f, .sheen = 1, .ink = ask_rgb_of(TA_ON)};
   b.light = theme_dark() ? fill : ask_mix(fill, white, .25f);
   b.top = ask_mix(fill, white, .13f); b.low = ask_mix(fill, black, .09f);
   if (look == ASK_MIC_OFF || look == ASK_MIC_LOADING) {
     const ask_rgb ink = ask_rgb_of(TC_OFF), page = ask_rgb_of(TC_PAPER);
     b.top = b.low = ask_mix(page, ink, .30f); b.ink = ask_mix(ink, page, .10f); b.sheen = 0;
-    if (look == ASK_MIC_LOADING) { b.r = ASK_MIC_R - 1.5f; b.ring = ink; b.ring_a = 1; b.turn = t * 3.2f; }
+    if (look == ASK_MIC_LOADING) { b.r = ASK_MIC_R - 2; b.ring = ink; b.ring_a = 1; b.turn = t * 3.2f; }
   } else if (look == ASK_MIC_WORK) {
-    b.r = ASK_MIC_R - 1.5f; b.icon = ASK_ICON_STOP;
+    b.r = ASK_MIC_R - 2; b.icon = ASK_ICON_STOP;
     b.ring = fill; b.ring_a = 1; b.turn = t * 3.2f;
   } else {
     const float live = look == ASK_MIC_LISTEN ? ask_sat(h->orbs.gather) : 0;
     b.r = ASK_MIC_R - 2.f * press * (1 - live) + 2.2f * live;
-    b.size = 1 - .06f * press * (1 - live) + .06f * live;
+    b.size *= 1 - .06f * press * (1 - live) + .06f * live;
     b.glow = .46f + .08f * sinf(t * 1.6f) + .30f * press + live * (.20f + .5f * voice);
     b.top = ask_mix(b.top, white, .12f * live); b.low = ask_mix(b.low, white, .10f * live);
   }

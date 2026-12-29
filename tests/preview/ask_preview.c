@@ -1,5 +1,5 @@
-/* Host preview of the Ask page's controls from the real renderer: idle, listening (two levels), working with
- * live steps, a reply, blocked, and the settings sheet, in Light, plus idle / listening / sheet in Dark.
+/* Host preview of the Ask page's controls (the round mic alone) from the real renderer: idle, listening (two
+ * levels), working with live steps, a reply, blocked, in Light, plus idle / listening / a reply in Dark.
  * Writes <dir>-<name>.ppm (tests/preview/ask_sheet.py joins them into one PNG).
  * Host preview; compile against the named-device core and shared plugin headers. */
 #include <stdio.h>
@@ -29,13 +29,6 @@ static home_ui *fresh(int mode, bool chat) {
   const char *ids[3] = {"helper", "atlas", "coding"}, *names[3] = {"Helper", "Atlas", "Coding"};
   for (int i = 0; i < 3; i++) { strcpy(s.bots.data.b[i].id, ids[i]); strcpy(s.bots.data.b[i].name, names[i]); s.bots.data.b[i].available = true; s.bots.data.b[i].reset_s = BOTS_NONE32; }
   s.helper.nbots = 3;
-  strcpy(s.helper.bot_id, "helper");
-  s.helper.models.valid = true; s.helper.models.count = 1;
-  strcpy(s.helper.models.b[0].id, "helper"); s.helper.models.b[0].n = 3;
-  strcpy(s.helper.models.b[0].m[0].name, "Fast"); strcpy(s.helper.models.b[0].m[0].arg, "fast-model");
-  strcpy(s.helper.models.b[0].m[1].name, "Balanced"); strcpy(s.helper.models.b[0].m[1].arg, "balanced-model");
-  strcpy(s.helper.models.b[0].m[2].name, "Deep"); strcpy(s.helper.models.b[0].m[2].arg, "deep-model --provider acme");
-  ask_sync(&s.helper, "helper");
   if (chat) {
     s.helper.chat = true; s.helper.cont = true; s.helper.state = HV_DONE;
     helper_log_push(&s.helper.log, 'U', "What's on my calendar tomorrow morning?");
@@ -77,16 +70,10 @@ int main(int argc, char **argv) {
       home_bots_sync(s, now); tick(s, 1);
       home_render(s, p, SPARKLES_PIXELS); save(dir, "light-6-blocked", p);
     }
-    s = fresh(mode, true);
-    s->helper.pref[0].think = 3; strcpy(s->helper.pref[0].model, "deep-model --provider acme");
-    ask_sheet_open(&s->helper.ask);
-    home_render(s, p, SPARKLES_PIXELS); snprintf(name, sizeof name, "%s-7-sheet", m); save(dir, name, p);
-    if (mode == THEME_LIGHT) {
-      s->helper.ask.sheet = ASK_S_THINK;
-      home_render(s, p, SPARKLES_PIXELS); save(dir, "light-8-sheet-thinking", p);
-      s->helper.ask.sheet = ASK_S_ROOT; s->helper.models.valid = false; ask_sync(&s->helper, "helper");
-      strcpy(s->helper.sess[0].think_note, "Unknown reasoning level 'ultra'");
-      home_render(s, p, SPARKLES_PIXELS); save(dir, "light-9-sheet-no-models", p);
+    if (mode == THEME_DARK) {
+      s = fresh(mode, true);
+      tick(s, 1);
+      home_render(s, p, SPARKLES_PIXELS); save(dir, "dark-3-reply", p);
     }
   }
   return 0;

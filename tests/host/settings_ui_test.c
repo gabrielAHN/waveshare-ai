@@ -60,7 +60,7 @@ int main(void){
  assert(!set_safe_px(184,448-SET_HOME_BAND)&&set_safe_px(184,448-SET_HOME_BAND-1));
  assert(!set_safe_px(SET_EDGE,SET_EDGE)&&!set_safe_px(368-SET_EDGE-1,SET_EDGE)&&!set_safe_px(SET_EDGE,448-SET_HOME_BAND-1)); /* corners */
  assert(SET_BTN_MIN_H>=72&&SET_BTN_MIN_W>=140);
- int screens_seen[SS_MENU+1]={0};
+ int screens_seen[SS_PICK+1]={0};
  for(int i=0;i<SETTINGS_STATES;i++)for(int dark=0;dark<2;dark++){
   /* every state as built (Light unless it picks Dark), then the same state in Dark */
   home_ui s;const char*name=settings_state(i,&s);if(dark)s.theme_mode=THEME_DARK;
@@ -98,15 +98,16 @@ int main(void){
   }
   /* 3. Targets: <= 3, large, full-width-ish, inside the safe area, labelled in the big font, >= 12 px apart. */
   assert(b.count<=SETTINGS_MAX_BUTTONS);
+  int gap=m==SS_BOT||m==SS_PICK?4:12;  /* a bot's page packs its three rows, a note line and Back into the height above the Home band; its pickers' cells are 8 apart */
   for(int k=0;k<b.count;k++){const settings_target*t=&b.t[k];
    assert(t->h>=SET_BTN_MIN_H&&t->w>=SET_BTN_MIN_W&&rect_safe(t->x,t->y,t->w,t->h));
    assert(t->label[0]&&t->action!=SA_NONE);
    assert(px[(t->y+t->h/2)*368+t->x+4]!=PHONE_BG); /* the target is drawn as a filled control */
-   bool big=false;for(int j=0;j<rec.count;j++)if(!strcmp(rec.t[j].text,t->label)&&rec.t[j].x>=t->x&&rec.t[j].y>=t->y&&rec.t[j].x+rec.t[j].w<=t->x+t->w&&rec.t[j].y+rec.t[j].h<=t->y+t->h)big=rec.t[j].scale>=2||(int)strlen(t->label)*18>(t->action==SA_OPEN?SET_MENU_TEXT_W:t->w-2*SET_PAD);
+   bool big=false;for(int j=0;j<rec.count;j++)if(!strcmp(rec.t[j].text,t->label)&&rec.t[j].x>=t->x&&rec.t[j].y>=t->y&&rec.t[j].x+rec.t[j].w<=t->x+t->w&&rec.t[j].y+rec.t[j].h<=t->y+t->h)big=rec.t[j].scale>=2||(int)strlen(t->label)*18>(t->action==SA_OPEN?SET_MENU_TEXT_W:t->w-2*SET_PAD-(t->chev?22:0));
    if(!big)printf("  label \"%s\" not drawn big inside its target\n",t->label);
    assert(big);
    for(int j=0;j<k;j++){const settings_target*u=&b.t[j];
-    bool apart=t->y>=u->y+u->h+12||u->y>=t->y+t->h+12||t->x>=u->x+u->w+12||u->x>=t->x+t->w+12;assert(apart);}
+    bool apart=t->y>=u->y+u->h+gap||u->y>=t->y+t->h+gap||t->x>=u->x+u->w+gap||u->x>=t->x+t->w+gap;assert(apart);}
   }
   /* 4. Warm palette with the Orange accent, Light and Dark (no purple/pink): R+8 >= B and G+8 >= B for
    *    every pixel. (Blue / Pink / Purple accents are the user's choice.) */
@@ -124,7 +125,7 @@ int main(void){
     !t.phone_ha.want_forget&&t.phone_ha.want_start==before.phone_ha.want_start&&t.phone_ha.showing==before.phone_ha.showing);
   }
   for(int k=0;k<b.count;k++){home_ui t;settings_state(i,&t);home_ui before=t;tap_button(&t,k);
-   bool changed=t.settings_tab!=before.settings_tab||t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||home_sparkle_mode(&t)!=home_sparkle_mode(&before)||t.phone.want_forget||
+   bool changed=t.settings_tab!=before.settings_tab||t.bot_pick!=before.bot_pick||t.helper.pref_save||t.pair.want_scan!=before.pair.want_scan||t.pair.enroll_requested||t.pair.want_cancel||t.sound_off!=before.sound_off||home_sparkle_mode(&t)!=home_sparkle_mode(&before)||t.phone.want_forget||
     t.theme_mode!=before.theme_mode||t.accent!=before.accent||(t.bots_save&&memcmp(&t.bots_off,&before.bots_off,sizeof t.bots_off))||
     t.phone.want_start!=before.phone.want_start||t.phone.showing!=before.phone.showing||t.phone.confirm_signout!=before.phone.confirm_signout||
     t.phone_ha.want_forget||t.phone_ha.want_start!=before.phone_ha.want_start||t.phone_ha.showing!=before.phone_ha.showing||t.phone_ha.confirm_signout!=before.phone_ha.confirm_signout;
@@ -134,7 +135,7 @@ int main(void){
    if(!changed)printf("  button %d \"%s\" did nothing\n",k,b.t[k].label);
    assert(changed);}
  }
- for(int m=0;m<=SS_MENU;m++)assert(screens_seen[m]);
+ for(int m=0;m<=SS_PICK;m++)assert(screens_seen[m]);
  /* 6. QR screen: big symbol (>= 5 px modules) with a full 4-module white quiet zone, card inside the
   *    safe area, readable user code (scale 2), and a large Back. */
  {home_ui s;settings_state(9,&s);int size=phone_qr_size(&s.phone),qx,qy,qs;phone_qr_geometry(&s.phone,&qx,&qy,&qs);
@@ -309,7 +310,7 @@ int main(void){
   *     colour's name + a swatch, tap steps to the next one, wrapping), titled "Display", part of the device
   *     core (reachable without Wi-Fi); taps change only the theme and ask the NVS worker to save it. */
  {assert(!strcmp(settings_tab_name(SETTINGS_DISPLAY),"display")&&SETTINGS_DISPLAY==SETTINGS_WIFI+1&&SETTINGS_SOUND==SETTINGS_DISPLAY+1);
-  assert(!strcmp(settings_action_name(SA_THEME),"theme")&&!strcmp(settings_action_name(SA_ACCENT),"accent")&&!strcmp(settings_action_name(SA_OPEN),"open")&&!strcmp(settings_action_name(SA_BOT0),"bot0")&&!strcmp(settings_action_name(SA_BOT2),"bot2")&&!strcmp(settings_action_name(SA_BOT2+1),"?"));
+  assert(!strcmp(settings_action_name(SA_THEME),"theme")&&!strcmp(settings_action_name(SA_ACCENT),"accent")&&!strcmp(settings_action_name(SA_OPEN),"open")&&!strcmp(settings_action_name(SA_BOT0),"bot0")&&!strcmp(settings_action_name(SA_BOT2),"bot2")&&!strcmp(settings_action_name(SA_BOT2+1),"think")&&!strcmp(settings_action_name(SA_CELL5+1),"?"));
   home_ui s;settings_state(44,&s);settings_buttons b=home_settings_buttons(&s,s.live_now_us);
   assert(home_settings_screen(&s)==SS_STATUS&&b.count==3&&b.t[2].action==SA_MENU);
   assert(b.t[0].action==SA_THEME&&!strcmp(b.t[0].caption,SET_THEME_CAPTION)&&!strcmp(b.t[0].label,"Light")&&b.t[0].swatch==SET_SWATCH_THEME&&!b.t[0].primary&&!b.t[0].toggle);

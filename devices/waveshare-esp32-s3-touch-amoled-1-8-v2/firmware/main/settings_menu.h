@@ -2,12 +2,13 @@
 /* Settings menu: the first Settings screen. Grouped rows, each with an icon, a name and the current value:
  *
  *   Device     Wi-Fi  <network>      Display  <Light, Orange>     Sound  <Click on>     Battery  <64%>
- *   Ask page   Bots  <Helper, Coding>   (with Ask built)
+ *   Ask page   one row per bot of the bridge's list (up to 3): <name>  <Thinking high, Opus>  or  <Hidden>  or
+ *              <Thinking not accepted>; the one row Bots  <Who is on Ask> until that list has come   (with Ask built)
  *   Accounts   Hermes  <Signed in>   Home Assistant  <Not signed in>   (ONE row when the sign-in is shared)
  *
  * Pure (built from home_ui, no drawing): home_ui.h includes it, home_render.h draws it, tests/host/settings_menu_test.c
- * checks it. Rows are SET_MENU_ROW_H (72) px tall, whole rows only: when they do not all fit (the list has up to 10
- * items) a vertical drag scrolls it one item per SET_MENU_STEP px of finger travel, and nothing is ever drawn cut.
+ * checks it. Rows are SET_MENU_ROW_H (72) px tall, whole rows only: when they do not all fit (the list has up to 12
+ * items: Device 5, Ask page 4, Accounts 3) a vertical drag scrolls it one item per SET_MENU_STEP px of finger travel, and nothing is ever drawn cut.
  * The menu stays inside set_safe_px and above the bottom SET_HOME_BAND px, so the swipe-up Home gesture is untouched.
  *
  * ADDING A ROW: a line in home_menu_items() below, plus settings_icon and
@@ -62,14 +63,24 @@ static inline void home_menu_value_battery(const home_ui*s,char*o,size_t n){
   else snprintf(o,n,"%d%%",pct);
  }
 }
-/* The bots that show on the Ask page, by name (what the page is for until the bridge has sent its list). */
-static inline void home_menu_value_bots(const home_ui*s,char*o,size_t n){
- unsigned m=bots_shown_mask(&s->bots_off,&s->bots);size_t used=0;
- snprintf(o,n,"Who is on Ask");
- for(int i=0;m&&i<s->bots.data.count;i++)if(m>>i&1u){
-  int w=snprintf(o+used,n-used,"%s%s",used?", ":"",s->bots.data.b[i].name);
-  if(w<0||(size_t)w>=n-used)return;
-  used+=(size_t)w;
+/* The Bots row: the bridge's list has not come yet, so there is one row for the page that waits for it. */
+static inline void home_menu_value_bots(const home_ui*s,char*o,size_t n){(void)s;snprintf(o,n,"Who is on Ask");}
+/* A bot's row: what it is set to in a few plain words. Hidden, or a choice Hermes refused (the bot's page has Hermes' words),
+ * or Thinking and the model when they are not Hermes' own, or that they are. */
+static inline void home_menu_value_bot(const home_ui*s,int i,char*o,size_t n){
+ const ask_pref*pf=&s->helper.pref[i];const ask_sess*ss=&s->helper.sess[i];
+ if(!(bots_shown_mask(&s->bots_off,&s->bots)>>i&1u)){snprintf(o,n,"Hidden");return;}
+ if(ss->think_note[0]||ss->model_note[0]){snprintf(o,n,"%s",ss->think_note[0]&&ss->model_note[0]?"Choices not accepted":(ss->think_note[0]?"Thinking not accepted":"Model not accepted"));return;}
+ bool t=pf->think>0&&pf->think<ASK_THINK_N,m=pf->model[0]!=0;
+ char b[ASK_NAME+4];
+ const char*name=m?ask_model_label(pf,home_bot_models(s,i),b,sizeof b):"";
+ if(!t&&!m)snprintf(o,n,"Hermes defaults");
+ else if(!m)snprintf(o,n,"Thinking %s",ask_think_word[pf->think]);
+ else if(!t)snprintf(o,n,"Model %s",name);
+ else snprintf(o,n,"Thinking %s, %s",ask_think_word[pf->think],name);
+ if((int)strlen(o)>SET_MENU_TEXT_W/9){   /* the row is 22 small characters wide: the words that can go, go */
+  if(m&&!t)snprintf(o,n,"%s",name);
+  else if(m)snprintf(o,n,"%s, %s",ask_think_label[pf->think],name);
  }
 }
 static inline void home_menu_value_account(const home_ui*s,int tab,char*o,size_t n){
@@ -93,7 +104,10 @@ static inline void home_menu_items(const home_ui*s,settings_list*l){
  home_menu_value_battery(s,v,sizeof v);if(home_settings_tab_enabled(SETTINGS_BATTERY))home_menu_add(l,false,SETTINGS_BATTERY,SET_ICON_BATTERY,"Battery",v);
  if(home_settings_tab_enabled(SETTINGS_BOTS)){
   home_menu_add(l,true,-1,SET_ICON_NONE,"Ask page","");
-  home_menu_value_bots(s,v,sizeof v);home_menu_add(l,false,SETTINGS_BOTS,SET_ICON_BOTS,"Bots",v);
+  if(bots_listed(&s->bots))for(int i=0;i<s->bots.data.count&&i<BOTS_MAX;i++){   /* the name points into s: the list is used while s is */
+   home_menu_value_bot(s,i,v,sizeof v);home_menu_add(l,false,SETTINGS_BOT0+i,SET_ICON_BOTS,s->bots.data.b[i].name,v);
+  }
+  else{home_menu_value_bots(s,v,sizeof v);home_menu_add(l,false,SETTINGS_BOTS,SET_ICON_BOTS,"Bots",v);}
  }
  bool accounts=false;
  for(int k=SETTINGS_HERMES;k<=SETTINGS_HOME_ASSISTANT;k++){

@@ -30,8 +30,8 @@ static inline bool home_page_enabled(int page){
  }
 }
 /* Settings pages: Wi-Fi, Display (colour theme) and Battery are core; Sound holds the AI completion
- * sound and the Sparkles session toggle; Bots which bots the Ask page shows; each provider built adds its own sign-in tab (Contract D:
- * Hermes, Home Assistant). */
+ * sound and the Sparkles session toggle; each bot of the bridge's list has a page (show on Ask, Thinking, Model; until that list
+ * has come, the Bots page waits for it); each provider built adds its own sign-in tab (Contract D: Hermes, Home Assistant). */
 static inline bool home_settings_tab_enabled(int tab){
  switch(tab){
   case SETTINGS_MENU:return true;
@@ -39,7 +39,7 @@ static inline bool home_settings_tab_enabled(int tab){
   case SETTINGS_DISPLAY:return true;
   case SETTINGS_SOUND:return WAVESHARE_AI_PLUGIN_AI||WAVESHARE_AI_PLUGIN_SPARKLES;
   case SETTINGS_BATTERY:return true;
-  case SETTINGS_BOTS:return WAVESHARE_AI_PLUGIN_AI;
+  case SETTINGS_BOTS:case SETTINGS_BOT0:case SETTINGS_BOT1:case SETTINGS_BOT2:return WAVESHARE_AI_PLUGIN_AI;
   case SETTINGS_HERMES:return WAVESHARE_AI_PROVIDER_HERMES;
   case SETTINGS_HOME_ASSISTANT:return WAVESHARE_AI_PROVIDER_HOME_ASSISTANT;
   default:return false;
@@ -52,7 +52,7 @@ static inline settings_page home_settings_step(settings_page tab,int dir){
  return tab;
 }
 /* Settings is horizontally swiped full-screen pages (Wi-Fi, Display, Sound, Battery, Bots, then one per provider:
- * Hermes, Home Assistant; one for both when they share a sign-in), with no text entry: Wi-Fi arrives with the flash (.env -> tools/flash.sh -> USB), the
+ * Hermes, Home Assistant; one for both when they share a sign-in; Bots is one page per bot once the list is there), with no text entry: Wi-Fi arrives with the flash (.env -> tools/flash.sh -> USB), the
  * bridge is found by mDNS (or handed over USB, tools/pair_usb.py), and each provider's sign-in is a
  * phone QR. Every control is a LARGE full-width target (>= SET_BTN_MIN_H tall).
  *
@@ -119,6 +119,7 @@ typedef struct {
  settings_page settings_tab;   /* SETTINGS_MENU = the menu (settings_menu.h); reset to it whenever Settings is not on screen */
  bool settings_gesture_cancel;
  unsigned char menu_top,menu_base;  /* the menu's first visible item; menu_base = where the touch in progress began */
+ unsigned char bot_pick;       /* a bot's page: which picker is open (ask_controls.h ASK_PICK_*), 0 = the page itself; reset by every other screen */
  bool sound_off,sound_save;    /* completion click preference only; playback is owned elsewhere */
  /* What drives the Sparkles (Settings > Sound, sparkle_source.h): session_off = Off; else session_src
   * (SPARKLE_SRC_HERMES / SPARKLE_SRC_HA). Zero-init = Hermes sessions (the product default).
@@ -306,9 +307,17 @@ static inline bool home_tiles_loading(const home_ui*s){
  for(int t=0;t<HOME_TILES;t++)if(home_tile_state(s,t)==TILE_LOADING)return true;
  return false;
 }
-/* Settings tabs: Wi-Fi, Display, Sound, Battery, Bots, then the provider tabs (Hermes, Home Assistant; each titled with
+/* Bots: one page per bot of the bridge's list (SETTINGS_BOT0 + its place in it). Before the list has come there is the one Bots page,
+ * which only says it is waiting; the pages never exist together. */
+static inline int home_bots_rows(const home_ui*s){return bots_listed(&s->bots)?s->bots.data.count:0;}
+static inline bool home_bot_tab(int tab){return tab>=SETTINGS_BOT0&&tab<=SETTINGS_BOT2;}
+/* The bridge's models for bot i of the list (NULL = none set up, or the list has not come): what the model picker offers. */
+static inline const ask_bot_models*home_bot_models(const home_ui*s,int i){return ask_models_for(&s->helper.models,bots_id(&s->bots,i));}
+/* Settings tabs: Wi-Fi, Display, Sound, Battery, then Bots (the wait) or each bot's page, then the provider tabs (Hermes, Home Assistant; each titled with
  * its sign-in label; ONE, the Hermes tab, when they share a sign-in) only when there is Wi-Fi to reach them. */
 static inline bool home_settings_tab_reachable(const home_ui*s,int tab){
+ if(home_bot_tab(tab))return home_settings_tab_enabled(tab)&&tab-SETTINGS_BOT0<home_bots_rows(s);
+ if(tab==SETTINGS_BOTS)return home_settings_tab_enabled(tab)&&!home_bots_rows(s);
  return home_settings_tab_enabled(tab)&&(!home_provider_tab(tab)||s->connected)&&home_signin_tab(s,tab)==tab;
 }
 static inline int home_settings_tabs(const home_ui*s){
@@ -319,6 +328,7 @@ static inline int home_settings_next_tab(const home_ui*s,int dx){
  /* A sign-in QR / sign-out question keeps its page until Back (home_settings_tick pins it there). */
  const phone_view*v=home_tab_phone_c(s,s->settings_tab);
  if(v&&(v->showing||v->confirm_signout))return (int)s->settings_tab;
+ if(home_bot_tab(s->settings_tab)&&s->bot_pick)return (int)s->settings_tab;   /* a picker keeps its page until Back or a choice */
  int dir=dx<0?1:-1;
  /* The menu comes before the first page: a swipe left from it opens the first page, a swipe right from the first page
   * goes back to it. (The pages in a row are a shortcut: every one is also a menu row.) */
@@ -330,11 +340,14 @@ static inline int home_settings_next_tab(const home_ui*s,int dx){
 }
 /* Nothing saved at all (no home Wi-Fi, no iPhone hotspot): Wi-Fi has to come with the next flash. */
 static inline bool home_wifi_unconfigured(const home_ui*s){return !s->saved&&!s->hotspot_saved;}
-/* The Ask page uses bot availability, so it polls while it is open. Settings > Bots needs only the list: one answer per
- * visit (refresh, home_settings_open), again after a failure. */
+/* The Ask page uses bot availability, so it polls while it is open. Settings > Bots and a bot's page need only the list: one answer
+ * per visit (refresh, home_settings_arrive), again after a failure. */
 static inline bool home_bots_surface(const home_ui*s){
- return s->page==HELPER||(s->page==SETTINGS&&s->settings_tab==SETTINGS_BOTS&&(!bots_listed(&s->bots)||s->bots.fails||s->bots.refresh));
+ return s->page==HELPER||(s->page==SETTINGS&&(s->settings_tab==SETTINGS_BOTS||home_bot_tab(s->settings_tab))&&(!bots_listed(&s->bots)||s->bots.fails||s->bots.refresh));
 }
+/* The model list (one answer holds every bot's) is asked for while a screen that shows it is open: the Ask page does not, but a bot's
+ * page (and its Model picker) does, for the bot whose page it is, whichever bot Ask has selected. */
+static inline bool home_models_surface(const home_ui*s){return s->page==HELPER||(s->page==SETTINGS&&home_bot_tab(s->settings_tab));}
 /* Never compete with the mic: no poll while recording or while a voice command talks to the bridge. */
 static inline bool home_bots_paused(const home_ui*s){return s->helper.state==HV_LISTENING||s->helper.net_busy||s->helper.holding;}
 /* Refresh the selected bot's mic gate from the latest frame (called under the owner mutex). */
@@ -372,7 +385,6 @@ static inline void home_bots_sync(home_ui*s,int64_t now){
  else if(s->connected&&!s->phone.st.valid&&s->pair.state>=PAIR_ENROLLED_UNPAIRED)r=BR_LOADING;  /* sign-in status on its way */
  else r=phone_gate(&s->phone)?BR_PHONE:bots_block(&s->bots,s->helper.bot,now);
  s->helper.block=(unsigned char)r;
- ask_sync(&s->helper,bots_id(&s->bots,s->helper.bot));  /* the settings sheet's bot id and model count */
 }
 /* Apply a provider's phone status (worker, under the state lock). Becoming signed in to Hermes asks for
  * a fresh /v1/bots poll so per-bot reasons from the gated frame are replaced. A shared sign-in (flag 8)
@@ -418,6 +430,7 @@ static inline bool home_sparkle_wants_sensors(const home_ui*s){
 static inline bool home_settings_page(const home_ui*s){return s->page==SETTINGS;}
 static inline settings_screen home_settings_screen(const home_ui*s){
  if(s->settings_tab==SETTINGS_MENU)return SS_MENU;
+ if(home_bot_tab(s->settings_tab))return s->bot_pick?SS_PICK:SS_BOT;
  if(s->settings_tab==SETTINGS_DISPLAY||s->settings_tab==SETTINGS_SOUND||s->settings_tab==SETTINGS_BATTERY||s->settings_tab==SETTINGS_BOTS)return SS_STATUS;
  if(s->settings_tab==SETTINGS_WIFI){if(!s->connected)return s->saved?SS_JOINING:SS_NO_WIFI;return SS_STATUS;}
  if(!s->connected)return SS_STATUS;
@@ -430,7 +443,7 @@ static inline settings_screen home_settings_screen(const home_ui*s){
  return v->showing?SS_QR:SS_STATUS;
 }
 static inline const char*settings_screen_name(settings_screen m){
- static const char*n[]={"no_wifi","joining","find","code","qr","status","signout","menu"};return m<=SS_MENU?n[m]:"?";
+ static const char*n[]={"no_wifi","joining","find","code","qr","status","signout","menu","bot","pick"};return m<=SS_PICK?n[m]:"?";
 }
 /* Still finding out (a spinner, no buttons that could be wrong yet): Wi-Fi joining a saved network,
  * or a provider tab before the host has said whether this board is signed in there. */
@@ -441,8 +454,8 @@ static inline bool home_settings_loading(const home_ui*s){
 }
 /* Up to three large targets per screen, in reading order (WPC1 5/6 press the first/second). */
 static inline const char*settings_action_name(int a){
- static const char*n[]={"none","scan","pick0","pick1","cancel","retry","back","signin","signout_ask","signout_yes","signout_no","sound","sparkle","theme","accent","menu","open","bot0","bot1","bot2"};
- return a>=0&&a<=SA_BOT2?n[a]:"?";
+ static const char*n[]={"none","scan","pick0","pick1","cancel","retry","back","signin","signout_ask","signout_yes","signout_no","sound","sparkle","theme","accent","menu","open","bot0","bot1","bot2","think","model","up","cell0","cell1","cell2","cell3","cell4","cell5"};
+ return a>=0&&a<=SA_CELL5?n[a]:"?";
 }
 static inline void settings_add(settings_buttons*b,int y,int h,int action,const char*label,const char*caption,bool primary){
  if(b->count>=SETTINGS_MAX_BUTTONS)return;
@@ -482,21 +495,52 @@ static inline void home_settings_menu_buttons(const home_ui*s,settings_buttons*b
   snprintf(t->value,sizeof t->value,"%s",it->value);
  }
 }
-/* Bots page: one switch per bot of the bridge's list. With three of them the rows are less tall, to stay clear of Back.
- * The last bot that shows is a card without a switch, and no control (home_bots_locked): Ask never runs out of bots. */
-#define SET_BOTS3_Y 68
-#define SET_BOTS3_BACK_DY 4   /* ... and Back 4 px lower than on the other pages: three 72 px rows, 12 px apart, below the title */
-static inline int home_bots_rows(const home_ui*s){return bots_listed(&s->bots)?s->bots.data.count:0;}
-static inline bool home_bots_locked(const home_ui*s,int i){return bots_shown_last(&s->bots_off,&s->bots,i);}
-static inline void home_bots_row(const home_ui*s,int i,settings_target*t){
- bool three=home_bots_rows(s)>2,on=bots_shown_mask(&s->bots_off,&s->bots)>>i&1u;
+/* A bot's page (Settings > its row): title = its name, a small note under it, then three rows: Show on Ask (a switch), Thinking and Model
+ * (each opens a picker). The red lines of a choice Hermes refused go under the rows, so Back sits as low as the bottom band allows, and
+ * the picker's Back in the same place: the thumb finds it again. With no models for the bot the Model row is a small line of text. */
+#define SET_TEXT_COLS 32     /* small glyphs that fit the text width of a page (home_render.h SET_TEXT_W, 288 px) */
+#define SET_BOT_NOTE_Y 64
+#define SET_BOT_Y 89
+#define SET_BOT_PITCH 76      /* 72 px rows, 4 px apart: the third ends at 313, one small red line fits before Back */
+#define SET_BOT_RED_Y 321
+#define SET_BOT_BACK_Y 348    /* the lowest a 72 px Back can sit above the Home band */
+#define SET_BOT_BACK_X 32     /* narrower than the other pages' Back: the rounded bottom corners start to cut at this height */
+#define SET_BOT_BACK_W (SET_W-2*(SET_BOT_BACK_X-SET_X))
+#define SET_BOT_NOTE "Applies from your next message"
+static inline int home_bot_of(const home_ui*s){return s->settings_tab-SETTINGS_BOT0;}
+/* What Hermes refused of bot i's choices, as one line of at most 32 characters (the width of the page): its own words when they
+ * fit, else short ones. "" = nothing refused. */
+static inline const char*home_bot_refused(const home_ui*s,int i,char*o,size_t n){
+ const ask_sess*ss=&s->helper.sess[i];
+ bool t=ss->think_note[0],m=ss->model_note[0];
+ const char*own=t&&!m?ss->think_note:(m&&!t?ss->model_note:"");
+ if(t&&m)snprintf(o,n,"Thinking and Model not accepted");
+ else if(t||m)snprintf(o,n,"%s",strlen(own)<=SET_TEXT_COLS?own:(t?"Thinking not accepted":"Model not accepted"));
+ else o[0]=0;
+ return o;
+}
+static inline int home_bot_row_y(int k){return SET_BOT_Y+k*SET_BOT_PITCH;}
+/* The last bot that shows cannot be switched off: Ask never runs out of bots. Its row is a card without a switch and is no target. */
+static inline bool home_bot_locked(const home_ui*s,int i){return bots_shown_last(&s->bots_off,&s->bots,i);}
+static inline void home_bot_show_row(const home_ui*s,int i,settings_target*t){
+ bool on=bots_shown_mask(&s->bots_off,&s->bots)>>i&1u,locked=home_bot_locked(s,i);
  memset(t,0,sizeof *t);
- t->x=SET_X;t->w=SET_W;t->h=three?SET_BTN_H:SET_ROW_H;
- t->y=three?SET_BOTS3_Y+i*(SET_BTN_H+12):(i?SET_ROW2_Y:SET_ROW1_Y);
- bool locked=home_bots_locked(s,i);
+ t->x=SET_X;t->w=SET_W;t->h=SET_BTN_H;t->y=home_bot_row_y(0);
  t->action=SA_BOT0+i;t->toggle=!locked;t->on=on;
- t->caption=locked?"The only bot on Ask":(on?"On the Ask page":"Hidden");
- snprintf(t->label,sizeof t->label,"%s",s->bots.data.b[i].name);
+ t->caption=locked?"The only bot on Ask":(on?"On the Ask page":"Not on the Ask page");
+ snprintf(t->label,sizeof t->label,"Show on Ask");
+}
+/* Choose cell c of the open picker for the bot whose page it is; back to the bot's page. True = it did something (the choice is
+ * saved when it changed, and sent from the next message either way). */
+static inline bool home_bot_pick(home_ui*s,int c){
+ int i=home_bot_of(s);
+ if(!home_bot_tab(s->settings_tab)||!s->bot_pick||i<0||i>=home_bots_rows(s))return false;
+ const ask_bot_models*m=home_bot_models(s,i);
+ if(c<0||c>=ask_cells(s->bot_pick,m?m->n:0))return false;
+ bool changed=ask_pick(s->bot_pick,c,&s->helper.pref[i],&s->helper.sess[i],m);
+ if(changed)s->helper.pref_save=true;
+ s->bot_pick=ASK_PICK_NONE;
+ return true;
 }
 static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now){
  settings_buttons b;memset(&b,0,sizeof b);
@@ -547,8 +591,6 @@ static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now
      settings_add(&b,b.count?SET_ROW2_Y:SET_ROW1_Y,SET_ROW_H,SA_SPARKLE,sparkle_mode_label(home_sparkle_mode(s)),SET_SPARKLE_CAPTION,false);
     }
 #endif
-   }else if(s->settings_tab==SETTINGS_BOTS){
-    for(int i=0;i<home_bots_rows(s);i++)if(!home_bots_locked(s,i))home_bots_row(s,i,&b.t[b.count++]);
    }else if(home_provider_tab(s->settings_tab)){
     /* Each provider's own phone sign-in (the phone scans its QR); none when its provider is not set up
      * on the bridge, or when none of its tiles needs one. Signed in: the account card above, then a real
@@ -563,7 +605,23 @@ static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now
     }
    }
    home_settings_add_back(&b);
-   if(s->settings_tab==SETTINGS_BOTS&&home_bots_rows(s)>2)b.t[b.count-1].y+=SET_BOTS3_BACK_DY;
+   break;}
+  case SS_BOT:{
+   int i=home_bot_of(s);const ask_pref*pf=&s->helper.pref[i];const ask_bot_models*m=home_bot_models(s,i);char mb[ASK_NAME+4];
+   if(!home_bot_locked(s,i))home_bot_show_row(s,i,&b.t[b.count++]);
+   settings_add(&b,home_bot_row_y(1),SET_BTN_H,SA_BOT_THINK,ask_think_label[pf->think<ASK_THINK_N?pf->think:0],"Thinking",false);b.t[b.count-1].chev=true;
+   if(m&&m->n>0){settings_add(&b,home_bot_row_y(2),SET_BTN_H,SA_BOT_MODEL,ask_model_label(pf,m,mb,sizeof mb),"Model",false);b.t[b.count-1].chev=true;}
+   settings_add(&b,SET_BOT_BACK_Y,SET_BTN_H,SA_MENU,"Back",NULL,false);b.t[b.count-1].x=SET_BOT_BACK_X;b.t[b.count-1].w=SET_BOT_BACK_W;
+   break;}
+  case SS_PICK:{
+   int i=home_bot_of(s);const ask_pref*pf=&s->helper.pref[i];const ask_bot_models*m=home_bot_models(s,i);
+   int n=ask_cells(s->bot_pick,m?m->n:0),chosen=s->bot_pick==ASK_PICK_THINK?pf->think:ask_model_choice(pf,m);
+   for(int c=0;c<n&&c<ASK_CELLS_MAX;c++){
+    ask_rect r=ask_rect_cell(c);
+    settings_add(&b,r.y,r.h,SA_CELL0+c,s->bot_pick==ASK_PICK_THINK?ask_think_label[c]:(c?m->m[c-1].name:"Default"),NULL,false);
+    b.t[b.count-1].x=r.x;b.t[b.count-1].w=r.w;b.t[b.count-1].on=c==chosen;
+   }
+   settings_add(&b,SET_BOT_BACK_Y,SET_BTN_H,SA_UP,"Back",NULL,false);b.t[b.count-1].x=SET_BOT_BACK_X;b.t[b.count-1].w=SET_BOT_BACK_W;
    break;}
   case SS_SIGNOUT:
    settings_add(&b,SET_SLOT_A,SET_BTN_H,SA_SIGNOUT_YES,"Yes, sign out",NULL,true);
@@ -603,15 +661,29 @@ static inline bool home_settings_do(home_ui*s,int action){
    int i=action-SA_BOT0;
    if(!bots_show(&s->bots_off,&s->bots,i,!(bots_shown_mask(&s->bots_off,&s->bots)>>i&1u)))return false;
    s->bots_save=true;return true;}
+  case SA_BOT_THINK:if(!home_bot_tab(s->settings_tab))return false;s->bot_pick=ASK_PICK_THINK;return true;
+  case SA_BOT_MODEL:{
+   const ask_bot_models*m=home_bot_tab(s->settings_tab)?home_bot_models(s,home_bot_of(s)):NULL;
+   if(!m||m->n<=0)return false;
+   s->bot_pick=ASK_PICK_MODEL;return true;}
+  case SA_UP:s->bot_pick=ASK_PICK_NONE;return true;   /* Back from a picker: one step up */
+  case SA_CELL0:case SA_CELL1:case SA_CELL2:case SA_CELL3:case SA_CELL4:case SA_CELL5:return home_bot_pick(s,action-SA_CELL0);
   case SA_MENU:s->settings_tab=SETTINGS_MENU;return true;   /* Back: to the menu (a QR or sign-out question closes through its own Back first) */
   default:return false;
  }
+}
+/* A page was just opened (a menu row, a swipe). The bridge's bot list may have changed since Ask was open, and a bot's page
+ * shows its models: both are asked again (each poll rate limits itself; the bots poll and the models poll do not share a flag). */
+static inline void home_settings_arrive(home_ui*s){
+ s->bot_pick=ASK_PICK_NONE;
+ if(s->settings_tab==SETTINGS_BOTS||home_bot_tab(s->settings_tab))s->bots.refresh=true;
+ if(home_bot_tab(s->settings_tab))s->helper.mpoll.refresh=true;
 }
 /* A menu row opens its page. A provider page only with Wi-Fi up (home_settings_tab_reachable); a refused row does nothing. */
 static inline bool home_settings_open(home_ui*s,int page){
  if(page<SETTINGS_WIFI||page>=SETTINGS_TABS||!home_settings_tab_reachable(s,page))return false;
  s->settings_tab=(settings_page)page;
- if(page==SETTINGS_BOTS)s->bots.refresh=true;  /* the bridge's list may have changed since Ask was open */
+ home_settings_arrive(s);
  return true;
 }
 /* A target's action, with the page a menu row carries. */
@@ -624,10 +696,10 @@ static inline bool home_settings_press(home_ui*s,int k){
  if(k<0||k>=b.count)return false;
  return home_settings_do_target(s,&b.t[k]);
 }
-/* The page's Back, whatever it is called here (the QR's Back, Keep signed in, Cancel, or Back to the menu): WPC1 8. */
+/* The page's Back, whatever it is called here (the QR's Back, Keep signed in, Cancel, Back up from a picker, or Back to the menu): WPC1 8. */
 static inline bool home_settings_back(home_ui*s){
  settings_buttons b=home_settings_buttons(s,s->live_now_us?s->live_now_us:s->input.stamp_us);
- static const int order[]={SA_BACK,SA_SIGNOUT_NO,SA_CANCEL,SA_MENU};
+ static const int order[]={SA_BACK,SA_SIGNOUT_NO,SA_CANCEL,SA_UP,SA_MENU};
  for(unsigned o=0;o<sizeof order/sizeof order[0];o++){int k=home_settings_find(&b,order[o]);if(k>=0)return home_settings_do_target(s,&b.t[k]);}
  return false;
 }
@@ -648,8 +720,13 @@ static inline int home_settings_auto_qr(const home_ui*s,bool*known){
 /* Every 10 ms sample: the Settings screen, and on
  * each visit search for the bridge once / open a phone QR once when the bridge requires it. */
 static inline void home_settings_tick(home_ui*s){
- if(!home_settings_page(s)){s->auto_scan=s->auto_qr=false;s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;s->menu_top=0;return;}  /* the next visit (a tile, WLV1 page 2) starts on the menu */
+ if(!home_settings_page(s)){s->auto_scan=s->auto_qr=false;s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;s->menu_top=0;s->bot_pick=ASK_PICK_NONE;return;}  /* the next visit (a tile, WLV1 page 2) starts on the menu */
  if(!home_settings_tab_enabled(s->settings_tab))s->settings_tab=SETTINGS_WIFI;
+ /* The bridge's list decides which bot pages exist: when it has come, the waiting Bots page gives way to the menu (now with the bots), and
+  * a bot's page whose bot is gone does too. A picker closes with its page, and with its choices when the bridge no longer lists models. */
+ if((s->settings_tab==SETTINGS_BOTS||home_bot_tab(s->settings_tab))&&!home_settings_tab_reachable(s,s->settings_tab))s->settings_tab=SETTINGS_MENU;
+ if(!home_bot_tab(s->settings_tab))s->bot_pick=ASK_PICK_NONE;
+ else if(s->bot_pick==ASK_PICK_MODEL){const ask_bot_models*m=home_bot_models(s,home_bot_of(s));if(!m||m->n<=0)s->bot_pick=ASK_PICK_NONE;}
  if(!s->connected){
   /* No Wi-Fi: nothing that needs a provider (sign-in QR, sign-out, host search) is shown. */
   home_phone_close(s);
@@ -1157,8 +1234,9 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
    home_sparkle_swipe(s,dx);
   else if(home_settings_page(s)&&s->settings_gesture_cancel){
    if(abs(dx)>=SETTINGS_SWIPE_PX&&abs(dx)>abs(dy)*2){
+    settings_page was=s->settings_tab;
     s->settings_tab=(settings_page)home_settings_next_tab(s,dx);
-    if(s->settings_tab==SETTINGS_BOTS)s->bots.refresh=true;
+    if(s->settings_tab!=was)home_settings_arrive(s);
    }
   }else if(tap)home_tap(s,s->start_x,s->start_y);
  }else if(up_edge&&s->page==HOME&&!s->home_slide_from&&s->drag_offset)home_carousel_release(s,now,false);  /* broken off: nearest tile */

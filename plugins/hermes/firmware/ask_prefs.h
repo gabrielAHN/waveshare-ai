@@ -130,8 +130,8 @@ static inline const ask_bot_models *ask_models_for(const ask_models *m, const ch
 }
 
 /* Polling the list (GET /v1/models) while the Ask page is visible: at once the first time, then every
- * ASK_MODELS_RETRY_US; sooner (30 s) when the settings sheet is opened, and after a failed poll (60 s).
- * A bridge without the route answers 404: that is "no models" (the sheet then shows Thinking only),
+ * ASK_MODELS_RETRY_US; sooner (30 s) when a bot's Settings page is opened, and after a failed poll (60 s).
+ * A bridge without the route answers 404: that is "no models" (the bot's page then shows Thinking only),
  * not a failure, and it is asked again only on the slow rhythm. Never while the mic records or a
  * voice command talks to the bridge (`paused`). */
 typedef struct { unsigned attempts, fails; int64_t attempt_us; int http; bool refresh; } ask_models_poll;
@@ -291,7 +291,7 @@ static inline void ask_line(const char *text, char *out, size_t cap) {
 }
 /* true = Hermes took it. Otherwise `note` is what Hermes said (or why there is nothing to show):
  * never treated as a success. A reply Hermes words differently (another language) lands here too:
- * the sheet then shows its text instead of a tick. */
+ * the bot's page then shows its text in red. */
 static inline bool ask_ack_verdict(int kind, const ask_ack *a, char *note, size_t cap) {
   note[0] = 0;
   if (a->prompt) { snprintf(note, cap, "Needs an OK on the host"); return false; }

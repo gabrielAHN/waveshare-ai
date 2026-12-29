@@ -218,14 +218,14 @@ static inline const char*helper_fit(const char*t,char*out,size_t cap,int cols){
  if(n<=max){memcpy(out,t,n+1);return out;}
  memcpy(out,t,max-3);memcpy(out+max-3,"...",4);return out;
 }
-#include "ask_render.h"  /* the control row (round mic, new chat, settings), captions, live steps, the settings sheet */
+#include "ask_render.h"  /* the round mic, captions, live steps, the picker cell */
 /* Chat: the whole conversation of this bot's Hermes session, oldest at the top. Your words in
  * right-aligned orange bubbles, replies in left-aligned glass bubbles; the newest sits just above the
  * button. h->scroll (px) scrolls back through older turns. Bubbles paint only between `clip` and
  * HELPER_CHAT_CLIP_BOTTOM; the whole of it moves with the finger (ask_move.h), that window too. */
 /* Chat layout zones (never shared):  bubbles [HELPER_CHAT_CLIP .. HELPER_CHAT_CLIP_BOTTOM)
  *   info zone [HELPER_STATUS_Y ..]: the compact bot on the left, the caption / live steps card beside it
- *   control row [ASK_SIDE_Y .. ASK_BAND_Y): new chat, the round mic with its glow, settings. */
+ *   control row [ASK_SIDE_Y .. ASK_BAND_Y): the round mic in its light. */
 #define HELPER_CHAT_CLIP_BOTTOM 248
 #define HELPER_GAP 12
 static int helper_scroll_extent;  /* last paint: px of conversation above the window (owner copies it back) */
@@ -361,7 +361,7 @@ static inline void helper_render_overlay(const helper_view*h,uint16_t*p,int clip
  helper_render_chat(h,p,clip,look,reset);
  helper_sink(h,p);
  ask_draw_mark(p,&h->move,clip);
- ask_draw_row(p,h);
+ ask_draw_mic(p,h);
 }
 /* Chat layout, the info zone; disjoint from helper_chat() and the control row by construction
  * (tests/host/chat_zones_test.c renders them separately and checks no pixel is touched by two). */
@@ -399,7 +399,6 @@ static inline void helper_bot_header(uint16_t*p,const helper_view*h,const char*n
  }
 }
 static inline void helper_render_view(const helper_view*h,uint16_t*p,const char*name,int look,const char*reset){
- if(h->ask.sheet){ask_render_sheet(p,h,name);return;}  /* the settings sheet covers the page */
  SP_STAMP(0);
  orbs_theme_dark=theme_dark();  /* the orbs stay warm; Dark glows them on black paper */
  orbs_render(&h->orbs,p);
@@ -537,7 +536,7 @@ static inline void set_swatch(uint16_t*p,const settings_target*t,int sx,int sy){
 static inline void set_target(uint16_t*p,const settings_target*t,const char*hint){
  uint16_t fill=t->danger?HH_ERROR:(t->primary?HH_ORANGE:PHONE_PILL),ink=t->danger?(theme_dark()?0:HH_WHITE):(t->primary?theme_c(TA_ON):HH_TEXT),soft=t->primary?theme_c(TA_ON):HH_MUTED;
  home_rect(p,t->x,t->y,t->w,t->h,20,fill);
- int text_w=t->w-(t->caption?2*SET_PAD:16)-(t->toggle||t->swatch?SET_SWITCH_W+12:0),tx=t->x+SET_PAD;
+ int text_w=t->w-(t->caption?2*SET_PAD:16)-(t->toggle||t->swatch?SET_SWITCH_W+12:0)-(t->chev?22:0),tx=t->x+SET_PAD;
  size_t n=strlen(t->label);int scale=(int)n*18<=text_w?2:1;
  bool cut=(int)n*9*scale>text_w;if(cut)n=(size_t)(text_w/(9*scale));
  int lh=17*scale;
@@ -556,6 +555,7 @@ static inline void set_target(uint16_t*p,const settings_target*t,const char*hint
   int kx=t->on?sx+SET_SWITCH_W-SET_SWITCH_H+4:sx+4;
   home_rect(p,kx,sy+4,SET_SWITCH_H-8,SET_SWITCH_H-8,r-4,theme_c(TC_KNOB));
  }else if(t->swatch)set_swatch(p,t,t->x+t->w-SET_PAD-SET_SWITCH_W,t->y+(t->h-SET_SWITCH_H)/2);
+ if(t->chev)set_draw(p,t->x+t->w-14-18,t->y+(t->h-34)/2,">",1,2,theme_c(TA_TEXT),false);   /* the menu's \">\": it opens a choice */
 }
 /* A status line that is not a control: small muted caption + value, no fill (reads as content). */
 static inline int set_status(uint16_t*p,int y,const char*label,const char*value,uint16_t color){
@@ -690,7 +690,9 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
  }else{
   settings_page shown=s->settings_tab;
   if(m==SS_NO_WIFI||m==SS_JOINING)shown=SETTINGS_WIFI;
-  set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":(shown==SETTINGS_BOTS?"Bots":home_provider_label(shown)))));
+  int bi=home_bot_of(s);
+  if(home_bot_tab(shown))set_title(p,m==SS_PICK?(s->bot_pick==ASK_PICK_THINK?"Thinking":"Model"):(bi>=0&&bi<home_bots_rows(s)?s->bots.data.b[bi].name:"Bot"));
+  else set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":(shown==SETTINGS_BOTS?"Bots":home_provider_label(shown)))));
   switch(m){
    case SS_NO_WIFI:{
     int y=set_para(p,76,"No Wi-Fi yet",2,1,HH_TEXT)+12;
@@ -747,14 +749,13 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
     }else if(s->settings_tab==SETTINGS_SOUND){
      set_para(p,SET_NOTE_Y,s->connected?"A soft click when a reply is done.":"A soft click when a reply is done. Sparkles need Wi-Fi.",1,2,HH_MUTED);
     }else if(s->settings_tab==SETTINGS_BOTS){
-     int n=home_bots_rows(s),on=bots_shown_count(bots_shown_mask(&s->bots_off,&s->bots));
-     for(int i=0;i<n;i++)if(home_bots_locked(s,i)){settings_target t;home_bots_row(s,i,&t);set_target(p,&t,NULL);}
+     int n=home_bots_rows(s);   /* this page exists while the list has not come: each bot has its own page after */
      if(!n){
       bool wait=s->connected?enrolled&&s->bots.fails<BOTS_GIVE_UP_FAILS:s->saved||s->hotspot_saved;
       int y=set_para(p,76,wait?"Checking...":(s->connected&&enrolled?"No answer":"No bots yet"),2,1,HH_TEXT)+12;
       set_para(p,y,wait?"Asking your computer which bots it has.":(!s->connected?"The list of bots needs Wi-Fi.":(!enrolled?"Connect to your computer first: open Hermes in Settings.":
        "Your computer did not send its bots. The board keeps trying.")),1,3,HH_MUTED);
-     }else if(n<3)set_para(p,SET_NOTE_Y,n==1?"More bots are added on your computer.":(on==1?"One bot always stays on.":"Swipe sideways on Ask to change bots."),1,2,HH_MUTED);
+     }
     }else if(ph->absent){
      /* The bridge answered 404 for this provider: it is not set up there (no buttons). */
      char where[64];snprintf(where,sizeof where,"Not set up on %s",s->pair.bridge[0]?s->pair.bridge:"your computer");
@@ -798,11 +799,25 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
     int y=set_para(p,80,"Sign out?",2,1,HH_TEXT)+12;
     set_para(p,y,phone_shared(ph)||home_signin_shared(s)?WAVESHARE_AI_SHARED_SIGNOUT_NOTE:(ha?WAVESHARE_AI_HOME_ASSISTANT_SIGNOUT_NOTE:WAVESHARE_AI_HERMES_SIGNOUT_NOTE),1,5,HH_MUTED);
     break;}
+   case SS_BOT:{
+    set_para(p,SET_BOT_NOTE_Y,SET_BOT_NOTE,1,1,HH_MUTED);
+    if(bi<0||bi>=home_bots_rows(s))break;
+    if(home_bot_locked(s,bi)){settings_target t;home_bot_show_row(s,bi,&t);set_target(p,&t,NULL);}   /* a card, no switch: the last bot cannot be hidden */
+    const ask_bot_models*bm=home_bot_models(s,bi);
+    if(!bm||bm->n<=0)set_para(p,home_bot_row_y(2)+27,"Model: the bridge offers none",1,1,HH_MUTED);
+    char red[48];
+    if(home_bot_refused(s,bi,red,sizeof red)[0])set_para(p,SET_BOT_RED_Y,red,1,1,HH_ERROR);
+    break;}
+   case SS_PICK:set_para(p,SET_BOT_NOTE_Y,SET_BOT_NOTE,1,1,HH_MUTED);break;
    case SS_MENU:break;  /* returned above: settings_menu_render */
   }
  }
  for(int k=0;k<b.count;k++){
-  set_target(p,&b.t[k],hint[k]);
+  if(b.t[k].action>=SA_CELL0&&b.t[k].action<=SA_CELL5){
+   char shown[20];ask_rect bx=ask_sheet_cell(p,(ask_rect){b.t[k].x,b.t[k].y,b.t[k].w,b.t[k].h},b.t[k].label,b.t[k].on,shown);
+   set_note(bx.x,bx.y,shown,strlen(shown),bx.h/17,false);   /* the host tests read the text boxes */
+  }
+  else set_target(p,&b.t[k],hint[k]);
  }
 }
 static inline bool pair_visual_equal(const pair_view*a,const pair_view*b){
@@ -1026,10 +1041,15 @@ static inline bool home_layer_equal(const home_ui*a,const home_ui*b){
  if(ba!=bb||home_page_offset(a)!=home_page_offset(b))return false;
  return !ba||!memcmp(&a->blob,&b->blob,sizeof a->blob);
 }
-/* What Settings draws of the bots: the menu row's names, the Bots page's switches and its waiting text. */
+/* What Settings draws of the bots: the menu rows (names, Hidden, the choices and what Hermes refused), a bot's page and its pickers
+ * (its switch, choices, models, the open picker) and the waiting text of the Bots page. */
 static inline bool bots_settings_equal(const home_ui*a,const home_ui*b){
- if(memcmp(&a->bots_off,&b->bots_off,sizeof a->bots_off)||home_bots_rows(a)!=home_bots_rows(b))return false;
- for(int i=0;i<home_bots_rows(a);i++)if(strcmp(a->bots.data.b[i].id,b->bots.data.b[i].id)||strcmp(a->bots.data.b[i].name,b->bots.data.b[i].name))return false;
+ if(memcmp(&a->bots_off,&b->bots_off,sizeof a->bots_off)||home_bots_rows(a)!=home_bots_rows(b)||a->bot_pick!=b->bot_pick)return false;
+ for(int i=0;i<home_bots_rows(a);i++){
+  if(strcmp(a->bots.data.b[i].id,b->bots.data.b[i].id)||strcmp(a->bots.data.b[i].name,b->bots.data.b[i].name))return false;
+  if(i<HELPER_BOTS&&(memcmp(&a->helper.pref[i],&b->helper.pref[i],sizeof a->helper.pref[i])||strcmp(a->helper.sess[i].think_note,b->helper.sess[i].think_note)||strcmp(a->helper.sess[i].model_note,b->helper.sess[i].model_note)))return false;
+ }
+ if(memcmp(&a->helper.models,&b->helper.models,sizeof a->helper.models))return false;
  return (a->bots.fails<BOTS_GIVE_UP_FAILS)==(b->bots.fails<BOTS_GIVE_UP_FAILS);
 }
 static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
@@ -1071,7 +1091,7 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   a->saved==b->saved&&a->connected==b->connected&&!strcmp(a->credentials.ssid,b->credentials.ssid)&&
   a->hotspot_saved==b->hotspot_saved&&a->on_hotspot==b->on_hotspot&&!strcmp(a->hotspot_ssid,b->hotspot_ssid)&&!memcmp(a->status,b->status,sizeof a->status)&&
   a->signin_shared==b->signin_shared&&a->menu_top==b->menu_top&&  /* one account row/tab instead of two; the menu's scroll position */
-  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((a->settings_tab!=SETTINGS_MENU&&a->settings_tab!=SETTINGS_BOTS)||bots_settings_equal(a,b))&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
+  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((a->settings_tab!=SETTINGS_MENU&&a->settings_tab!=SETTINGS_BOTS&&!home_bot_tab(a->settings_tab))||bots_settings_equal(a,b))&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
 }
 /* What a Home tile's icon looks like now (home_icons.h): its kind, grey or in colour, the flat paper under it,
  * and for a loading Ask tile the doze step (HI_DOZE_HZ: each step repaints the whole icon). */

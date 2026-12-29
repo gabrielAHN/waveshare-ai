@@ -9,7 +9,7 @@
 #include "ask_move.h"     /* how the chat leaves and the next one comes */
 #include "orbs.h"
 #include "voice_wire.h"
-#include "ask_controls.h"  /* the control row, the settings sheet (ask_prefs.h: the choice and its commands) */
+#include "ask_controls.h"  /* the round mic, the choice grid (ask_prefs.h: the choice and its commands) */
 
 typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, HV_DONE, HV_ERROR, HV_INTERRUPTED } helper_state;
 
@@ -185,18 +185,15 @@ typedef struct {
   helper_state mood_state;
   float mood_t;
   helper_kotaro kot;  /* Kotaro's routines, nap and reactions (bot_art.h) */
-  /* Ask tools (ask_prefs.h / ask_controls.h): the settings sheet and the control pressed now; each bot's
-   * Thinking / Model choice (saved on the board: pref_save asks the NVS worker) and what its CURRENT
-   * Hermes chat has been told; Hermes' live steps; the bridge's model list and the selected bot's id /
-   * model count (home_bots_sync keeps these two current, ask_sync). */
-  ask_ui ask;
+  /* Ask tools (ask_prefs.h / ask_controls.h): each bot's Thinking / Model choice (made in Settings > the bot's
+   * page; saved on the board: pref_save asks the NVS worker) and what its CURRENT Hermes chat has been told;
+   * Hermes' live steps; the bridge's model list for every bot and how it is polled (the Ask page and the bots'
+   * Settings pages poll it). */
   ask_pref pref[HELPER_BOTS];
   ask_sess sess[HELPER_BOTS];
   ask_steps steps;
   ask_models models;
   ask_models_poll mpoll;
-  char bot_id[BOTS_TEXT];
-  int nmodels;
   bool pref_save;
 } helper_view;
 
@@ -335,7 +332,6 @@ static inline void helper_leave(helper_view *h) {
   helper_settle(h);
   helper_let_go(h);
   h->move = (ask_move){0};
-  ask_sheet_close(&h->ask);
   if (h->state == HV_LISTENING) {
     h->state = HV_IDLE;
     h->want_cancel = true;
@@ -542,7 +538,7 @@ static inline void helper_kotaro_tick(helper_view *h, int64_t now, float dt, boo
   helper_kotaro *k = &h->kot;
   bool id = h->id[0] != 0;
   bool active = away || h->touching || h->holding || h->armed || h->swiping || h->scrolling || h->move.phase != ASK_STILL ||
-                !helper_can_record(h) || helper_revealing(h) || h->ask.sheet || h->ask.down;
+                !helper_can_record(h) || helper_revealing(h);
   helper_kotaro_age(&k->tap_s, dt, BOT_TAP_S);
   helper_kotaro_age(&k->nod_s, dt, BOT_NOD_S);
   helper_kotaro_age(&k->cheer_s, dt, BOT_CHEER_S);
@@ -623,60 +619,22 @@ static inline void helper_tick(helper_view *h, int64_t now) {
   if (h->state == HV_LISTENING && now - h->press_us >= HELPER_MAX_US) helper_begin_send(h);
 }
 
-
-/* The bridge's models for the selected bot (NULL = none configured / list not fetched). */
-static inline const ask_bot_models *helper_ask_models(const helper_view *h) { return ask_models_for(&h->models, h->bot_id); }
-/* Keep the selected bot's id and its model count current (home_bots_sync, every sample on the page). */
-static inline void ask_sync(helper_view *h, const char *bot_id) {
-  snprintf(h->bot_id, sizeof h->bot_id, "%s", bot_id ? bot_id : "");
-  const ask_bot_models *m = helper_ask_models(h);
-  h->nmodels = m ? m->n : 0;
-}
-static inline void helper_open_sheet(helper_view *h) {
-  ask_sheet_open(&h->ask);
-  h->mpoll.refresh = true;   /* the model list is asked again (rate limited) */
-}
-/* A completed tap on the control row's side buttons. New chat only between commands (never cancels
- * one); the gear always opens the sheet, even while Hermes works. */
-static inline void helper_row_tap(helper_view *h, int target) {
-  if (target == ASK_T_GEAR) helper_open_sheet(h);
-  else if (target == ASK_T_NEW) helper_new_session(h);
-}
-/* Touches while the settings sheet is open (nothing under it gets them; Back closes it). */
-static inline void helper_sheet_touch(helper_view *h, bool down_edge, bool down, bool up_edge, int x, int y) {
-  int id = ask_sheet_target(h->ask.sheet, h->nmodels, x, y);
-  if (down_edge) { h->ask.down = (int8_t)id; h->tx0 = x; h->ty0 = y; }
-  else if (down && h->ask.down) {
-    int dx = x - h->tx0, dy = y - h->ty0;
-    if (dx * dx + dy * dy > 24 * 24) h->ask.down = 0;   /* a drag is not a tap */
-  }
-  if (!up_edge) return;
-  int pressed = h->ask.down;
-  h->ask.down = 0;
-  if (!pressed || pressed != id || h->bot < 0 || h->bot >= HELPER_BOTS) return;
-  if (ask_sheet_activate(&h->ask, id, &h->pref[h->bot], &h->sess[h->bot], helper_ask_models(h))) h->pref_save = true;
-}
-
 /* Touch on the Ask page (not the Home pull), called for every poller sample (a touch that started in
  * the Home pull zone arrives once it turned out not to be the pull, every sample at its own time).
  * Down on the working bot (Stop badge) = stop at once. Down on the bot arms it; staying within
  * HELPER_ARM_SLOP px for HELPER_ARM_US starts recording. What a drag does: "Gesture disambiguation" above. */
 static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, bool down, bool up_edge, int x, int y) {
-  if (h->ask.sheet) { helper_sheet_touch(h, down_edge, down, up_edge, x, y); return; }
   if (down_edge) {
     helper_settle(h);
-    h->ask.down = (int8_t)ask_row_target(x, y);   /* new chat / settings: a tap that stays put */
-    h->ask.down_us = now;
     h->touching = true;
     h->armed = h->swiping = h->pulling = h->scrolling = false;
     h->tx0 = x; h->ty0 = y; h->tdx = h->tdy = 0; h->t0 = now;
     if (helper_stop_hit(h, x, y)) { helper_stop(h); h->touching = false; }
-    else if (helper_hold_hit(h, x, y) && helper_can_record(h) && !h->block && !h->ask.down) h->armed = true;
+    else if (helper_hold_hit(h, x, y) && helper_can_record(h) && !h->block) h->armed = true;
   }
   if (down && h->touching) {
     int dx = x - h->tx0, dy = y - h->ty0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     h->tdx = dx; h->tdy = dy;
-    if (h->ask.down && (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP)) h->ask.down = 0;
     if (h->armed && (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP)) h->armed = false;
     if (h->armed && now - h->t0 >= HELPER_ARM_US) { h->armed = false; helper_press(h, now); }
     if (!h->holding && !h->swiping && !h->pulling && !h->scrolling) {   /* what this drag is: settled once */
@@ -692,13 +650,6 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
     }
   }
   if (up_edge) {
-    if (h->ask.down) {   /* a tap on new chat / settings */
-      int pressed = h->ask.down;
-      h->ask.down = 0;
-      if (pressed == ask_row_target(x, y) && now - h->ask.down_us < ASK_TAP_US) helper_row_tap(h, pressed);
-      helper_let_go(h);
-      return;
-    }
     const float per_s = 1e6f / (float)(now - h->t0 > 1000 ? now - h->t0 : 1000);
     if (h->holding) helper_release(h, now);
     else if (h->swiping) {

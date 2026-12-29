@@ -1,12 +1,12 @@
-/* The Ask page's round mic, new chat / settings buttons, live steps card and settings sheet, through the real
- * touch path (home_sample) and the real renderer:
+/* The Ask page's control row (the round mic alone), live steps card and the choice grid, through the real touch path
+ * (home_sample) and the real renderer:
  *  - every target is >= 72 px, inside the rounded safe area (set_safe_px) and clear of the bottom Home band;
  *  - nothing the controls draw reaches y >= ASK_BAND_Y, in either layout, any state, any animation phase,
  *    Light and Dark; the bot, the control row and the card/caption never share a pixel; bubbles never touch them;
  *  - hold on the mic records exactly like holding the bot; a tap only hints; while working the mic is Stop;
- *    blocked (quota / sign in / connecting) it neither records nor stops; the side buttons never record;
- *  - the gear opens the sheet without touching a running turn, Back leaves one step at a time, picking a
- *    choice saves it and returns, new chat is refused while a turn runs. */
+ *    blocked (quota / sign in / connecting) it neither records nor stops;
+ *  - where the new chat and settings buttons were there is nothing now: a tap there does nothing;
+ *  - the choice grid (Settings > a bot > Thinking / Model, tested in bot_settings_test.c with the pages): cells fit. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,22 +24,12 @@ static home_ui runnable(bool chat) {
   const char *ids[3] = {"helper", "atlas", "coding"};
   for (int i = 0; i < 3; i++) { strcpy(s.bots.data.b[i].id, ids[i]); strcpy(s.bots.data.b[i].name, ids[i]); s.bots.data.b[i].available = true; s.bots.data.b[i].reset_s = BOTS_NONE32; }
   s.helper.nbots = 3;
-  ask_sync(&s.helper, "helper");
   if (chat) {
     s.helper.chat = true; s.helper.state = HV_DONE;
     helper_log_push(&s.helper.log, 'U', "earlier question");
     helper_log_push(&s.helper.log, 'B', "earlier answer");
   }
   return s;
-}
-static ask_models models_for_helper(void) {
-  ask_models m;
-  memset(&m, 0, sizeof m);
-  m.valid = true; m.count = 1;
-  strcpy(m.b[0].id, "helper"); m.b[0].n = 2;
-  strcpy(m.b[0].m[0].name, "Fast"); strcpy(m.b[0].m[0].arg, "vendor/fast-model");
-  strcpy(m.b[0].m[1].name, "Deep"); strcpy(m.b[0].m[1].arg, "deep-model --provider acme");
-  return m;
 }
 
 /* ---- geometry ---------------------------------------------------------------------------------- */
@@ -48,9 +38,6 @@ static bool rect_safe(ask_rect r) {
          set_safe_px(r.x + r.w - 1, r.y + r.h - 1) && r.y + r.h <= ASK_BAND_Y;
 }
 static void geometry(void) {
-  ask_rect nr = ask_rect_new(), gr = ask_rect_gear(), br = ask_rect_back();
-  assert(nr.w >= 72 && nr.h >= 72 && gr.w >= 72 && gr.h >= 72 && br.h >= 72);
-  assert(rect_safe(nr) && rect_safe(gr) && rect_safe(br));
   assert(2 * ASK_MIC_HIT_R >= 72 && ASK_ROW_CY + ASK_MIC_HIT_R <= ASK_BAND_Y && ASK_ROW_CY - ASK_MIC_HIT_R >= ASK_SIDE_Y - 2);
   /* The mic hit disc: every point of its rim is safe, and nothing of it is in the Home band. */
   int rim = 0;
@@ -60,16 +47,13 @@ static void geometry(void) {
     rim++;
   }
   assert(!ask_hit_mic(ASK_MIC_X + ASK_MIC_HIT_R + 1, ASK_ROW_CY) && !ask_hit_mic(ASK_MIC_X, ASK_BAND_Y + 2));
-  /* The three buttons do not touch each other. */
-  assert(nr.x + nr.w <= ASK_MIC_X - ASK_MIC_HIT_R && gr.x >= ASK_MIC_X + ASK_MIC_HIT_R && nr.x + nr.w <= gr.x);
-  /* Sheet rows, cells and the note line: safe, >= 72 px high, and clear of Back. */
+  /* The grid's cells: safe, >= 72 px, in two columns, apart from each other and above the Back of a bot's pages. */
   for (int i = 0; i < ASK_CELLS_MAX; i++) {
     ask_rect c = ask_rect_cell(i);
-    assert(c.h >= 72 && c.w >= 72 && rect_safe(c) && c.y + c.h <= ASK_BACK_Y - 8);
+    assert(c.h >= 72 && c.w >= 72 && rect_safe(c) && c.y + c.h <= SET_BOT_BACK_Y - 8);
     for (int j = 0; j < i; j++) { ask_rect d = ask_rect_cell(j); assert(c.x + c.w <= d.x || d.x + d.w <= c.x || c.y + c.h <= d.y || d.y + d.h <= c.y); }
   }
-  for (int i = 0; i < 2; i++) { ask_rect r = ask_rect_row(i); assert(r.h >= 72 && rect_safe(r) && r.y + r.h <= ASK_BACK_Y - 8); }
-  printf("geometry: targets >= 72 px, inside the safe area, nothing in the Home band (%d rim points)\n", rim);
+  printf("geometry: mic target >= 72 px, inside the safe area, nothing in the Home band (%d rim points); grid cells fit\n", rim);
 }
 
 /* ---- drawing zones ------------------------------------------------------------------------------ */
@@ -106,8 +90,7 @@ static int zones(void) {
           for (int steps = 0; steps <= 3; steps += 3)
             for (int f = 0; f < 16; f++) {
               memset(&h, 0, sizeof h);
-              h.nbots = 3; h.chat = chat; h.cont = chat; ask_sync(&h, "helper");
-              strcpy(h.bot_id, "helper");
+              h.nbots = 3; h.chat = chat; h.cont = chat;
               set_state(&h, cases[c].st, cases[c].block);
               h.level_milli = (unsigned)lv; h.orbs.time = f * 0.31f; h.orbs.level = lv / 1000.f;
               for (int i = 0; i < HELPER_WAVE; i++) h.wave[i] = 250;
@@ -118,7 +101,7 @@ static int zones(void) {
               /* three layers: bot, control row, caption / card (+ the level bars in the welcome layout) */
               for (int k = 0; k < 3; k++) memcpy(layer[k], base, sizeof base);
               helper_draw_bot(layer[0], &h, BOT_LOOK_HELPER);
-              ask_draw_row(layer[1], &h);
+              ask_draw_mic(layer[1], &h);
               if (chat) ask_draw_card(layer[2], &h, helper_status(&h)[0] ? helper_status(&h) : "Hold the mic to talk", HH_TEXT);
               else if (cases[c].block) { helper_block_text bt = helper_block_lines(&h, "resets in 2h 00m"); helper_welcome_blocked(layer[2], &bt); }
               else { ask_caption(layer[2], 184, HELPER_BOT_TEXT_Y - 6, "Hold the mic to talk to Hermes", HH_TEXT); if (cases[c].st == HV_LISTENING) helper_side_wave(layer[2], &h, HELPER_BOT_Y, HELPER_WAVE_GAP_BIG, 6); }
@@ -156,8 +139,7 @@ static void bubbles_clear(void) {
     h.scroll = scroll;
     memcpy(layer[0], base, sizeof base);
     helper_chat(layer[0], &h, HELPER_CHAT_CLIP);
-    ask_draw_row(layer[1], &h);   /* layer[1] still holds an old frame: start from base */
-    memcpy(layer[1], base, sizeof base); ask_draw_row(layer[1], &h);
+    memcpy(layer[1], base, sizeof base); ask_draw_mic(layer[1], &h);
     memcpy(layer[2], base, sizeof base); ask_draw_card(layer[2], &h, "Hold the mic to talk", HH_TEXT);
     int my, a, b;
     diff_count(layer[0], &my, &a, &b);
@@ -233,108 +215,66 @@ static void blocked_mic_does_nothing(void) {
     assert(!s.helper.want_record && s.helper.state == HV_DONE);
     sample(&s, false, 0, 0);
     assert(!s.helper.want_send && !s.helper.want_stop);
-    /* ...yet the gear still opens the sheet, so Thinking can be chosen while blocked. */
-    finger_tap(&s, ASK_GEAR_X + 36, ASK_ROW_CY);
-    assert(s.helper.ask.sheet == ASK_S_ROOT);
   }
-  puts("blocked mic (quota, sign in, connecting): no record, no stop; settings still open");
+  puts("blocked mic (quota, sign in, connecting): no record, no stop");
 }
-static void side_buttons(void) {
-  /* New chat: between commands only; it never records, and a hold on it is not a tap. */
-  home_ui s = runnable(true);
-  finger_tap(&s, ASK_NEW_X + 36, ASK_ROW_CY);
-  assert(!s.helper.chat && !s.helper.log.used && !s.helper.want_record && !s.helper.ask.sheet);
-  s = runnable(true);
-  hold(&s, ASK_NEW_X + 36, ASK_ROW_CY, 900);
-  sample(&s, false, 0, 0);
-  assert(s.helper.chat && !s.helper.want_record);  /* a long press on it is neither a tap nor a recording */
-  /* While Hermes works, new chat does nothing (it must not cancel the turn) and the gear opens the sheet. */
-  for (int st = 0; st < 2; st++) {
-    s = runnable(true);
-    set_state(&s.helper, st ? HV_TRANSCRIBING : HV_RUNNING, 0);
-    strcpy(s.helper.id, "0123456789abcdef0123456789abcdef");
-    helper_state before = s.helper.state;
-    finger_tap(&s, ASK_NEW_X + 36, ASK_ROW_CY);
-    assert(s.helper.chat && s.helper.state == before && !s.helper.want_stop && s.helper.log.used);
-    finger_tap(&s, ASK_GEAR_X + 36, ASK_ROW_CY);
-    assert(s.helper.ask.sheet == ASK_S_ROOT && s.helper.state == before && !s.helper.want_stop && !s.helper.want_cancel);
-    assert(s.helper.id[0] && s.helper.chat);
-    /* Touching the sheet's empty space or the page under it never stops or records. */
-    finger_tap(&s, ASK_MIC_X, 20);
-    hold(&s, ASK_MIC_X, 30, 900);
-    sample(&s, false, 0, 0);
-    assert(s.helper.state == before && !s.helper.want_stop && !s.helper.want_record && s.helper.ask.sheet == ASK_S_ROOT);
-    finger_tap(&s, ASK_BACK_X + 20, ASK_BACK_Y + 30);
-    assert(s.helper.ask.sheet == ASK_S_CLOSED && s.helper.state == before && s.helper.id[0]);
-  }
-  /* A drag that starts on a side button is not a tap. */
-  s = runnable(true);
-  sample(&s, true, ASK_GEAR_X + 36, ASK_ROW_CY);
-  for (int i = 0; i < 6; i++) sample(&s, true, ASK_GEAR_X + 36 - i * 8, ASK_ROW_CY);
-  sample(&s, false, 0, 0);
-  assert(!s.helper.ask.sheet);
-  puts("side buttons: tap only; new chat never cancels a turn; the gear opens the sheet while Hermes works");
-}
-static void sheet_navigation(void) {
-  home_ui s = runnable(true);
-  s.helper.models = models_for_helper();
-  ask_sync(&s.helper, "helper");
-  assert(s.helper.nmodels == 2);
-  finger_tap(&s, ASK_GEAR_X + 36, ASK_ROW_CY);
-  assert(s.helper.ask.sheet == ASK_S_ROOT && s.helper.mpoll.refresh);
-  /* Root: Model first, Thinking second. */
-  finger_tap(&s, 100, ask_rect_row(1).y + 30);
-  assert(s.helper.ask.sheet == ASK_S_THINK);
-  finger_tap(&s, ask_rect_cell(3).x + 30, ask_rect_cell(3).y + 30);   /* Ultra */
-  assert(s.helper.ask.sheet == ASK_S_ROOT && s.helper.pref[0].think == 3 && s.helper.pref_save);
-  assert(!s.helper.sess[0].think_known);
-  s.helper.pref_save = false;
-  finger_tap(&s, 100, ask_rect_row(0).y + 30);
-  assert(s.helper.ask.sheet == ASK_S_MODEL);
-  finger_tap(&s, ask_rect_cell(2).x + 30, ask_rect_cell(2).y + 30);   /* the second listed model */
-  assert(s.helper.ask.sheet == ASK_S_ROOT && !strcmp(s.helper.pref[0].model, "deep-model --provider acme") && s.helper.pref_save);
-  /* Another bot keeps its own choice. */
-  assert(s.helper.pref[1].think == 0 && !s.helper.pref[1].model[0]);
-  /* Back from a picker returns to the root; Back from the root closes. */
-  finger_tap(&s, 100, ask_rect_row(1).y + 30);
-  finger_tap(&s, ASK_BACK_X + 20, ASK_BACK_Y + 30);
-  assert(s.helper.ask.sheet == ASK_S_ROOT);
-  finger_tap(&s, ASK_BACK_X + 20, ASK_BACK_Y + 30);
-  assert(s.helper.ask.sheet == ASK_S_CLOSED);
-  /* Without models: only Thinking is a row, at the first position; the model picker cannot be opened. */
-  s = runnable(true);
-  finger_tap(&s, ASK_GEAR_X + 36, ASK_ROW_CY);
-  finger_tap(&s, 100, ask_rect_row(1).y + 30);
-  assert(s.helper.ask.sheet == ASK_S_ROOT);
-  finger_tap(&s, 100, ask_rect_row(0).y + 30);
-  assert(s.helper.ask.sheet == ASK_S_THINK);
-  /* Leaving the page closes the sheet. */
-  helper_leave(&s.helper);
-  assert(s.helper.ask.sheet == ASK_S_CLOSED);
-  puts("sheet: Model/Thinking pickers save per bot, Back steps up, no models -> Thinking only");
+/* The row used to hold a new chat button on the left and a settings button on the right: both are gone, and a touch
+ * where they were does nothing (a new chat is the swipe down from the top, helper_ui_test.c). */
+static void nothing_beside_the_mic(void) {
+  static const int xs[] = {36, 60, 100, 268, 300, 332};
+  for (int st = 0; st < 3; st++)
+    for (size_t k = 0; k < sizeof xs / sizeof xs[0]; k++) {
+      home_ui s = runnable(true);
+      if (st) { set_state(&s.helper, st == 2 ? HV_TRANSCRIBING : HV_RUNNING, 0); strcpy(s.helper.id, "0123456789abcdef0123456789abcdef"); }
+      helper_state before = s.helper.state;
+      finger_tap(&s, xs[k], ASK_ROW_CY);
+      hold(&s, xs[k], ASK_ROW_CY, 900);
+      sample(&s, false, 0, 0);
+      assert(s.helper.chat && s.helper.log.used && s.helper.state == before && !s.helper.want_record && !s.helper.want_stop && !s.helper.want_cancel);
+      assert(s.page == HELPER && s.helper.id[0] == (st ? '0' : 0));
+    }
+  puts("row: a touch where new chat and settings were does nothing; the page and a running turn stay");
 }
 
-/* ---- the sheet and the card render (every screen, both themes), nothing in the Home band ------------- */
-static void sheet_render(void) {
+/* ---- the choice grid ----------------------------------------------------------------------------- */
+static void grid_picks(void) {
+  ask_bot_models m;
+  memset(&m, 0, sizeof m);
+  m.n = 2;
+  strcpy(m.m[0].name, "Fast"); strcpy(m.m[0].arg, "vendor/fast-model");
+  strcpy(m.m[1].name, "Deep"); strcpy(m.m[1].arg, "deep-model --provider acme");
+  ask_pref p; ask_sess ss;
+  memset(&p, 0, sizeof p); ask_sess_fresh(&ss);
+  assert(ask_cells(ASK_PICK_THINK, 2) == ASK_THINK_N && ask_cells(ASK_PICK_MODEL, 2) == 3 && ask_cells(ASK_PICK_NONE, 2) == 0 && ask_cells(ASK_PICK_MODEL, 0) == 1);
+  assert(ask_pick(ASK_PICK_THINK, 3, &p, &ss, &m) && p.think == 3 && !ss.think_known);   /* Ultra */
+  assert(!ask_pick(ASK_PICK_THINK, 3, &p, &ss, &m));                                      /* the same again: nothing new to save */
+  assert(!ask_pick(ASK_PICK_THINK, ASK_THINK_N, &p, &ss, &m) && !ask_pick(ASK_PICK_THINK, -1, &p, &ss, &m) && p.think == 3);
+  assert(ask_pick(ASK_PICK_MODEL, 2, &p, &ss, &m) && !strcmp(p.model, "deep-model --provider acme") && ask_model_choice(&p, &m) == 2);
+  assert(ask_pick(ASK_PICK_MODEL, 0, &p, &ss, &m) && !p.model[0] && ask_model_choice(&p, &m) == 0);
+  assert(!ask_pick(ASK_PICK_MODEL, 3, &p, &ss, &m) && !ask_pick(ASK_PICK_MODEL, 1, &p, &ss, NULL));
+  strcpy(p.model, "gone-model");
+  char label[ASK_NAME + 4];
+  assert(ask_model_choice(&p, &m) == -1 && !strcmp(ask_model_label(&p, &m, label, sizeof label), "Custom"));
+  puts("grid: Thinking and Model picks change only the pick, ignore cells that are not there, show Custom for an unlisted model");
+}
+/* A cell draws inside its box, in both themes, chosen or not, with the longest name. */
+static void grid_cells_draw(void) {
   static uint16_t p[SPARKLES_PIXELS];
   for (int mode = THEME_LIGHT; mode <= THEME_DARK; mode++) {
     theme_use(mode, 0);
-    for (int screen = ASK_S_ROOT; screen <= ASK_S_MODEL; screen++)
-      for (int models = 0; models <= 1; models++) {
-        home_ui s = runnable(true);
-        if (models) { s.helper.models = models_for_helper(); ask_sync(&s.helper, "helper"); }
-        if (screen == ASK_S_MODEL && !models) continue;
-        s.helper.ask.sheet = (uint8_t)screen;
-        strcpy(s.helper.sess[0].think_note, "Hermes did not accept it");
-        home_render(&s, p, SPARKLES_PIXELS);
-        int unique = 0;
-        for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) unique += p[y * 368 + x] != p[0];
-        assert(unique > 5000);
-        for (int y = ASK_BAND_Y; y < 448; y++) for (int x = 0; x < 368; x++) assert(p[y * 368 + x] == p[447 * 368 + 184]);
+    for (int chosen = 0; chosen <= 1; chosen++)
+      for (int i = 0; i < ASK_CELLS_MAX; i++) {
+        for (int k = 0; k < SPARKLES_PIXELS; k++) p[k] = 0x2104;
+        ask_rect r = ask_rect_cell(i);
+        ask_rect box = ask_sheet_cell(p, r, i % 2 ? "Default" : "ultra-long-model-name", chosen, NULL);
+        assert(box.x >= r.x && box.x + box.w <= r.x + r.w && box.y >= r.y && box.y + box.h <= r.y + r.h);
+        int inside = 0, outside = 0;
+        for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) if (p[y * 368 + x] != 0x2104) { if (ask_in(r, x, y)) inside++; else outside++; }
+        assert(inside > 3000 && outside == 0);
       }
   }
   theme_use(THEME_LIGHT, 0);
-  puts("sheet render: every screen draws, nothing in the Home band (Light and Dark)");
+  puts("grid: a cell draws inside its box, chosen and not, Light and Dark");
 }
 
 int main(void) {
@@ -344,9 +284,9 @@ int main(void) {
   mic_hold_and_tap();
   mic_is_stop_when_working();
   blocked_mic_does_nothing();
-  side_buttons();
-  sheet_navigation();
-  sheet_render();
+  nothing_beside_the_mic();
+  grid_picks();
+  grid_cells_draw();
   puts("ask controls: PASS");
   return 0;
 }

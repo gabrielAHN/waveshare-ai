@@ -170,7 +170,7 @@ static void sess_records(void) {
   ask_sess_record(&s, &p, ASK_CMD_THINK, false, "refused");
   ask_sess_fresh(&s);
   assert(!s.think_note[0] && s.think_ok);
-  puts("session record: a refusal is kept for the sheet, not re-sent by itself, cleared by a new chat");
+  puts("session record: a refusal is kept for the bot's page, not re-sent by itself, cleared by a new chat");
 }
 
 /* ---- WBM1 ---------------------------------------------------------------------------------------- */
@@ -232,7 +232,7 @@ static void model_polling(void) {
   ask_models_result(&p, &list, &got, 200, now);
   assert(list.valid && list.count == 2 && !ask_models_due(&p, true, false, now + 1000000));
   assert(ask_models_due(&p, true, false, now + ASK_MODELS_RETRY_US));
-  /* Opening the sheet asks sooner (not at once, not in a storm). */
+  /* Opening a bot's page asks sooner (not at once, not in a storm). */
   p.refresh = true;
   assert(!ask_models_due(&p, true, false, now + 29 * 1000000LL) && ask_models_due(&p, true, false, now + 30 * 1000000LL));
   /* A failed poll keeps the last list and retries at the failure pace. */
@@ -245,7 +245,7 @@ static void model_polling(void) {
   assert(!ask_models_due(&p, true, false, now + 300 * 1000000LL) && ask_models_due(&p, true, false, now + 200 * 1000000LL + ASK_MODELS_RETRY_US));
   ask_models_result(&p, &list, &none, 200, now + 600 * 1000000LL);
   assert(p.fails == 1);
-  puts("polling: first at once, then slowly; sooner when the sheet opens; 404 = no models; failures keep the last list");
+  puts("polling: first at once, then slowly; sooner when a bot's page opens; 404 = no models; failures keep the last list");
 }
 
 /* ---- the saved choice ----------------------------------------------------------------------------- */
