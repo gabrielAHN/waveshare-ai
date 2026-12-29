@@ -32,8 +32,9 @@ native display owner, not a display stack per plugin. The BSP and mDNS are pinne
 and `CONFIG_WAVESHARE_AI_HERMES_ASK` (default y).
 `CONFIG_WAVESHARE_AI_PROVIDER_HOME_ASSISTANT` defaults to n. `WAVESHARE_AI_PROVIDER_*` and derived
 `WAVESHARE_AI_PLUGIN_*` definitions feed the named device's `firmware/main/plugins.h`.
-Home tiles are registered in `tile_plugins.h`; Settings is last. A missing tile's page resolves
-to Home. A core-only build has no provider network worker. [Plugin layout](../plugins/README.md).
+Home tiles are registered in `tile_plugins.h`; Settings is last. Each tile is a whole screen of its
+service on one plain paper (the Sparkles tile is its page, edge to edge); `home_icons.h` draws and caches them, and
+the strip moves them side by side like pages. A missing tile's page resolves to Home. A core-only build has no provider network worker. [Plugin layout](../plugins/README.md).
 
 ## Data flow
 

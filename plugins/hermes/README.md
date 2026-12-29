@@ -14,8 +14,9 @@ the lower left and away to the upper right; while it is idle it is small and sta
 session has its own outline: cap, dome, bean, ball, oval, disc or pear. Tap a session's bubble and it grows for a
 moment; hold it and it follows your finger, let go and it floats on. A session that starts to work swells too. Touch
 open water and a bubble that is no session's rises from your fingertip. The other bubbles make room.
-The Sparkles tile on Home shows
-the same scene, small, with the same bubbles. Home tiles carry no names, only a word when one is not ready.
+The Sparkles tile on Home is
+the page itself, edge to edge, with the same bubbles: opening it moves nothing. Every Home tile is its service alone,
+large on a plain page, with no name and no frame, only a word below it when it is not ready.
 Swipe sideways for Sea (pictured), light water with sparkles.
 In Settings > Sound, the Sparkles row picks what drives them. Tap it to change: Hermes sessions (the default), Home
 Assistant (with its plugin built; the sensor readings drive them) or Off. Off plays the water on its own.

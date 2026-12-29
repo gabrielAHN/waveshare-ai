@@ -166,7 +166,7 @@ The tests check the following:
 - every outfit differs visibly from the others;
 - the plain look has no cloth colours;
 - disabled is grey;
-- the Home tile is centred and stays inside its icon box.
+- the Home tile is centred, large (7 px cells) and ends above the status pill.
 
 ## Draw your own character
 
