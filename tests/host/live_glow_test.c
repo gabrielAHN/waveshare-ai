@@ -53,6 +53,26 @@ static void same_bubbles(void){
  /* the session switch off: no bubbles on the tile either */
  home_ui s=busy(0,0,200.f,2);s.session_off=true;fill();home_live_overlay(&s,p);assert(changed()==0);
 }
+/* Battery: once the last bubble has popped Home is still again, however the sessions went away. */
+static int repaints(home_ui*s,int n){
+ int r=0;
+ for(int k=0;k<n;k++){home_ui b=*s;home_sample(s,s->input.stamp_us+33000,false,0,0);s->live_now_us=s->input.stamp_us;
+  if(!home_visual_equal(s,&b)){r++;assert(home_render(s,p,SPARKLES_PIXELS));}}
+ return r;
+}
+static void still_again(void){
+ for(int how=0;how<5;how++){
+  home_ui s=busy(0,0,500.f+100*how,2);s.connected=s.saved=true;s.pair.state=PAIR_ENROLLED_UNPAIRED;s.pair.live_http=200;s.pair.live_ok=true;
+  s.phone.st.valid=true;s.phone.st.state=PH_AUTHORIZED;s.phone.st.flags=PHONE_FLAG_REQUIRED;s.input.stamp_us=1000000;s.live.received_us=s.live_now_us=1000000;
+  assert(repaints(&s,60)==60&&sp_deep_n==s.live.count);
+  if(how==0){s.live.count=0;s.live.received_us+=900000000;}     /* the last session closed */
+  if(how==1)s.live.received_us=s.live_now_us-LIVE_TTL_US;        /* the feed went stale */
+  if(how==2)s.session_off=true;                                  /* switched off in Settings */
+  if(how==3){s.live.count=0;s.live.received_us+=900000000;s.tile=1;assert(repaints(&s,60)==0);s.tile=0;}   /* while another tile showed */
+  if(how==4){s.page=SPARKLES;home_sparkle_entry(&s);assert(home_render(&s,p,SPARKLES_PIXELS));s.live.count=0;s.live.received_us+=900000000;s.page=HOME;}
+  repaints(&s,20);assert(repaints(&s,200)==0&&sp_deep_n==0);
+ }
+}
 /* Each session wanders on its own path around the page (not a fixed dot with a 3 px wobble). */
 static void wanders_per_session(void){
  home_ui s=busy(0,0,0,2);s.page=SPARKLES;
@@ -93,6 +113,6 @@ static void provider_glow(void){
  }
 }
 int main(void){
- confined_to_tile();same_bubbles();wanders_per_session();provider_glow();
+ confined_to_tile();same_bubbles();still_again();wanders_per_session();provider_glow();
  puts("Sessions: the tile shows the Deep page's bubbles, only inside its glass; glows wander per session in the provider colour: PASS");
 }
