@@ -106,7 +106,7 @@ is unchanged, and the Battery page uses the same 10 % for its red colour.
 ### Settings
 
 Settings opens on a menu of rows, each with an icon, a name and its current value, in groups:
-**Device** (Wi-Fi, Display, Sound, Battery), **Ask page** (Bots) and **Accounts** (Hermes, Home Assistant; one row when the
+**Device** (Wi-Fi, Display, Sound, Battery), **Ask page** (one row per bot: Show on Ask, Thinking, Model) and **Accounts** (Hermes, Home Assistant; one row when the
 sign-in is shared). Wi-Fi and the account rows appear only when they apply. Every page has a **Back**.
 Display lets you tap Theme (Light or Dark) and Accent to change them; Sign out is a red button that still
 asks before it signs out. A board that never had Wi-Fi opens straight on the Wi-Fi page, which explains

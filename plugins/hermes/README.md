@@ -71,8 +71,10 @@ Keep the bridge bot list, SDK profile map and dashboard `command_profiles` align
 must bind only `127.0.0.1`; do not add a second voice listener. Restart the selected profile gateways
 and bridge after reviewing changes, then run `waveshare-bridge run` or the generated service.
 
-The board shows every bot of the bridge's list (up to three). **Settings > Bots** on the board hides the ones
-you do not want on the Ask page; at least one always stays. The choice is stored on the board, by bot id.
+The board shows every bot of the bridge's list (up to three). In **Settings**, the Ask page group has one row
+per bot. A bot's page has **Show on Ask** (at least one bot always stays), **Thinking** and **Model** (when the
+bridge lists models for it); a pick applies from your next message. The choices are stored on the board, by
+bot id. The Ask page itself holds only the round mic: hold it to talk; swipe down from the top for a new chat.
 
 ## Authorization and enrollment
 
