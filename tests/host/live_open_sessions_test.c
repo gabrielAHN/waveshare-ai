@@ -1,7 +1,6 @@
 /* Sparkles shows every open Hermes session (user, 2026-10-07: "A glow for every open session, brighter
- * and busier while one is working"). WLS4 = the session header (count = all open sessions, level, flags) +
- * count * (u64 id, u8 provider, u8 state; bit 0 = working). The ambient density follows the WORKING
- * sessions only (calm when none works); every open session gets a glow, idle ones dimmer and smaller. */
+ * and busier while one is working"; 2026-12: one sparkle or bubble each and nothing else). WLS4 = the session header
+ * (count = all open sessions, level, flags) + count * (u64 id, u8 provider, u8 state; bit 0 = working). */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,31 +52,30 @@ static home_ui board(const uint8_t *state, unsigned level) {
   return s;
 }
 static uint16_t a[SPARKLES_PIXELS];
-static unsigned energy(const home_ui *s) {  /* how much the glows change a mid-grey page */
-  for (int i = 0; i < SPARKLES_PIXELS; i++) a[i] = 0x8410;
-  home_live_overlay(s, a);
-  unsigned e = 0;
-  for (int i = 0; i < SPARKLES_PIXELS; i++) if (a[i] != 0x8410) e++;
-  return e;
+/* The sparkles on the page after a while, and their sizes together. */
+static int drawn(home_ui *s, float *size) {
+  s->live.received_us = s->live_now_us;
+  for (int f = 0; f < 60; f++) { s->input.scene.time += .05f; assert(home_render(s, a, SPARKLES_PIXELS)); }
+  *size = 0; for (int i = 0; i < sp_sea_spark_n; i++) *size += sp_sea->spark[i].size;
+  return sp_sea_spark_n;
 }
 
-static void glows(void) {
+static void sparkles(void) {
   uint8_t idle[4] = {0, 0, 0, 0}, one[4] = {0, 1, 0, 0}, all[4] = {1, 1, 1, 1};
-  home_ui i = board(idle, 0), o = board(one, 3), w = board(all, 3);
-  /* every open session glows, even when none is working */
-  assert(home_live_points(&i) == 4 && energy(&i) > 0);
-  /* the ambient field is calm with nobody working, and busier when someone works */
-  assert(home_live_density(&i) == 0 && home_live_density(&o) == 4);
-  /* working glows are brighter and bigger than idle ones */
-  assert(energy(&o) > energy(&i) && energy(&w) > energy(&o));
-  /* idle glows still drift (the page repaints), session toggle OFF hides them all */
+  home_ui i = board(idle, 0), o = board(one, 3), w = board(all, 3); float si, so, sw;
+  /* every open session has its sparkle, even when none is working */
+  assert(home_live_points(&i) == 4 && drawn(&i, &si) == 4);
+  /* a working one is the larger one */
+  o.input.scene.time = i.input.scene.time; assert(drawn(&o, &so) == 4); w.input.scene.time = o.input.scene.time; assert(drawn(&w, &sw) == 4);
+  assert(so > si + 8 && sw > so + 24);
+  /* idle ones still move (the page repaints); Sparkles off hides them all */
   home_ui i2 = i; i2.input.scene.time += .5f; assert(!home_visual_equal(&i, &i2));
-  i.session_off = true; assert(home_live_points(&i) == 0 && energy(&i) == 0);
+  i.session_off = true; i.input.scene.time = w.input.scene.time; assert(home_live_points(&i) == 0 && drawn(&i, &si) == 0);
 }
 
 int main(void) {
   decode();
-  glows();
-  puts("live_open_sessions: WLS4 lists every open session with its working bit; density follows the working ones; every open session glows, working ones brighter: PASS");
+  sparkles();
+  puts("live_open_sessions: WLS4 lists every open session with its working bit; each has one sparkle, a working one the larger: PASS");
   return 0;
 }

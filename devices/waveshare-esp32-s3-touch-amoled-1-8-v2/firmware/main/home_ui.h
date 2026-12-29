@@ -1140,7 +1140,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   if(home_settings_page(s)&&page_touch&&s->settings_tab==SETTINGS_MENU)home_menu_drag(s,s->menu_base,dx,dy);  /* the menu list scrolls, a row at a time */
   home_track_add(&s->track,now,x,y,s->page==HOME?s->drag_offset:s->page_y);
  }
- /* The Home pull never leaks into palette or contact strength; a Sparkles touch that waited gets its
+ /* The Home pull never reaches the water; a Sparkles touch that waited gets its
   * waiting points now (at this sample's time: the scene clock cannot go back). */
  if(replay&&s->page==SPARKLES)for(int i=0;i<s->pull_n-(down?1:0);i++)direct_sample(&s->input,now,true,(unsigned)s->pull_x[i],(unsigned)s->pull_y[i]);
  direct_sample(&s->input,now,down&&s->page==SPARKLES&&page_touch,(unsigned)x,(unsigned)y);

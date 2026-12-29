@@ -257,8 +257,6 @@ static void owner(void *arg){
  const uint16_t*last_frame=NULL;int last_page=-1;
  origin=esp_timer_get_time();
  panel_power_init(&power_state,true,BOOT_DEBOUNCE_MS);
- direct_set_usage(&ui.input,SP_USAGE_DEFAULT); /* calm mid default; ambient-density scalar, RAM only */
- ESP_LOGI(TAG,"USAGE_DEFAULT usage_milli=%d note=ambient-density-only-RAM",(int)(SP_USAGE_DEFAULT*1000));
  assert(xTaskCreatePinnedToCore(touch_poll,"direct_touch",8192,touch,6,&touch_task,1)==pdPASS); /* builds the Settings rows under a tap: about 3 KB of its own */
  /* Power key + sleep/wake/off (power_main.c): AXP2101 PWRON IRQ poll, BOOT presses, light sleep. */
  {power_ctx pc={&ui,input_lock,&power_state,&owner_beat,&touch_beat,&panel_hw_on,WAVESHARE_AI_BOOT_GPIO};power_main_start(&pc);}
@@ -393,17 +391,10 @@ static void owner(void *arg){
 #endif
   bool log_timing=(screen.page!=SETTINGS&&(presents<=5||presents%15==0||(screen.page==HELPER&&screen.helper.state!=painted_state)));
   painted_state=screen.helper.state;
-  if(log_timing){
-   unsigned trail_alive=0;
-   for(unsigned i=0;i<screen.input.scene.trail_count&&i<SP_TRAIL_MAX;i++){
-    float age=screen.input.scene.time-screen.input.scene.trail[i].born;
-    if(age>=0&&age<SP_TRAIL_LIFE)++trail_alive;
-   }
-   ESP_LOGI(TAG,"DIRECT_ACTIVITY ambient=%d trail_alive=%u live_flags=%u owner_stack_free=%u",screen.page==SPARKLES&&home_live_density(&screen)>0,trail_alive,screen.live.flags,(unsigned)uxTaskGetStackHighWaterMark(NULL));
-  }
+  if(log_timing)ESP_LOGI(TAG,"DIRECT_ACTIVITY style=%d live_flags=%u owner_stack_free=%u",screen.page==SPARKLES?screen.input.scene.style:-1,screen.live.flags,(unsigned)uxTaskGetStackHighWaterMark(NULL));
   if(log_timing)ESP_LOGI(TAG,
-   "DIRECT_TIMING n=%u stamp_us=%lld render_us=%lld water_us=%lld glint_us=%lld composite_us=%lld transfer_us=%lld interval_us=%lld sample_age_us=%lld touch_samples=%u touch_stamp_us=%lld touch_max_gap_us=%lld touch_errors=%u edges=%u heap=%u render_sum_us=%lld transfer_sum_us=%lld water_updates=%u page=%d live=%u strength_milli=%d hold_ms=%d usage_milli=%d density=%d live_level=%d session=%d helper_state=%d mic_level_milli=%u orbs_us=%lld bot=%d mic_block=%u slide=%d present_wait_us=%lld blob=%d",
-   presents,(long long)stamp,(long long)(render_end-start),(long long)(sp_stages[1]-sp_stages[0]),(long long)(sp_stages[2]-sp_stages[1]),(long long)(sp_stages[3]-sp_stages[2]),(long long)transfer_us,(long long)(last_present?stamp-last_present:0),(long long)sample_age,latest.samples,(long long)latest.stamp_us,(long long)latest.max_interval_us,latest.errors,latest.edges,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(long long)render_sum,(long long)transfer_sum,sp_direct_water_updates,screen.page,home_live_points(&screen),(int)(screen.input.scene.strength*1000),(int)(screen.input.scene.hold*1000),(int)(screen.input.scene.usage*1000),home_live_density(&screen),home_live_density(&screen)-1,!screen.session_off,screen.page==HELPER?(int)screen.helper.state:-1,screen.helper.level_milli,(long long)(screen.page==HELPER?render_end-start:0),screen.page==HELPER?screen.helper.bot:-1,(unsigned)screen.helper.block,(int)screen.helper.slide,(long long)(stamp-render_end),home_blob_shown(&screen)?(int)screen.slide_kind:0);
+   "DIRECT_TIMING n=%u stamp_us=%lld render_us=%lld water_us=%lld glint_us=%lld composite_us=%lld transfer_us=%lld interval_us=%lld sample_age_us=%lld touch_samples=%u touch_stamp_us=%lld touch_max_gap_us=%lld touch_errors=%u edges=%u heap=%u render_sum_us=%lld transfer_sum_us=%lld page=%d live=%u strength_milli=%d live_level=%u session=%d helper_state=%d mic_level_milli=%u orbs_us=%lld bot=%d mic_block=%u slide=%d present_wait_us=%lld blob=%d",
+   presents,(long long)stamp,(long long)(render_end-start),(long long)(sp_stages[1]-sp_stages[0]),(long long)(sp_stages[2]-sp_stages[1]),(long long)(sp_stages[3]-sp_stages[2]),(long long)transfer_us,(long long)(last_present?stamp-last_present:0),(long long)sample_age,latest.samples,(long long)latest.stamp_us,(long long)latest.max_interval_us,latest.errors,latest.edges,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(long long)render_sum,(long long)transfer_sum,screen.page,home_live_points(&screen),(int)(screen.input.scene.strength*1000),screen.live.level,!screen.session_off,screen.page==HELPER?(int)screen.helper.state:-1,screen.helper.level_milli,(long long)(screen.page==HELPER?render_end-start:0),screen.page==HELPER?screen.helper.bot:-1,(unsigned)screen.helper.block,(int)screen.helper.slide,(long long)(stamp-render_end),home_blob_shown(&screen)?(int)screen.slide_kind:0);
   last_present=stamp;
   /* Battery: pace the ambient animation. Never while a page moves; a touch ends the wait (power_save.h). */
   if(save.frame_ms&&!layer_moving&&!tiles_moving)while(esp_timer_get_time()-start<save.frame_ms*1000LL&&power_save_now().frame_ms)vTaskDelay(pdMS_TO_TICKS(10));

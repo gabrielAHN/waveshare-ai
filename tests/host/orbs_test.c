@@ -56,10 +56,10 @@ int main(void) {
   orbs_render(&m, again);
   assert(!memcmp(frame, again, sizeof again));  /* deterministic; no sentinel survived either fill */
 
-  /* Palette clearly distinct from Sparkles' pale blue/ivory: dark violet base, warm glow. */
+  /* Palette clearly distinct from Sparkles' powder blue: dark violet base, warm glow. */
   double orb[3], sp[3];
   mean_rgb(frame, orb);
-  sparkles_state s = {.time = 2, .usage = SP_USAGE_DEFAULT};
+  sparkles_state s = {.time = 2};
   assert(sparkles_render_direct(&s, spark + 1, SPARKLES_PIXELS));
   mean_rgb(spark + 1, sp);
   printf("mean rgb orbs=(%.0f,%.0f,%.0f) sparkles=(%.0f,%.0f,%.0f)\n", orb[0], orb[1], orb[2], sp[0], sp[1], sp[2]);

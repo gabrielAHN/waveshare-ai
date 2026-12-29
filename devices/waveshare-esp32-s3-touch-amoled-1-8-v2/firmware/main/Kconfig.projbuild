@@ -10,12 +10,12 @@ menu "Waveshare AI providers"
             configured with. Adds the Hermes tab to Settings (titled with the label below).
 
     config WAVESHARE_AI_HERMES_SPARKLES
-        bool "Hermes: Sparkles tile (animated water page, live Hermes session glows)"
+        bool "Hermes: Sparkles tile (moving water, one bubble or sparkle per open session)"
         depends on WAVESHARE_AI_PROVIDER_HERMES
         default y
         help
-            The Sparkles page. Works on its own; with the host bridge it also shows one glow per
-            open Hermes session and the "Session sparkle" toggle in Settings -> Sound.
+            The Sparkles page. Works on its own; with the host bridge it also shows one bubble or
+            sparkle per open Hermes session and the Sparkles row in Settings -> Sound.
 
     config WAVESHARE_AI_HERMES_ASK
         bool "Hermes: Ask tile (hold-to-talk voice to Hermes bots)"

@@ -145,30 +145,26 @@ static void conflicts_sparkles(void) {
    * finger went down */
   home_ui s = ready(SPARKLES); sample(&s, true, 100, 360);
   for (int k = 0; k < 20; k++) sample(&s, true, 100, 360);
-  assert(s.page == SPARKLES && s.input.down && s.input.scene.strength > 0 && s.input.scene.trail_count > 0);
-  { const sp_trail_particle *p0 = &s.input.scene.trail[0];
-    assert(fabsf(p0->x - 100) <= 40 && fabsf(p0->y - 360) <= 40); }
+  assert(s.page == SPARKLES && s.input.down && s.input.scene.strength > 0 && s.input.scene.press_n == 1);
+  { const sp_press *p0 = &s.input.scene.press[0]; assert(fabsf(p0->x - 100) < 1 && fabsf(p0->y - 360) < 1); }
   lift(&s);
-  /* sideways and upward strokes from the zone paint, from their start */
+  /* sideways and upward strokes from the zone reach the water */
   s = ready(SPARKLES); path(&s, 40, 380, 320, 390, 14, 10000, 0);
-  assert(s.page == SPARKLES && s.input.scene.trail_count > 6);
-  { float minx = 999; for (unsigned i = 0; i < s.input.scene.trail_count; i++) if (s.input.scene.trail[i].x < minx) minx = s.input.scene.trail[i].x;
-    assert(minx <= 80); }
+  assert(s.page == SPARKLES && s.input.scene.press_n == 1);
   s = ready(SPARKLES); path(&s, 184, 419, 184, 200, 11, 10000, 0);
-  assert(s.page == SPARKLES && s.input.scene.trail_count > 6);
-  /* the waiting points are painted too: a finger that jumps 80 px sideways right after going down
-   * still leaves its trail from where it went down, not only from where it was classified */
+  assert(s.page == SPARKLES && s.input.scene.press_n == 1);
+  /* the waiting points reach it too: the press of a finger that jumps 80 px sideways right after going down
+   * still starts where it went down, not where it was classified */
   s = ready(SPARKLES); sample(&s, true, 40, 380); sample(&s, true, 120, 380); sample(&s, true, 140, 380);
-  { float minx = 999; for (unsigned i = 0; i < s.input.scene.trail_count; i++) if (s.input.scene.trail[i].x < minx) minx = s.input.scene.trail[i].x;
-    assert(s.page == SPARKLES && s.input.scene.trail_count > 0 && minx <= 70); }
+  assert(s.page == SPARKLES && s.input.scene.press_n == 1 && s.input.scene.press[0].x <= 70);
   lift(&s);
-  /* above the zone and in the top band the stroke paints from its first sample */
-  s = ready(SPARKLES); sample(&s, true, 90, 200); assert(s.input.down && s.input.scene.trail_count > 0); lift(&s);
+  /* above the zone and in the top band the stroke is there from its first sample */
+  s = ready(SPARKLES); sample(&s, true, 90, 200); assert(s.input.down && s.input.scene.press_n == 1); lift(&s);
   s = ready(SPARKLES); sample(&s, true, 90, 2); assert(s.input.down); lift(&s);
-  /* bottom-edge UP is Home: nothing painted, the palette untouched */
-  s = ready(SPARKLES); float theme = s.input.scene.theme;
+  /* bottom-edge UP is Home: the water never sees it */
+  s = ready(SPARKLES);
   path(&s, 120, 440, 184, 224, 18, 10000, 0);
-  assert(s.page == HOME && s.input.scene.strength == 0 && s.input.scene.trail_count == 0 && s.input.scene.theme == theme);
+  assert(s.page == HOME && s.input.scene.strength == 0 && s.input.scene.press_n == 0);
   /* the quick sideways flick still changes the style, also from the zone */
   s = ready(SPARKLES); path(&s, 284, 360, 134, 362, 8, 10000, 0);
   assert(s.page == SPARKLES && s.input.scene.style == (SP_STYLE_OPEN + 1) % SP_STYLES);
@@ -296,7 +292,7 @@ static void classification(void) {
   /* a page switched (USB) while the touch waits: the touch is spent, neither the pull nor the page's */
   s = ready(SETTINGS); sample(&s, true, 184, 440); s.page = SPARKLES; sample(&s, true, 184, 425);
   assert(!s.pull_wait && !s.edge && s.consumed && s.slide_kind == HOME_MOTION_NONE && !s.input.down);
-  lift(&s); assert(s.page == SPARKLES && s.input.scene.trail_count == 0);
+  lift(&s); assert(s.page == SPARKLES && s.input.scene.press_n == 0);
   /* Home never waits */
   s = ready(HOME); sample(&s, true, 184, 440); assert(!s.pull_wait); lift(&s);
   puts("B classify: 12 px UP & up > 1.5|dx| = pull; other bottom input stays reserved");
@@ -444,7 +440,7 @@ static void notes_wgs1(void) {
     at(&w,2000,false,0,0);assert(w.slide_kind==HOME_MOTION_NONE);
     idle(&w, 200);
     assert(w.page == HOME && home_layer_rest(&w) && w.helper.log.used == used);
-    assert(w.input.scene.strength == 0 && w.input.scene.trail_count == 0);
+    assert(w.input.scene.strength == 0 && w.input.scene.press_n == 0);
   }
   /* WGS1 5 unchanged: Home tile swipes + tap reopen Ask with the same chat */
   for (int from = 0; from < HOME_TILES; from++) {

@@ -78,11 +78,11 @@ static void full_contact(void) {
   at(10000, true, 196, 446);
   for (int i = 0; i < 40; i++) at(10000, true, 184, 447);
   assert(ui.pull_wait && ui.pull_n == HOME_PULL_BUF);
-  assert(ui.input.scene.trail_count == 0 && ui.input.scene.strength == 0);
+  assert(ui.input.scene.press_n == 0 && ui.input.scene.strength == 0);
   for (int y = 446; y >= HOME_PULL_CENTER_Y; y--) at(10000, true, 184, y);
   for (int i = 0; i < 12; i++) at(10000, true, 184, HOME_PULL_CENTER_Y);
   assert(ui.page == SPARKLES && ui.edge && home_blob_shown(&ui));
-  assert(ui.input.scene.trail_count == 0 && ui.input.scene.strength == 0);
+  assert(ui.input.scene.press_n == 0 && ui.input.scene.strength == 0);
   at(10000, false, 0, 0);
   assert(ui.page == HOME);
 

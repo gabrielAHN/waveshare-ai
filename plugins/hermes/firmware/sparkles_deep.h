@@ -1,6 +1,6 @@
 #pragma once
 /* Sparkles style "Deep": looking up through dark water at the sun, one bubble per open Hermes session.
- * Included by sparkles.h only (it uses sp_random / sp_smooth / sp_mask from there).
+ * Included by sparkles.h only.
  *   working session = a large bubble that rides the stream: out of the cloud at the lower left, up and to the right
  *                     in an arc, faster and larger on the way, out at the top right, and from the cloud again
  *   idle session    = a smaller, dimmer bubble that floats in the cloud
@@ -18,8 +18,6 @@
  * sp_deep_shade are shared with it.
  * Memory: 85 KB of tables and 20 KB of bubbles waiting to be drawn are in PSRAM on the board; the light profiles
  * (10 KB) and the sessions (7 KB) are small enough for malloc to put them in internal RAM.
- * Deep allocates neither the glint mask (41 KB), the noise water (64 KB), the sprite cache (281 KB) nor the colour
- * keyframes (124 KB) of Sea.
  * The scene is grey, so a frame is an 8-bit light grid (93x113), smoothly doubled to 2 px cells and mapped through
  * one dithered RGB565 palette. Bubbles are drawn into each panel row at full resolution before it leaves internal
  * RAM (sp_deep_compose), on the 8-bit light and not on RGB565, so their soft parts do not band. The light grid loop
@@ -207,8 +205,6 @@ static inline void sp_deep_water(float t){
  uint32_t bad=deep_light(sp_deep_angle,SP_DEEP_CELLS,sp_deep_glow,SP_DEEP_CELLS,sp_deep_reach,SP_DEEP_CELLS,sp_deep_beam,SP_DEEP_BEAMS,sp_deep_grid,SP_DEEP_CELLS);
  assert(!bad);(void)bad;
 }
-/* Backdrop brightness 0..255 at panel pixel x,y (crossfades to and from the other styles). */
-static inline int sp_deep_light_at(int x,int y){return sp_deep_grid[(y>>2)*SP_DEEP_W+(x>>2)];}
 #if WAVESHARE_AI_BLOOD_KERNELS&&defined(HELPER_VOICE_SELFTEST)
 #include "esp_attr.h"
 #include "esp_timer.h"
@@ -577,8 +573,8 @@ static inline void sp_deep_sprite_line(const sp_deep_sprite*s,int y,int a,int b,
  }
 }
 typedef bool(*sp_deep_clip)(int x,int y,const void*ctx);
-/* The noted bubbles straight onto an RGB565 picture (a crossfade between styles, the Home tile). `clip` says which
- * pixels may change; its region is convex, so with all four corners of a bubble inside, every pixel is. */
+/* The noted bubbles straight onto an RGB565 picture (the Home tile). `clip` says which pixels may change; its region is
+ * convex, so with all four corners of a bubble inside, every pixel is. */
 static inline void sp_deep_over(uint16_t*out,unsigned stride,sp_deep_clip clip,const void*ctx){
  const uint16_t silver=sp_pack_lcd(243,250,255);
  for(int i=0;i<sp_deep_sprite_n;i++){
@@ -597,17 +593,19 @@ static inline void sp_deep_over(uint16_t*out,unsigned stride,sp_deep_clip clip,c
  }
 }
 /* The whole frame. Every cell row is built once in internal RAM and copied to its two panel rows; where bubbles are,
- * each panel row is redone at full resolution from the 8-bit light, 16 px blocks at a time and only those touched. */
-static inline void sp_deep_compose(uint16_t*out,unsigned stride){
+ * each panel row is redone at full resolution from the 8-bit light, 16 px blocks at a time and only those touched.
+ * mix < 256: over what is there (a swipe to this style). */
+#define SP_DEEP_ROW (SPARKLES_W/2)       /* 2 px cells in a row */
+static inline void sp_deep_compose(uint16_t*out,unsigned stride,unsigned mix){
  static const uint32_t bayer[4]={0x05010400u,0x03070206u,0x04000501u,0x02060307u};   /* 0..7, 4x4 ordered */
- static uint32_t cells[SP_MW];static uint16_t mixed[SPARKLES_W];static uint8_t line[SPARKLES_W];
+ static uint32_t cells[SP_DEEP_ROW];static uint16_t mixed[SPARKLES_W];static uint8_t line[SPARKLES_W];
  static int16_t head[SPARKLES_H],active[SP_DEEP_SPRITES];
  int n=0;
  memset(head,255,sizeof head);
  for(int i=sp_deep_sprite_n-1;i>=0;i--){sp_deep_sprite*s=&sp_deep_sprites[i];s->next=head[s->y0];head[s->y0]=(int16_t)i;}
- for(int y=0;y<SP_MH;y++){
+ for(int y=0;y<SPARKLES_H/2;y++){
   const uint8_t*top=sp_deep_grid+(y>>1)*SP_DEEP_W,*below=top+(y&1)*SP_DEEP_W;
-  uint32_t bad=deep_row(top,SP_DEEP_W,below,SP_DEEP_W,sp_deep_pal,SP_DEEP_PAL,bayer[y&3],cells,SP_MW);
+  uint32_t bad=deep_row(top,SP_DEEP_W,below,SP_DEEP_W,sp_deep_pal,SP_DEEP_PAL,bayer[y&3],cells,SP_DEEP_ROW);
   assert(!bad);(void)bad;
   for(int yy=2*y;yy<2*y+2;yy++){
    for(int i=head[yy];i>=0;i=sp_deep_sprites[i].next)active[n++]=(int16_t)i;
@@ -624,11 +622,11 @@ static inline void sp_deep_compose(uint16_t*out,unsigned stride){
     sp_deep_sprite_line(s,yy,a,b,line);
    }
    n=keep;
-   if(!touched){memcpy(out+(size_t)yy*stride,cells,sizeof cells);continue;}
+   if(!touched){sp_put_row(out+(size_t)yy*stride,(const uint16_t*)(const void*)cells,mix);continue;}
    memcpy(mixed,cells,sizeof cells);
    for(int g=0;g<SPARKLES_W/16;g++)if(touched>>g&1)
     for(int x=g*16;x<g*16+16;x++)mixed[x]=sp_deep_pal[line[x]+((bayer[y&3]>>(((x>>1)&3)*8))&7)];   /* deep_row's dither: no seam around a block */
-   memcpy(out+(size_t)yy*stride,mixed,sizeof mixed);
+   sp_put_row(out+(size_t)yy*stride,mixed,mix);
   }
  }
 }

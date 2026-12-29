@@ -22,9 +22,9 @@ static uint16_t a[SPARKLES_PIXELS], b[SPARKLES_PIXELS];
 /* The same scene drawn as a fresh boot would (never swiped). */
 static void render_open(const home_ui *s, uint16_t *out) {
   home_ui c = *s; c.input.scene.style = c.input.scene.style_from = SP_STYLE_OPEN; c.input.scene.style_at = 0;
-  sp_direct_water_time = -1; assert(home_render_page(&c, out, SPARKLES_PIXELS));
+  assert(home_render_page(&c, out, SPARKLES_PIXELS));
 }
-static void render(const home_ui *s, uint16_t *out) { sp_direct_water_time = -1; assert(home_render_page(s, out, SPARKLES_PIXELS)); }
+static void render(const home_ui *s, uint16_t *out) { assert(home_render_page(s, out, SPARKLES_PIXELS)); }
 static bool opened(const sparkles_state *c) { return c->style == SP_STYLE_OPEN && c->style_from == SP_STYLE_OPEN; }
 /* Whole text of a source file (the tests run from the repository root). */
 static char *slurp(const char *path) {

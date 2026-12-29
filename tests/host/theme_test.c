@@ -253,8 +253,6 @@ int main(void){
  {home_ui s;memset(&s,0,sizeof s);s.page=SPARKLES;s.input.scene.time=3;s.input.stamp_us=3000000;
   assert(home_render(&s,px,SPARKLES_PIXELS));s.theme_mode=THEME_DARK;s.accent=4;assert(home_render(&s,px2,SPARKLES_PIXELS));
   assert(!memcmp(px,px2,sizeof px));}
- /* Provider colours are fixed */
- theme_use(THEME_DARK,2);assert(home_live_provider_color(LIVE_PROVIDER_ANTHROPIC)==sp_pack_lcd(217,119,87));
  /* A theme change repaints every page; out-of-range values draw Light + Orange */
  {home_ui a;working(&a);home_ui b=a;assert(home_visual_equal(&a,&b));
   b.theme_mode=THEME_DARK;assert(!home_visual_equal(&a,&b));b=a;b.accent=2;assert(!home_visual_equal(&a,&b));

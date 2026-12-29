@@ -10,12 +10,11 @@ int main(void){
  for(int i=0;i<200;i++)sample(&s,true,90,150);
  assert(s.input.scene.strength>.99f);float strength=s.input.scene.strength;
  sample(&s,false,0,0);assert(s.input.scene.strength<strength&&s.input.scene.strength>.8f);
- float theme=s.input.scene.theme;
+ unsigned presses=s.input.scene.press_n;
  sample(&s,true,180,300);sample(&s,true,180,200);sample(&s,false,180,200);
- assert(s.page==SPARKLES&&s.input.scene.theme>theme);
- theme=s.input.scene.theme;
- sample(&s,true,180,440);sample(&s,true,184,224);sample(&s,false,184,224);  /* bottom-UP Home: never paints */
- assert(s.page==HOME&&s.input.scene.theme==theme);
+ assert(s.page==SPARKLES&&s.input.scene.press_n==presses+1);presses++;
+ sample(&s,true,180,440);sample(&s,true,184,224);sample(&s,false,184,224);  /* bottom-UP Home: never reaches the water */
+ assert(s.page==HOME&&s.input.scene.press_n==presses);
  sample(&s,true,280,200);sample(&s,true,80,200);assert(s.drag_offset<0);
  sample(&s,false,80,200);assert(s.tile==1&&s.page==HOME);
  /* Four tiles: Sparkles / Helper / Sensor / Settings. */

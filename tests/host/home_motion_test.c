@@ -408,7 +408,7 @@ static void wgs1(void) {
     unsigned used = s.helper.log.used;
     replay(&s, GESTURE_HOME); idle(&s, 600);
     assert(s.page == HOME && home_layer_rest(&s) && s.helper.log.used == used);  /* WGS1 3: the Home pull */
-    assert(s.input.scene.strength == 0 && s.input.scene.trail_count == 0);         /* ...never paints */
+    assert(s.input.scene.strength == 0 && s.input.scene.press_n == 0);         /* ...never paints */
   }
   for (int from = 0; from < HOME_TILES; from++) {
     home_ui s = with_chat(); s.page = HOME; s.tile = from;

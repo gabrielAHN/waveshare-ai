@@ -18,7 +18,7 @@ int main(void){
  /* 1. Tap the large row (>= 72 px, full width) -> Home Assistant: drops the roster, requests a save. */
  assert(T.h>=72&&T.w>=300);
  tap(&s,180,T.y+T.h/2);
- assert(!s.session_off&&s.session_src==SPARKLE_SRC_HA&&home_sparkle_mode(&s)==SPARKLE_HA&&s.session_save&&!s.live.valid&&s.live.count==0&&home_live_density(&s)==0);
+ assert(!s.session_off&&s.session_src==SPARKLE_SRC_HA&&home_sparkle_mode(&s)==SPARKLE_HA&&s.session_save&&!s.live.valid&&s.live.count==0&&home_live_points(&s)==0);
  s.session_save=false;
  {settings_buttons nb=home_settings_buttons(&s,0);assert(nb.t[k].action==SA_SPARKLE&&!nb.t[k].toggle&&!strcmp(nb.t[k].label,"Home Assistant"));}
  /* ... then Off ... */
@@ -37,7 +37,7 @@ int main(void){
  assert(!home_set_sparkle(&s,SPARKLE_HERMES)&&!s.session_save);
  assert(home_set_sparkle(&s,SPARKLE_OFF)&&s.session_off&&s.session_save&&!home_set_sparkle(&s,SPARKLE_OFF));s.session_save=false;
  assert(home_set_sparkle(&s,SPARKLE_HERMES)&&!s.session_off&&s.session_save);
- assert(live_decode(&s.live,w,sizeof w,300));s.live_now_us=400;assert(home_live_density(&s)==4); /* 1 active session, level 3 */
+ assert(live_decode(&s.live,w,sizeof w,300));s.live_now_us=400;s.page=SPARKLES;assert(home_live_points(&s)==1);s.page=SETTINGS;
  /* 3. Any change of source empties the live view at once (a roster never shows under the other source). */
  assert(home_set_sparkle(&s,SPARKLE_HA)&&!s.live.valid&&s.live.count==0);
  assert(live_decode(&s.live,w,sizeof w,300));assert(home_set_sparkle(&s,SPARKLE_HERMES)&&!s.live.valid);

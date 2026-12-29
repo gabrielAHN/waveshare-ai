@@ -2,19 +2,23 @@
 #include <math.h>
 #include <stdio.h>
 #include "sparkles.h"
+/* The scene as a whole, in both styles: it moves by itself, a finger puts something on the water, and after it has gone
+ * the water is as it would have been. */
+static uint16_t a[SPARKLES_PIXELS],b[SPARKLES_PIXELS];
+static unsigned changed(void){unsigned n=0;for(int i=0;i<SPARKLES_PIXELS;i++)n+=a[i]!=b[i];return n;}
 int main(void) {
- sparkles_state s={0};unsigned max=0;
- for(int y=0;y<64;y++)for(int x=0;x<64;x++){
-  sparkles_ray r=sparkles_trace(&s,x/63.f*2-1,y/63.f*2-1);
-  assert(isfinite(r.distance));assert(r.steps<=SPARKLES_MAX_STEPS);assert(r.distance>0&&r.distance<1200);if(r.steps>max)max=r.steps;
+ for(int style=0;style<SP_STYLES;style++){
+  sparkles_state s={.time=20,.style=style,.style_from=style};
+  assert(sparkles_render_direct(&s,a,SPARKLES_PIXELS));
+  for(int i=0;i<10;i++){sparkles_advance(&s,.05f,0,0,0);assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));}
+  assert(changed()>1000);printf("style %d: 0.5 s changes %u pixels",style,changed());
+  for(int i=0;i<30;i++){sparkles_advance(&s,.05f,.2f,-.1f,1);assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));}
+  assert(sp_own_n==1);sparkles_state bare=s;const unsigned own=sp_own_n;sp_own_n=0;assert(sparkles_render_direct(&bare,a,SPARKLES_PIXELS));   /* the same moment without what the finger made */
+  assert(own==1&&changed()>300);printf(", a finger %u\n",changed());
+  for(int i=0;i<120;i++){sparkles_advance(&s,.05f,0,0,0);assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));}
+  assert(s.strength<.001f&&sp_own_n==0);
+  bare=(sparkles_state){.time=s.time,.style=style,.style_from=style};assert(sparkles_render_direct(&bare,a,SPARKLES_PIXELS)&&changed()==0);
  }
- printf("finite perspective intersections max refinements %u\n",max);
- static uint16_t a[SPARKLES_PIXELS],b[SPARKLES_PIXELS];assert(sparkles_render_direct(&s,a,SPARKLES_PIXELS));
- sparkles_advance(&s,.3f,.8f,-.8f,1);s.anchor_x=s.touch_x;s.anchor_y=s.touch_y;assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));
- unsigned changed=0;for(int i=0;i<SPARKLES_PIXELS;i++){changed+=a[i]!=b[i];}assert(changed>100);
- printf("touch/sun changes %u pixels\n",changed);
- for(int i=0;i<200;i++){sparkles_advance(&s,.1f,0,0,0);}assert(s.strength<.001f);
- s=(sparkles_state){.time=.5f};assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));changed=0;for(int i=0;i<SPARKLES_PIXELS;i++){changed+=a[i]!=b[i];}assert(changed>1000);
- printf("0.5s changes %u pixels; release PASS\n",changed);
+ puts("both styles move, take a finger and come back to rest: PASS");
  return 0;
 }

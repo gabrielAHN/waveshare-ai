@@ -1,6 +1,5 @@
-/* Open sessions on Home and on the Sea style. Home: the Sparkles tile shows the bubbles of the Deep page it
- * opens, one per session, only inside its glass; another tile showing = nothing drawn (and no repaint). Sea and
- * Sea: a soft glow per session in its provider colour, each wandering on its own path. */
+/* Open sessions on Home: the Sparkles tile shows the bubbles of the Deep page it opens, one per session, only inside its
+ * glass; another tile showing = nothing drawn (and no repaint). Full rosters never write outside the frame. */
 #include <assert.h>
 #include <stdio.h>
 #include "home_render.h"
@@ -15,7 +14,7 @@ static home_ui busy(int tile,int drag,float t,uint8_t level){
   LIVE_PROVIDER_OPENROUTER,LIVE_PROVIDER_ANTHROPIC},.valid=true,.received_us=100,.flags=LIVE_FLAG_MEASURED,.level=level};
  return s;
 }
-static void settle(home_ui*s){for(int k=0;k<90;k++){s->input.scene.time+=.066f;home_live_overlay(s,p);}}
+static void settle(home_ui*s){for(int k=0;k<90;k++){s->input.scene.time+=.066f;home_tile_bubbles(s,p);}}
 /* Home: every changed pixel lies inside the Sparkles glass, wherever the tile is during a swipe and however large
  * its icon is, over many frames. */
 static void confined_to_tile(void){
@@ -23,7 +22,7 @@ static void confined_to_tile(void){
  unsigned total=0;
  home_ui w=busy(0,0,1.f,2);settle(&w);float t=w.input.scene.time;
  for(unsigned d=0;d<sizeof drags/sizeof*drags;d++)for(int f=0;f<60;f++){
-  t+=.066f;home_ui s=busy(0,drags[d],t,2);s.tile_pop=drags[d]?0:pops[f%3];fill();home_live_overlay(&s,p);
+  t+=.066f;home_ui s=busy(0,drags[d],t,2);s.tile_pop=drags[d]?0:pops[f%3];fill();home_tile_bubbles(&s,p);
   home_icon_pose q=home_icon_pose_at(drags[d],s.tile_pop);
   for(int y=0;y<448;y++)for(int x=0;x<368;x++){
    if(p[y*368+x]==SENTINEL)continue;total++;
@@ -33,7 +32,7 @@ static void confined_to_tile(void){
  assert(total>0);
  /* Ask/Sensor/Settings tile showing (no swipe): nothing drawn, and no forced repaint. */
  for(int k=1;k<HOME_TILES;k++){
-  home_ui a=busy(k,0,t,5),b=busy(k,0,t+.5f,5);fill();home_live_overlay(&a,p);assert(changed()==0);
+  home_ui a=busy(k,0,t,5),b=busy(k,0,t+.5f,5);fill();home_tile_bubbles(&a,p);assert(changed()==0);
   assert(home_visual_equal(&a,&b));
  }
  /* Sparkles tile showing: the bubbles rise, so the page repaints. */
@@ -44,14 +43,14 @@ static void same_bubbles(void){
  for(unsigned n=0;n<=4;n+=2){
   home_ui s=busy(0,0,40.f+n*20,2);s.live.count=(uint16_t)n;s.live.idle[1]=true;settle(&s);
   unsigned open=0;for(unsigned i=0;i<sp_deep_n;i++)open+=sp_deep_b[i].gone<0;
-  assert(open==n);fill();home_live_overlay(&s,p);assert(n?changed()>0:changed()==0);
+  assert(open==n);fill();home_tile_bubbles(&s,p);assert(n?changed()>0:changed()==0);
   if(!n)continue;
   float x[4],y[4];for(unsigned i=0;i<n;i++){x[i]=sp_deep_b[i].x;y[i]=sp_deep_b[i].y;}
   s.page=SPARKLES;home_sparkle_entry(&s);s.input.scene.time+=.033f;static uint16_t page[SPARKLES_PIXELS];assert(home_render(&s,page,SPARKLES_PIXELS));
   for(unsigned i=0;i<n;i++)assert(sp_deep_b[i].gone<0&&fabsf(sp_deep_b[i].x-x[i])<6&&fabsf(sp_deep_b[i].y-y[i])<6);
  }
  /* the session switch off: no bubbles on the tile either */
- home_ui s=busy(0,0,200.f,2);s.session_off=true;fill();home_live_overlay(&s,p);assert(changed()==0);
+ home_ui s=busy(0,0,200.f,2);s.session_off=true;fill();home_tile_bubbles(&s,p);assert(changed()==0);
 }
 /* Battery: once the last bubble has popped Home is still again, however the sessions went away. */
 static int repaints(home_ui*s,int n){
@@ -93,46 +92,25 @@ static void still_again(void){
   repaints(&s,20);assert(repaints(&s,200)==0&&sp_deep_n==0);
  }
 }
-/* Each session wanders on its own path around the page (not a fixed dot with a 3 px wobble). */
-static void wanders_per_session(void){
- home_ui s=busy(0,0,0,2);s.page=SPARKLES;
- float lo[4][2],hi[4][2];home_point pt[LIVE_MAX];
- for(int i=0;i<4;i++){lo[i][0]=lo[i][1]=1e9f;hi[i][0]=hi[i][1]=-1e9f;}
- for(int f=0;f<400;f++){
-  s.input.scene.time=f*.1f;home_live_glow_layout(&s,pt);
-  for(int i=0;i<4;i++){
-   lo[i][0]=fminf(lo[i][0],pt[i].x);hi[i][0]=fmaxf(hi[i][0],pt[i].x);
-   lo[i][1]=fminf(lo[i][1],pt[i].y);hi[i][1]=fmaxf(hi[i][1],pt[i].y);
-   assert(pt[i].x>=0&&pt[i].x<368&&pt[i].y>=0&&pt[i].y<448);
-  }
+/* A full roster, whatever its ids look like: canaries either side of the frame, nothing on Settings, and once the feed is
+ * stale the bubbles pop and are gone. */
+static void full_roster(void){
+ uint16_t*allocation=calloc(SPARKLES_PIXELS+2,sizeof*allocation);assert(allocation);uint16_t*o=allocation+1;allocation[0]=allocation[SPARKLES_PIXELS+1]=0xbeef;
+ for(unsigned kind=0;kind<3;kind++){
+  home_ui s=busy(0,0,3.f+kind*50,2);s.live.count=LIVE_MAX;
+  for(unsigned i=0;i<LIVE_MAX;i++)s.live.ids[i]=kind==0?(uint64_t)i+1:kind==1?((uint64_t)i+1)<<32:UINT64_MAX-LIVE_MAX+1+i;
+  for(int k=0;k<60;k++){s.input.scene.time+=.066f;memset(o,0,SPARKLES_PIXELS*sizeof*o);home_tile_bubbles(&s,o);}   /* they need a few frames to rise into view */
+  unsigned lit=0;for(int i=0;i<SPARKLES_PIXELS;i++)lit+=o[i]!=0;
+  assert(lit>0);
+  s.page=SETTINGS;memset(o,0,SPARKLES_PIXELS*sizeof*o);home_tile_bubbles(&s,o);for(int i=0;i<SPARKLES_PIXELS;i++)assert(o[i]==0);
+  s.page=HOME;s.live_now_us=100+LIVE_TTL_US;
+  for(int k=0;k<12;k++){s.input.scene.time+=.066f;memset(o,0,SPARKLES_PIXELS*sizeof*o);home_tile_bubbles(&s,o);}
+  for(int i=0;i<SPARKLES_PIXELS;i++)assert(o[i]==0);
+  assert(allocation[0]==0xbeef&&allocation[SPARKLES_PIXELS+1]==0xbeef);
  }
- for(int i=0;i<4;i++){
-  printf("session %d roams %.0f x %.0f px\n",i,hi[i][0]-lo[i][0],hi[i][1]-lo[i][1]);
-  assert(hi[i][0]-lo[i][0]>=180&&hi[i][1]-lo[i][1]>=180);   /* covers most of the page */
- }
- /* Different sessions are on different paths at the same moment; the same roster is deterministic. */
- s.input.scene.time=7.3f;home_live_glow_layout(&s,pt);home_point again[LIVE_MAX];home_live_glow_layout(&s,again);
- assert(!memcmp(pt,again,4*sizeof*pt));
- for(int i=0;i<4;i++)for(int j=0;j<i;j++)assert(fabsf(pt[i].x-pt[j].x)+fabsf(pt[i].y-pt[j].y)>1.f);
-}
-/* Soft glow in the provider colour: many graded pixels (not a flat disc), and the lit pixels' hue
- * follows the provider (Anthropic coral: red-dominant; Codex green-dominant; OpenRouter blue > green). */
-static void provider_glow(void){
- const uint8_t prov[]={LIVE_PROVIDER_ANTHROPIC,LIVE_PROVIDER_OPENAI_CODEX,LIVE_PROVIDER_OPENROUTER};
- for(unsigned k=0;k<3;k++){
-  home_ui s={.page=SPARKLES,.live_now_us=100};s.input.scene.time=2.f;
-  s.live=(live_state){.count=1,.ids={77},.providers={prov[k]},.valid=true,.received_us=100,.flags=LIVE_FLAG_MEASURED,.level=3};
-  memset(p,0,sizeof p);home_live_overlay(&s,p);
-  double r=0,g=0,b=0;unsigned lit=0,shades=0;static uint8_t seen[65536];memset(seen,0,sizeof seen);
-  for(int i=0;i<SPARKLES_PIXELS;i++)if(p[i]){lit++;r+=(p[i]>>11)*8;g+=((p[i]>>5)&63)*4;b+=(p[i]&31)*8;if(!seen[p[i]]){seen[p[i]]=1;shades++;}}
-  printf("provider %u: lit %u shades %u avg rgb %.0f %.0f %.0f\n",prov[k],lit,shades,r/lit,g/lit,b/lit);
-  assert(lit>=300&&shades>=12);
-  if(k==0)assert(r>g&&r>b);
-  if(k==1)assert(g>r&&g>b);
-  if(k==2)assert(b>g&&r>g);
- }
+ free(allocation);
 }
 int main(void){
- confined_to_tile();same_bubbles();still_again();clock_keeps_pace();press_is_seen();wanders_per_session();provider_glow();
- puts("Sessions: the tile shows the Deep page's bubbles, only inside its glass; glows wander per session in the provider colour: PASS");
+ confined_to_tile();same_bubbles();still_again();clock_keeps_pace();press_is_seen();full_roster();
+ puts("Sessions: the tile shows the Deep page's bubbles, only inside its glass, still again without them; full rosters stay in the frame: PASS");
 }

@@ -1,7 +1,7 @@
 /* What drives the Sparkles: Hermes sessions (default) / Home Assistant / Off (sparkle_source.h, home_ui.h).
  * Default, tap order, the stored byte (unknown values), the readings -> live view conversion and its levels, the 45 s
- * hold (no flicker between two 10 s polls), no mixing of the two sources, polling rules, and that bubbles, glows
- * and sparkle density follow the chosen source on Home and on the Sparkles page in every style. Default host build
+ * hold (no flicker between two 10 s polls), no mixing of the two sources, polling rules, and that bubbles and
+ * sparkles follow the chosen source on Home and on the Sparkles page in every style. Default host build
  * (both providers, every tile on). */
 #include <assert.h>
 #include <stdio.h>
@@ -102,7 +102,7 @@ static void expect(const int q[SENSORS_COUNT], unsigned count, unsigned idle, un
 }
 static void conversion(void) {
   const int good[6] = {SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD};
-  expect(good, 6, 6, 0);                                            /* all good: six idle glows, calm */
+  expect(good, 6, 6, 0);                                            /* all good: six idle ones */
   const int none[6] = {-1, -1, -1, -1, -1, -1};
   expect(none, 0, 0, 0);                                            /* fresh but nothing known: no entries */
   const int one_med[6] = {SQ_GOOD, SQ_MEDIUM, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD};
@@ -146,12 +146,12 @@ static void freshness(void) {
   for (int64_t d = 0; d <= SENSORS_FRESH_US; d += S1 / 2) {
     s.live_now_us = at + d;
     home_sparkle_view(&s, s.live_now_us);
-    assert(live_fresh(&s.live, s.live_now_us) && home_live_points(&s) == 6 && home_live_density(&s) == 1 + 4);
+    assert(live_fresh(&s.live, s.live_now_us) && home_live_points(&s) == 6);
   }
   assert(SENSORS_FRESH_US > 4 * SENSORS_POLL_US && SENSORS_FRESH_US > LIVE_TTL_US);
   s.live_now_us = at + SENSORS_FRESH_US + 1;
   home_sparkle_view(&s, s.live_now_us);
-  assert(!s.live.valid && s.live.count == 0 && home_live_points(&s) == 0 && home_live_density(&s) == 0);   /* stale: calm water */
+  assert(!s.live.valid && s.live.count == 0 && home_live_points(&s) == 0);   /* stale: calm water */
   /* a later poll that failed keeps the last good reading until it is 45 s old; a newer one replaces it */
   readings(&s, mixed, at);
   s.sensors.fails = 3;
@@ -168,7 +168,7 @@ static void freshness(void) {
     f = s;
     f.sensors.data.state = (uint8_t)st;
     home_sparkle_view(&f, f.live_now_us);
-    assert(!f.live.valid && !home_live_points(&f) && home_live_density(&f) == 0);
+    assert(!f.live.valid && !home_live_points(&f));
   }
   f = s;
   memset(&f.sensors, 0, sizeof f.sensors);
@@ -199,26 +199,26 @@ static void no_mixing(void) {
     assert(live_decode(&h.live, w, sizeof w, h.live_now_us - S1));
     readings(&h, mixed, h.live_now_us - S1);
     home_sparkle_view(&h, h.live_now_us);
-    assert(home_live_points(&h) == 1 && h.live.ids[0] == 9 && home_live_density(&h) == 6);
+    assert(home_live_points(&h) == 1 && h.live.ids[0] == 9);
     memset(&h.live, 0, sizeof h.live);
     home_sparkle_view(&h, h.live_now_us);
-    assert(home_live_points(&h) == 0 && home_live_density(&h) == 0);                 /* sensors do not make sessions */
+    assert(home_live_points(&h) == 0);                 /* sensors do not make sessions */
     /* Home Assistant: a Hermes roster that arrives late is never shown, with or without readings */
     home_ui a = board(page, SPARKLE_HA);
     assert(live_decode(&a.live, w, sizeof w, a.live_now_us - S1));
     home_sparkle_view(&a, a.live_now_us);
-    assert(home_live_points(&a) == 0 && home_live_density(&a) == 0 && !a.live.valid);
+    assert(home_live_points(&a) == 0 && !a.live.valid);
     assert(live_decode(&a.live, w, sizeof w, a.live_now_us - S1));
     readings(&a, mixed, a.live_now_us - S1);
     home_sparkle_view(&a, a.live_now_us);
-    assert(home_live_points(&a) == 5 && home_live_density(&a) == 1 + 4);
+    assert(home_live_points(&a) == 5);
     for (unsigned i = 0; i < a.live.count; i++) assert(a.live.ids[i] != 9 && a.live.ids[i] <= SENSORS_COUNT);
     /* Off: neither */
     home_ui o = board(page, SPARKLE_OFF);
     assert(live_decode(&o.live, w, sizeof w, o.live_now_us - S1));
     readings(&o, mixed, o.live_now_us - S1);
     home_sparkle_view(&o, o.live_now_us);
-    assert(home_live_points(&o) == 0 && home_live_density(&o) == 0);
+    assert(home_live_points(&o) == 0);
     /* Switching clears at once, whichever way */
     home_ui c = board(page, SPARKLE_HERMES);
     assert(live_decode(&c.live, w, sizeof w, c.live_now_us - S1));
@@ -272,18 +272,20 @@ static unsigned diff(const uint16_t *a, const uint16_t *b) {
   for (int i = 0; i < SPARKLES_PIXELS; i++) n += a[i] != b[i];
   return n;
 }
-/* The Deep style keeps its bubbles, clock and mist between frames: start both sides from the same place. */
-static void deep_reset(void) {
+/* A style keeps its bubbles or sparkles, clock and water between frames: start both sides from the same place. */
+static void style_reset(void) {
   sp_deep_n = 0;
   sp_deep_time = -1;
   sp_deep_water_time = -1;
+  sp_sea_n = 0;
+  sp_sea_time = -1;
 }
 static void drawing(void) {
   const int mixed[6] = {SQ_GOOD, SQ_MEDIUM, SQ_GOOD, SQ_GOOD, SQ_BAD, SQ_GOOD};
   const int calm[6] = {SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD};
   const int *sets[2] = {mixed, calm};
   /* Sparkles page, every style: a Home Assistant board draws EXACTLY what a Hermes board draws for the same entries
-   * (glows in Sea, bubbles in Deep, the sparkle density of the level); and differs from no data. */
+   * (sparkles in Sea, bubbles in Deep); and differs from no data. */
   for (int style = 0; style < SP_STYLES; style++)
     for (int k = 0; k < 2; k++) {
       home_ui ha = board(SPARKLES, SPARKLE_HA), he = board(SPARKLES, SPARKLE_HERMES), none = board(SPARKLES, SPARKLE_HA);
@@ -294,31 +296,21 @@ static void drawing(void) {
       assert(ha.live.valid && ha.live.count == 6);
       he.live = same_roster(&ha.live);
       he.live.received_us = he.live_now_us;
-      assert(home_live_points(&ha) == 6 && home_live_points(&he) == 6 && home_live_density(&ha) == home_live_density(&he));
-      assert(home_live_density(&ha) == (k ? 0 : 5));
+      assert(home_live_points(&ha) == 6 && home_live_points(&he) == 6);
       /* each render twice, in the same order, so a style's own state (water, bubbles) is the same on both sides */
-      deep_reset();
+      style_reset();
       assert(home_render(&ha, pa, SPARKLES_PIXELS));
-      unsigned ha_energy = 0;
-      for (int i = 0; i < SP_MASK_PIXELS; i++) ha_energy += sp_mask[i];
-      deep_reset();
+      style_reset();
       assert(home_render(&he, pb, SPARKLES_PIXELS));
-      unsigned he_energy = 0;
-      for (int i = 0; i < SP_MASK_PIXELS; i++) he_energy += sp_mask[i];
-      assert(diff(pa, pb) == 0 && ha_energy == he_energy);
+      assert(diff(pa, pb) == 0);
       /* and it is not the page without entries (stale readings): the entries are drawn */
       none.live_now_us = ha.live_now_us;
       readings(&none, sets[k], none.live_now_us - 60 * S1);
       home_sparkle_view(&none, none.live_now_us);
       assert(!none.live.valid);
-      deep_reset();
+      style_reset();
       assert(home_render(&none, pb, SPARKLES_PIXELS));
       assert(diff(pa, pb) > 100);
-      if (!k && style != SP_DEEP) {   /* working entries raise the sparkle density of the Sea field */
-        unsigned none_energy = 0;
-        for (int i = 0; i < SP_MASK_PIXELS; i++) none_energy += sp_mask[i];
-        assert(ha_energy > none_energy);
-      }
     }
   /* Home: the Sparkles tile's bubbles follow the source (the tile shows, the strip at rest). Same frames, same pictures. */
   static uint16_t pic[3][SPARKLES_PIXELS];
@@ -337,7 +329,7 @@ static void drawing(void) {
     assert(home_live_points(&ha) == 6 && home_live_points(&he) == 6 && home_live_points(&off) == 0 && home_live_points(&none) == 0);
     home_ui *who[3] = {&ha, &he, &off};
     for (int j = 0; j < 3; j++) {
-      deep_reset();
+      style_reset();
       for (int f = 0; f < 80; f++) {   /* the bubbles rise and settle */
         who[j]->input.scene.time = 30.f + .066f * (float)f;
         assert(home_render(who[j], pic[j], SPARKLES_PIXELS));
@@ -345,7 +337,7 @@ static void drawing(void) {
     }
     assert(diff(pic[0], pic[1]) == 0);    /* Home Assistant = the same roster from Hermes, drawn alike */
     assert(diff(pic[0], pic[2]) > 100);   /* and not the tile of a board with the Sparkles Off */
-    deep_reset();
+    style_reset();
     for (int f = 0; f < 80; f++) {
       none.input.scene.time = 30.f + .066f * (float)f;
       assert(home_render(&none, pic[2], SPARKLES_PIXELS));

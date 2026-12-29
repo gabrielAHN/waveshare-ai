@@ -44,79 +44,13 @@ static inline void home_art(uint16_t*p,int x,int y,int w,int h,const uint16_t*ar
   if(right>left)memcpy(p+py*368+left,art+yy*w+left-x,(size_t)(right-left)*sizeof *p);
  }
 }
-typedef struct {float x,y;} home_point;
+/* The open sessions that Sparkles shows, one bubble or sparkle each: large while it works, small while it is idle. None
+ * when the feed is stale, and none with Settings > Sound > Sparkles on Off: then only the water moves. Home Assistant
+ * fills the same live view from the sensor readings (home_sparkle_view), so everything below draws it unchanged. */
 static inline unsigned home_live_points(const home_ui*s){return WAVESHARE_AI_PLUGIN_SPARKLES&&(s->page==HOME||s->page==SPARKLES)&&!s->session_off&&live_fresh(&s->live,s->live_now_us)?s->live.count:0;}
-/* Session sparkle (user, 2026-10-07: "A glow for every open session, brighter and busier while one is
- * working"). Every OPEN Hermes session gets a glow (home_live_points; the bridge lists them all in
- * WLS4). The ambient field follows the WORKING ones: their smoothed token throughput is level 0..5
- * (DensityTracker); density = 1 + level while one works, so an active session always glints and more
- * tokens/min => denser, brighter sparkle. Nobody working or a stale feed => 0 (calm, idle glows stay).
- * The Settings choice Off unlinks Sparkles from Hermes (its own calm animation, no glows); Home Assistant fills the same
- * live view from the sensor readings (home_sparkle_view), so every place below draws it unchanged. */
-static inline bool home_live_usage_pending(const home_ui*s){(void)s;return false;}
-static inline int home_live_density(const home_ui*s){
- if(s->session_off||!live_active(&s->live,s->live_now_us))return 0;
- unsigned level=s->live.level>LIVE_LEVELS-1?LIVE_LEVELS-1:s->live.level;
- return 1+(int)level;
-}
-/* Mix all 64 ID bits before assigning slots; never XOR-fold the halves. */
-static inline uint64_t home_live_seed(uint64_t id){
- id=(id^(id>>30))*UINT64_C(0xbf58476d1ce4e5b9);
- id=(id^(id>>27))*UINT64_C(0x94d049bb133111eb);
- return id^(id>>31);
-}
-static inline uint16_t home_live_provider_color(uint8_t provider){
- switch(provider){
-  case LIVE_PROVIDER_ANTHROPIC:return sp_pack_lcd(217,119,87);
-  case LIVE_PROVIDER_OPENAI_CODEX:return sp_pack_lcd(28,145,105);
-  case LIVE_PROVIDER_OPENROUTER:return sp_pack_lcd(126,92,190);
-  default:return sp_pack_lcd(128,128,128);
- }
-}
-/* Open sessions on Home: the Sparkles tile shows the same bubbles as the Deep page it opens, one per session, only
- * inside its glass (home_tile_bubbles). On the Sea style of the Sparkles page every session is a soft
- * glow in its provider colour that wanders the whole screen on its own smooth path (two sine terms per axis,
- * frequencies and phases from its id); its size follows the RANGE OF USE (the live token level 0..5, bridge
- * DensityTracker, 60 s window) and its core twinkles with a small four-point star. */
 static inline bool home_live_tile_visible(const home_ui*s){
  int tile=home_tile_index(SPARKLES);if(tile<0)return false;
  int x=(tile-s->tile)*368+s->drag_offset;return s->page!=HOME||(x>-368&&x<368);
-}
-typedef struct {float fx,fy,px,py;} home_glow_path;
-static inline home_glow_path home_live_path(uint64_t id){
- uint64_t seed=home_live_seed(id);
- /* 0.28..0.62 rad/s per axis: each glow crosses the tile every ~5-11 s, each on its own path */
- return (home_glow_path){.28f+.34f*sp_random((uint32_t)seed),.28f+.34f*sp_random((uint32_t)(seed>>21)),
-  6.2831853f*sp_random((uint32_t)(seed>>32)),6.2831853f*sp_random((uint32_t)(seed>>43))};
-}
-static inline void home_live_glow_layout(const home_ui*s,home_point points[LIVE_MAX]){
- unsigned count=s->live.count>LIVE_MAX?LIVE_MAX:s->live.count;
- float ax=368*.5f-26.f,ay=448*.5f-26.f,t=s->input.scene.time;
- for(unsigned i=0;i<count;i++){
-  home_glow_path g=home_live_path(s->live.ids[i]);
-  float ux=.74f*sinf(t*g.fx+g.px)+.26f*sinf(t*g.fx*2.3f+g.py*1.7f);
-  float uy=.74f*sinf(t*g.fy+g.py)+.26f*sinf(t*g.fy*1.9f+g.px*1.3f);
-  points[i]=(home_point){184.f+ux*ax,224.f+uy*ay};
- }
-}
-static inline uint16_t home_live_light(uint16_t c){return sp_blend565(c,sp_pack_lcd(255,255,246),110);}
-/* One glow: alpha peak*(1-d^2/R^2)^2 (no sqrt, no hard edge). */
-static inline void home_live_glow(uint16_t*p,int cx,int cy,int R,uint16_t col,unsigned peak){
- int R2=R*R,ya=cy-R<0?0:cy-R,yb=cy+R>448?448:cy+R,xa=cx-R<0?0:cx-R,xb=cx+R>368?368:cx+R;
- for(int y=ya;y<yb;y++){int dy=y-cy;uint16_t*row=p+y*368;
-  for(int x=xa;x<xb;x++){int dx=x-cx,d2=dx*dx+dy*dy;if(d2>=R2)continue;
-   unsigned f=(unsigned)((R2-d2)*255/R2),a=peak*f*f/(255u*255u);
-   if(!a)continue;
-   row[x]=sp_blend565(row[x],col,a>255?255:a);
-  }}
-}
-/* Twinkle: a thin four-point star through the centre, brightest at its middle. */
-static inline void home_live_star(uint16_t*p,int cx,int cy,int len,uint16_t col,unsigned peak){
- for(int k=-len;k<=len;k++){unsigned a=peak*(unsigned)(len-abs(k))/(unsigned)len;if(!a)continue;
-  for(int axis=0;axis<2;axis++){int x=axis?cx:cx+k,y=axis?cy+k:cy;
-   if(x<0||x>=368||y<0||y>=448)continue;
-   p[y*368+x]=sp_blend565(p[y*368+x],col,a);
-  }}
 }
 #define HOME_PILL_Y 346     /* why a tile is not ready, under its icon */
 /* The Sparkles tile's bubbles: the Deep page's own list and shapes (sparkles_deep.h), the page's area laid over the
@@ -124,7 +58,7 @@ static inline void home_live_star(uint16_t*p,int cx,int cy,int len,uint16_t col,
 #define HOME_BUBBLE_SCALE (1.2f*HI_BODY/368.f)   /* a little larger than the page's scale: it is a small picture */
 static bool home_tile_glass(int x,int y,const void*pose){return home_icon_inside(x,y,pose);}
 static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
- unsigned count=home_live_points(s);if((!count&&!sp_deep_n)||!home_live_tile_visible(s))return;   /* the last one still pops */
+ unsigned count=home_live_points(s);if(s->page!=HOME||(!count&&!sp_deep_n)||!home_live_tile_visible(s))return;   /* the last one still pops */
  int tile=home_tile_index(SPARKLES);
  home_icon_pose q=home_icon_pose_at((tile-s->tile)*368+s->drag_offset,tile==s->tile?s->tile_pop:0.f);
  float now=s->input.scene.time,crowd=sp_deep_crowd(count),k=(float)HI_BODY*q.scale,mid=q.cy+(HI_CY-HI_BOX*.5f)*q.scale,dim=1.f-q.fade*(1.f/32.f);
@@ -139,34 +73,6 @@ static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
   sp_deep_put(q.cx+(px*(1.f/368.f)-.5f)*k,mid+(py*(1.f/448.f)-.5f)*k,size,a*dim,&h,q.cx+HI_DEEP_SUN_X*q.scale,mid+HI_DEEP_SUN*q.scale);
  }
  sp_deep_over(p,368,home_tile_glass,&q);   /* only inside the glass */
-}
-static inline void home_live_overlay(const home_ui*s,uint16_t*p){
- if(s->page==HOME){home_tile_bubbles(s,p);return;}
- unsigned count=home_live_points(s);if(!count)return;
- if(count>LIVE_MAX)count=LIVE_MAX;
- home_point points[LIVE_MAX];home_live_glow_layout(s,points);
- int level=s->live.level>LIVE_LEVELS-1?LIVE_LEVELS-1:s->live.level;
- int R=14+4*level;if(count>8)R=R*2/3;              /* many sessions: smaller glows, same total cost */
- float t=s->input.scene.time;
- for(unsigned i=0;i<count;i++){
-  home_glow_path g=home_live_path(s->live.ids[i]);
-  float tw=.5f+.5f*sinf(t*(2.2f+g.fx*9.f)+g.px*3.f);   /* per-session twinkle, 0..1 */
-  uint16_t col=home_live_provider_color(s->live.providers[i]);
-  int cx=(int)points[i].x,cy=(int)points[i].y;
-  if(s->live.idle[i]){  /* open but idle: a smaller, dimmer glow that slowly breathes, no star */
-   int r=count>8?10:15;float br=.5f+.5f*sinf(t*.9f+g.px);
-   home_live_glow(p,cx,cy,r+r/2,col,(unsigned)(110+40*br));
-   home_live_glow(p,cx,cy,r*2/3,col,(unsigned)(170+40*br));
-   home_live_glow(p,cx,cy,r/3,home_live_light(col),(unsigned)(110+60*br));
-   continue;
-  }
-  /* working: wide colour halo, then a smaller brighter body, then a light breathing heart: a glow,
-   * not a disc, sized by the token level, with a twinkling star */
-  home_live_glow(p,cx,cy,R+R/2,col,(unsigned)(120+40*tw));
-  home_live_glow(p,cx,cy,R*2/3,col,255);
-  home_live_glow(p,cx,cy,R/3+(int)(3*tw),home_live_light(col),(unsigned)(150+100*tw));
-  if(tw>.5f)home_live_star(p,cx,cy,R+R/4,home_live_light(col),(unsigned)(255*(tw-.5f)/.5f));
- }
 }
 /* Sparkles swipe style: its name and one position dot per style for SPARKLE_LABEL_S after a swipe. */
 #define SPARKLE_LABEL_S 1.3f
@@ -1159,7 +1065,7 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   return a->motion_id==b->motion_id&&a->slide_page==b->slide_page&&home_cache_key(a)==home_cache_key(b);
  /* A Settings spinner turns: repaint while loading (Wi-Fi joining, sign-in status on its way). */
  if(home_settings_page(a)&&(home_settings_loading(a)||home_settings_loading(b)||home_settings_spins(a)))return false;
- if(a->page==SPARKLES)return false; /* blue water/fader stays gently alive */
+ if(a->page==SPARKLES)return false; /* the water always moves */
  if(a->page==HOME){
   unsigned ac=home_live_points(a),bc=home_live_points(b);
   if(ac!=bc)return false;
@@ -1219,18 +1125,8 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
  #if WAVESHARE_AI_PLUGIN_SPARKLES
  if(s->page==SPARKLES){
   sparkles_state scene=s->input.scene;
-  scene.theme=0; /* retain the requested blue fader */
-  /* Water is independent; fresh working presence animates even while usage
-   * is pending. Touch remains independent of presence and the session toggle. */
-  /* Session sparkle ON: the ambient field follows the Hermes session (calm when none is working).
-   * OFF (user rule 2026-09-29): the animation plays by itself at the calm usage default, not linked
-   * to Hermes at all. */
-  scene.density=s->session_off?0:home_live_density(s);
-  scene.quiet=!s->session_off&&scene.density==0;
-  /* Deep draws every open session as its own bubble, so the per-session glows stay off there. */
   scene.bubble_count=home_live_points(s);scene.bubble_ids=scene.bubble_count?s->live.ids:NULL;scene.bubble_idle=s->live.idle;
   if(!sparkles_render_direct(&scene,p,pixels))return 0;
-  if(scene.style!=SP_DEEP)home_live_overlay(s,p);
   home_sparkle_label(s,p);
   return 1;
  }
@@ -1276,8 +1172,7 @@ static inline int home_render_page(const home_ui*s,uint16_t*p,size_t pixels){
 #undef HOME_FADED
   }
  }
-
- home_live_overlay(s,p);
+ home_tile_bubbles(s,p);
  return 1;
 }
 /* Every page, then the power-off countdown on top of it (power_ui.h; nothing while idle). */

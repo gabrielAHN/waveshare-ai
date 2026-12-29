@@ -24,7 +24,7 @@ static unsigned open_bubbles(void) { unsigned n = 0; for (unsigned i = 0; i < sp
 static uint8_t drawn[SPARKLES_PIXELS];
 static unsigned long mask_sum(void) {
   static uint16_t bare[SPARKLES_PIXELS]; unsigned long sum = 0; int n = sp_deep_sprite_n;
-  sp_deep_sprite_n = 0; sp_deep_compose(bare, SPARKLES_W); sp_deep_sprite_n = n;
+  sp_deep_sprite_n = 0; sp_deep_compose(bare, SPARKLES_W, 256); sp_deep_sprite_n = n;
   for (int i = 0; i < SPARKLES_PIXELS; i++) { drawn[i] = (uint8_t)abs(((px[i] >> 5) & 63) - ((bare[i] >> 5) & 63)); sum += drawn[i]; }
   return sum;
 }
@@ -152,7 +152,7 @@ static void plain_reference(void) {
       sp_deep_put(-50 + 468 * sp_random(k + 4), -50 + 548 * sp_random(k + 5), R, .1f + sp_random(k + 6), &h, SP_DEEP_SUN_X, SP_DEEP_SUN_Y); }
     assert(sp_deep_sprite_n <= SP_DEEP_SPRITES);
     if (n > SP_DEEP_SPRITES) assert(sp_deep_sprite_n == SP_DEEP_SPRITES);      /* full, and not one more */
-    sp_deep_compose(got, SPARKLES_W);
+    sp_deep_compose(got, SPARKLES_W, 256);
     static int order[SP_DEEP_SPRITES]; int m = 0;                       /* drawn from the highest top edge down, then as noted */
     for (int y = 0; y < SPARKLES_H; y++) for (int i = 0; i < sp_deep_sprite_n; i++) if (sp_deep_sprites[i].y0 == y) order[m++] = i;
     assert(m == sp_deep_sprite_n);
@@ -446,7 +446,7 @@ int main(void) {
   s.page = SPARKLES; home_sparkle_entry(&s); assert(s.input.scene.style == SP_DEEP);
   /* No session: water and light only, whatever the finger does. */
   sessions(0, 0); run(1); assert(open_bubbles() == 0 && mask_sum() == 0);
-  assert(!sp_noise && !sp_mask);        /* Deep allocates neither the noise water nor the glint mask of Sea */
+  assert(!sp_sea);        /* Deep does not take the memory of Sea */
   s.input.scene.strength = 1; run(.5f); assert(sp_deep_n == 0 && mask_sum() == 0); s.input.scene.strength = 0;
   /* The sun is at the top centre, the floor is dark. */
   assert(light(184, 56) > light(184, 430) && light(184, 56) > light(20, 430));
