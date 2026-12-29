@@ -127,7 +127,7 @@ typedef struct {
  bool session_off,session_save;unsigned char session_src;
  /* Sparkles swipe style (sparkles.h SP_STYLES): a quick horizontal flick on the Sparkles page picks
   * the next (left) / previous (right) style, wrapping, until you leave the page: every entry starts on
-  * style 0, Sea (SPEC3 Contract S, home_sparkle_entry); never saved. sparkle_open = the page was Sparkles
+  * SP_STYLE_OPEN, Deep (home_sparkle_entry); never saved. sparkle_open = the page was Sparkles
   * at the last check (an entry is its change to true). */
  bool sparkle_open;
  /* Colour theme (Settings > Display, theme.h): theme_mode 0 = light, 1 = dark; accent 0..4 (0 = Orange).
@@ -685,7 +685,7 @@ static inline bool home_settings_has_keyboard(const home_ui*s){(void)s;return fa
 #define SPARKLE_FLICK_PX 80
 #define SPARKLE_FLICK_US 450000
 static inline const char*sparkle_style_name(int style){
- static const char*n[SP_STYLES]={"Sea","Sunset","Deep"};return n[sp_style_clamp(style)];
+ static const char*n[SP_STYLES]={"Sea","Deep"};return n[sp_style_clamp(style)];
 }
 /* Switch to style (wrapping), crossfading from the current one at the scene clock. It lasts until you
  * leave the page; nothing is saved (SPEC3 Contract S). */

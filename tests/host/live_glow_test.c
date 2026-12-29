@@ -1,6 +1,6 @@
-/* Open sessions on Home and on the Sea / Sunset styles. Home: the Sparkles tile shows the bubbles of the Deep page it
+/* Open sessions on Home and on the Sea style. Home: the Sparkles tile shows the bubbles of the Deep page it
  * opens, one per session, only inside its glass; another tile showing = nothing drawn (and no repaint). Sea and
- * Sunset: a soft glow per session in its provider colour, each wandering on its own path. */
+ * Sea: a soft glow per session in its provider colour, each wandering on its own path. */
 #include <assert.h>
 #include <stdio.h>
 #include "home_render.h"

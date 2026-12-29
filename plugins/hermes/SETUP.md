@@ -201,7 +201,7 @@ local state, not continuous userinfo polling; sign out and approve again after g
 ## 6. Verify
 
 - `waveshare-bridge status` and `provider list` show Hermes, the expected tiles and sign-in gateway.
-- An open session creates a Sparkles bubble (a glow in Sea and Sunset); a working one is larger or brighter and
+- An open session creates a Sparkles bubble (a glow in Sea); a working one is larger or brighter and
   increases busy density.
 - Ask can switch profiles, record after the hold, show transcript/reply, stop work and start a new
   chat. This requires a real board check; host renders do not prove microphone or speaker behavior.

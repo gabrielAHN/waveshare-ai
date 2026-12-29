@@ -53,7 +53,7 @@ supervisor (launchd, systemd, a Windows service, an external one). A gateway wit
 it may be an auto-started one that exits when unused, and each request would count as use. Gateways are
 asked every 4 s in the background, and one that stops answering keeps its sessions for 20 s. Token
 counts and provider are only known for sessions of the dashboard process itself, so with gateway
-sessions Sea and Sunset stay at their calmest activity level; Deep shows each session either way.
+sessions Sea stays at its calmest activity level; Deep shows each session either way.
 
 ## Files
 

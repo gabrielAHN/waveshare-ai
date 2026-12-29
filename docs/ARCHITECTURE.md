@@ -49,7 +49,7 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    counters and canonical provider evidence, never message contents or account usage calls.
    IDs become HMAC pseudonyms with the private `board.key` and the fixed domain label defined in
    `live_bridge.py`. Open sessions have a glow; idle ones are softer, working ones brighter with
-   a star. In Sea and Sunset the ambient density follows the
+   a star. In Sea the ambient density follows the
    working sessions' token rate (level 0..5 in the frame); Deep shows one bubble per open session. Unknown provider evidence stays neutral;
    Anthropic, OpenAI Codex and OpenRouter have explicit codes. Stale/failed/empty live evidence
    clears automatic activity; touch sparkles remain independent. Device live freshness is 10 s.

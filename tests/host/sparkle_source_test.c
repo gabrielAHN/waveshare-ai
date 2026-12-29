@@ -284,7 +284,7 @@ static void drawing(void) {
   const int calm[6] = {SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD, SQ_GOOD};
   const int *sets[2] = {mixed, calm};
   /* Sparkles page, every style: a Home Assistant board draws EXACTLY what a Hermes board draws for the same entries
-   * (glows in Sea and Sunset, bubbles in Deep, the sparkle density of the level); and differs from no data. */
+   * (glows in Sea, bubbles in Deep, the sparkle density of the level); and differs from no data. */
   for (int style = 0; style < SP_STYLES; style++)
     for (int k = 0; k < 2; k++) {
       home_ui ha = board(SPARKLES, SPARKLE_HA), he = board(SPARKLES, SPARKLE_HERMES), none = board(SPARKLES, SPARKLE_HA);
@@ -315,7 +315,7 @@ static void drawing(void) {
       deep_reset();
       assert(home_render(&none, pb, SPARKLES_PIXELS));
       assert(diff(pa, pb) > 100);
-      if (!k && style != SP_DEEP) {   /* working entries raise the sparkle density of the Sea / Sunset field */
+      if (!k && style != SP_DEEP) {   /* working entries raise the sparkle density of the Sea field */
         unsigned none_energy = 0;
         for (int i = 0; i < SP_MASK_PIXELS; i++) none_energy += sp_mask[i];
         assert(ha_energy > none_energy);

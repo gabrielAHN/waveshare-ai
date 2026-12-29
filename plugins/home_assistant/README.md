@@ -11,7 +11,7 @@ These are firmware host renders with fictional readings/account state, not photo
 supports temperature, humidity, pressure, PM1, PM2.5 and PM10; unavailable values display `--`.
 
 With the Hermes plugin built too, the readings can drive the Sparkles. In Settings > Sound, tap the Sparkles row
-until it says Home Assistant. Each known reading is one bubble (a glow in Sea and Sunset): small while it is good,
+until it says Home Assistant. Each known reading is one bubble (a glow in Sea): small while it is good,
 large while it is medium or bad. The worse the readings, and the more of them, the busier the sparkles. Without a
 fresh reading (45 s) the water stays calm. The board reads the sensors while Home or Sparkles is on screen.
 

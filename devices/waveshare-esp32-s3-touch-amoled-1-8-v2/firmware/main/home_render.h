@@ -74,7 +74,7 @@ static inline uint16_t home_live_provider_color(uint8_t provider){
  }
 }
 /* Open sessions on Home: the Sparkles tile shows the same bubbles as the Deep page it opens, one per session, only
- * inside its glass (home_tile_bubbles). On the Sea and Sunset styles of the Sparkles page every session is a soft
+ * inside its glass (home_tile_bubbles). On the Sea style of the Sparkles page every session is a soft
  * glow in its provider colour that wanders the whole screen on its own smooth path (two sine terms per axis,
  * frequencies and phases from its id); its size follows the RANGE OF USE (the live token level 0..5, bridge
  * DensityTracker, 60 s window) and its core twinkles with a small four-point star. */

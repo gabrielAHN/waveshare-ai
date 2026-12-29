@@ -513,7 +513,7 @@ int main(void) {
   s.page = SPARKLES; home_sparkle_entry(&s); assert(s.input.scene.style == SP_DEEP);
   /* No session: water and light only, whatever the finger does. */
   sessions(0, 0); run(1); assert(open_bubbles() == 0 && mask_sum() == 0);
-  assert(!sp_noise && !sp_mask);        /* Deep allocates neither the noise water nor the glint mask of Sea and Sunset */
+  assert(!sp_noise && !sp_mask);        /* Deep allocates neither the noise water nor the glint mask of Sea */
   s.input.scene.strength = 1; run(.5f); assert(sp_deep_n == 0 && mask_sum() == 0); s.input.scene.strength = 0;
   /* The sun is at the top centre, the floor is dark. */
   assert(light(184, 56) > light(184, 430) && light(184, 56) > light(20, 430));

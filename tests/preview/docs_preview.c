@@ -88,13 +88,15 @@ int main(int argc,char**argv){
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_HERMES;save(&s,"hermes--settings-hermes");
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_HOME_ASSISTANT;save(&s,"home_assistant--settings-home-assistant");
  /* Plugin pictures: "<plugin>--<name>" frames go directly to plugins/<plugin>/images/. */
- /* Hermes: the Hermes tab signed in, the Sound tab, Sparkles in its Sunset style, Ask (done) in Dark. */
+ /* Hermes: the Hermes tab signed in, the Sound tab, Sparkles in its Deep style, Ask (done) in Dark. */
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_SOUND;save(&s,"hermes--settings-sound");
- memset(&s,0,sizeof s);s.page=SPARKLES;s.input.scene.time=3;s.input.stamp_us=3000000;
- s.input.scene.style=s.input.scene.style_from=1;
- sp_direct_water_time=-1;  /* the water cache still holds the Sea frame above: start it fresh */
- for(int i=0;i<120;i++)direct_sample(&s.input,3010000+i*10000,true,120+i,200);
- save(&s,"hermes--sparkles-sunset");
+ working(&s);s.page=SPARKLES;home_sparkle_entry(&s);
+ s.live=(live_state){.valid=true,.count=5,.idle_count=2,.level=2,.flags=LIVE_FLAG_MEASURED};
+ for(int i=0;i<5;i++){s.live.ids[i]=(uint64_t)(i+1)*0x1234567u+77;s.live.idle[i]=i>2;}
+ {uint16_t*p=malloc(SPARKLES_PIXELS*2);assert(p);   /* 9 s: the bubbles spread out */
+  for(int i=0;i<150;i++){now+=60000;home_sample(&s,now,false,0,0);s.live_now_us=s.live.received_us=now;assert(home_render(&s,p,SPARKLES_PIXELS));}
+  free(p);}
+ save(&s,"hermes--sparkles-deep");
  ask(&s,0);run(&s,1);helper_press(&s.helper,now);
  for(int i=0;i<60;i++){s.helper.level_milli=300+(unsigned)(650*fabsf(sinf(i*.23f)));run(&s,.01f);}
  helper_release(&s.helper,now);run(&s,.3f);

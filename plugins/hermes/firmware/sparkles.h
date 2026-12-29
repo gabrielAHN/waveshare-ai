@@ -198,7 +198,7 @@ static uint8_t *sp_sprites;
 /* Per-variant bounding box of NONZERO sprite texels [x0,x1) x [y0,y1): stamping skips the
  * transparent margin (a small glint uses ~30x30 of its 160x160 cache). Zero texels can never raise
  * the max-blended mask, so the output is bit-identical. */
-static int16_t sp_sprite_bb[11][4];  /* variant 10: paper lantern (Sunset style only) */
+static int16_t sp_sprite_bb[10][4];
 /* Per-sparkle twinkle lifecycle. u is normalized life in [0,1]: an eased
  * fade-in, a brief hold, then an eased fade-out, with a matching grow/shrink
  * scale so each glint emerges small+dim, peaks, then recedes instead of
@@ -216,17 +216,9 @@ static inline void sp_twinkle_env(float u,float*alpha,float*scale){
  * caller documentation/jitter but the baked sprite carries the shape. */
 static inline void sp_glint(int cx,int cy,float radius,float envelope,int species,float angle,float stretch,float scale){
  if(!sp_sprites){
-  sp_sprites=malloc(11*SP_SPRITE*SP_SPRITE);uint8_t*bake=malloc(SP_SPRITE*SP_SPRITE);assert(sp_sprites&&bake);
-  for(int k=0;k<11;k++){
+  sp_sprites=malloc(10*SP_SPRITE*SP_SPRITE);uint8_t*bake=malloc(SP_SPRITE*SP_SPRITE);assert(sp_sprites&&bake);
+  for(int k=0;k<10;k++){
    memset(bake,0,SP_SPRITE*SP_SPRITE);
-   if(k==10){  /* paper lantern: a tall glowing body (lit paper, 26x38 px) inside a wide warm halo (~60 px) */
-    for(int y=0;y<SP_SPRITE;y++)for(int x=0;x<SP_SPRITE;x++){
-     float dx=x-80,dy=y-80,e=dx*dx*(1.f/(13.f*13.f))+dy*dy*(1.f/(19.f*19.f));
-     float body=sp_clamp(1.3f-e,0,1);body=body>1?1:body;body=sp_smooth(body);
-     float halo=.8f*expf(-(dx*dx+dy*dy*.7f)*(1.f/(2*30.f*30.f)));
-     float v=body*.78f+halo;
-     bake[y*SP_SPRITE+x]=(uint8_t)sp_clamp(v*255.f+.5f,0,255);}
-   }else
    sp_glint_build(bake,SP_SPRITE,SP_SPRITE,80,80,k==9?11:25,1,k<8?0:1,-.448799f*(k%4)/3,k<4?1:1.6f);
    for(int y=0;y<SP_SPRITE;y++)for(int x=0;x<SP_SPRITE;x++){
     /* Stretched stars extend beyond the cache square. Feather radially to
@@ -243,7 +235,7 @@ static inline void sp_glint(int cx,int cy,float radius,float envelope,int specie
   }
   free(bake);
  }
- int variant=species==3?10:species==0?(int)(sp_clamp(-angle/.448799f,0,1)*3+.5f)+(stretch>1.3f?4:0):(species==1?9:8);
+ int variant=species==0?(int)(sp_clamp(-angle/.448799f,0,1)*3+.5f)+(stretch>1.3f?4:0):(species==1?9:8);
  unsigned alpha=(unsigned)(sp_clamp(envelope,0,1)*256);
  const uint8_t *sprite=sp_sprites+variant*SP_SPRITE*SP_SPRITE;
  (void)radius;
@@ -390,39 +382,19 @@ static inline uint16_t sp_pack_lcd(unsigned r,unsigned g,unsigned b){return ((r>
 #include "sparkles_deep.h"
 /* ---- Swipe styles (Sparkles page: swipe left = next, right = previous, wrapping; home_ui.h) ----
  * 0 Sea: light blue water with white star glints.
- * 1 Sunset: a dusk sky graded from violet (top) through coral to a golden horizon (bottom), with
- *   glowing paper lanterns that drift UP and sway instead of twinkling in place. Touch is the same
- *   cluster/hold/trail logic as Sea, but each point is a lantern floating up from where it was born.
- * A lantern = a warm halo in the glow colour + a lit-paper core (core colour where the mask is
- * strong). The water field still breathes faintly under Sunset (luminance scaled by gain/8).
- * 2 Deep: the sun seen from under dark water, one bubble per open session (sparkles_deep.h). The page
+ * 1 Deep: the sun seen from under dark water, one bubble per open session (sparkles_deep.h). The page
  *   opens on it (SP_STYLE_OPEN). */
-#define SP_STYLES 3
+#define SP_STYLES 2
 #define SP_STYLE_OPEN SP_DEEP
 #define SP_STYLE_FADE .45f
-#define SP_SUNSET 1
-typedef struct {short base[3],gain[3],glow[3],core[3],edge[3];} sp_palette;
-static const sp_palette sp_palettes[SP_STYLES]={
- {{149,187,201},{8,5,4},{247,246,230},{247,246,230},{242,240,238}},  /* Sea (base formula is exact below) */
- {{226,112,98},{3,2,2},{255,160,64},{255,238,196},{244,232,220}},   /* Sunset: coral mid-sky (graded below) */
- {{18,20,22},{8,8,8},{226,236,242},{255,255,255},{226,236,242}}};   /* Deep: near-black water, white light */
-/* Sunset sky stops (top -> middle -> horizon) at t = y/(H-1) = 0, .55, 1. */
-static const short sp_sunset_sky[3][3]={{70,44,104},{226,112,98},{255,186,104}};
 static inline int sp_style_clamp(int style){return style<0?0:(style>=SP_STYLES?SP_STYLES-1:style);}
 /* Weight (0..256) of the current style against style_from, at wall-clock scene time t. */
 static inline unsigned sp_style_mix(const sparkles_state*s,float t){
  if(s->style==s->style_from)return 256;
  return (unsigned)(sp_smooth((t-s->style_at)/SP_STYLE_FADE)*256);
 }
-static inline void sp_style_rgb(int style,int l,int y,int*r,int*g,int*b){
- if(style<=0||style>=SP_STYLES){*r=149+l;*g=187+l*2/3;*b=201+l/2;return;}
- const sp_palette*p=&sp_palettes[style];
- int t=y*1024/(SPARKLES_H-1),lo=t<563?0:1,f=lo?(t-563)*256/(1024-563):t*256/563;
- const short*a=sp_sunset_sky[lo],*c=sp_sunset_sky[lo+1];
- *r=(a[0]*(256-f)+c[0]*f)/256+l*p->gain[0]/8;*g=(a[1]*(256-f)+c[1]*f)/256+l*p->gain[1]/8;*b=(a[2]*(256-f)+c[2]*f)/256+l*p->gain[2]/8;
-}
 static inline void sp_style_at(int style,int l,int x,int y,int*r,int*g,int*b){
- if(style!=SP_DEEP){sp_style_rgb(style,l,y,r,g,b);return;}
+ if(style!=SP_DEEP){*r=149+l;*g=187+l*2/3;*b=201+l/2;return;}
  int v=sp_deep_light_at(x,y);*r=v*243/255;*g=v*250/255;*b=v;
 }
 /* Water-base keyframe colour at panel pixel x,y (10 bits per channel, as sp_direct_base stores it). */
@@ -433,29 +405,6 @@ static inline uint32_t sp_style_base(const sparkles_state*s,int l,int x,int y,un
  r=r<0?0:(r>1023?1023:r);g=g<0?0:(g>1023?1023:g);b=b<0?0:(b>1023?1023:b);
  return (unsigned)r|((unsigned)g<<10)|((unsigned)b<<20);
 }
-/* One palette colour (0 glow, 1 core, 2 edge) crossfaded from style_from. */
-static inline uint16_t sp_style_color(const sparkles_state*s,int which,unsigned f){
- const sp_palette*pa=&sp_palettes[sp_style_clamp(s->style_from)],*pb=&sp_palettes[sp_style_clamp(s->style)];
- const short*a=which==0?pa->glow:(which==1?pa->core:pa->edge),*b=which==0?pb->glow:(which==1?pb->core:pb->edge);
- unsigned c[3];for(int i=0;i<3;i++)c[i]=(unsigned)((a[i]*(int)(256-f)+b[i]*(int)f)>>8);
- return sp_pack_lcd(c[0],c[1],c[2]);
-}
-/* A Sunset lantern over its life u in [0,1], born at cx,cy: it rises ~96 px, sways side to side,
- * fades in and out gently (no twinkle), flickers softly and shrinks a little as it drifts away. */
-static inline void sp_lantern(uint32_t seed,float u,float cx,float cy,float*x,float*y,float*scale,float*alpha){
- u=sp_clamp(u,0,1);float r=sp_random(seed+5)*6.2831853f;
- *x=cx+9*sinf(u*4.712389f+r);*y=cy+(.35f-u)*96;
- *scale=1.08f-.34f*u;
- *alpha=sp_smooth(u*(1.f/.22f))*(1-sp_smooth((u-.66f)*(1.f/.34f)))*(.86f+.14f*sinf(u*31.f+r*3));
-}
-/* A touch/trail point that floats up for Sunset: the same point, moved by its own life. */
-static inline void sp_float_up(uint32_t seed,float life,float*x,float*y){
- float r=sp_random(seed+9)*6.2831853f;life=sp_clamp(life,0,1);
- /* eases off the finger, then rises steadily (~72 px) with a slow sway, like a released lantern */
- *x+=10*sinf(life*4.712389f+r);*y-=72*life*(.35f+.65f*life);
-}
-#define SP_LANTERN 3
-static inline int sp_style_species(int style,int species){return style==SP_SUNSET?SP_LANTERN:species;}
 /* Native LCD-order output, SPARKLES_W pixels per row. */
 #define SP_DIRECT_BASE_W (SPARKLES_W/4)
 #define SP_DIRECT_BASE_H (SPARKLES_H/4)
@@ -493,16 +442,14 @@ static __attribute__((noinline)) void sp_composite(const sparkles_state*s,uint16
   r=r<0?0:(r>255?255:r);g=g<0?0:(g>255?255:g);b=b<0?0:(b>255?255:b);
   sp_direct_frame[i]=sp_pack_lcd(r,g,b);
  }
- int styled=s->style||s->style_from;
- const uint16_t glint=styled?sp_style_color(s,0,style_f):sp_pack_lcd(247,246,230);
- const uint16_t core=styled?sp_style_color(s,1,style_f):glint;
+ const uint16_t glint=sp_pack_lcd(247,246,230);
  /* out rows are 4-byte aligned (stride and x even, u16 buffer from calloc): one 32-bit store
   * writes both pixels of a 2x2 block row. Plain aligned stores, never memcpy (GCC emitted a call). */
  int aligned=(((uintptr_t)out|(stride*2u))&3u)==0;
  for(int y=0;y<SPARKLES_H;y+=2){const uint8_t*mrow=sp_mask+(y>>1)*SP_MW;uint16_t*o0=out+y*stride,*o1=o0+stride;
  for(int x=0;x<SPARKLES_W;x+=2){
   uint16_t p=sp_direct_frame[(y/4)*SP_DIRECT_BASE_W+x/4];
-  unsigned a=mrow[x>>1];if(a){p=sp_blend565(p,glint,a);if(styled&&a>140)p=sp_blend565(p,core,(a-140)*255/115);}  /* lantern: warm halo, lit-paper core */
+  unsigned a=mrow[x>>1];if(a)p=sp_blend565(p,glint,a);
   /* Full screen on the panel: no printed-paper frame. */
   if(aligned){uint32_t pp=(uint32_t)p|((uint32_t)p<<16);*(uint32_t*)(void*)(o0+x)=pp;*(uint32_t*)(void*)(o1+x)=pp;}
   else{o0[x]=o0[x+1]=o1[x]=o1[x+1]=p;}
@@ -564,8 +511,6 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
     on-window (duration) is kept below its period so a full eased fade-in /
     hold / fade-out lifecycle is visible even at the ~2-3 FPS device budget;
     at higher rates it simply reads as a denser shifting field of glints. */
- /* Sunset: the NEW style's lanterns from the swipe on (the palette crossfades underneath). */
- int style=sp_style_clamp(s->style);
  if(deep){sp_deep_bubbles(s,wall_time);goto composite;}  /* the session bubbles and the finger's fizz: drawn over the mix below */
  sp_deep_time=-1;  /* the next Deep frame starts with every bubble in place */
  float rotation=-6.2831853f/14*(.5f+.5f*sinf(s->time*.3f));
@@ -586,10 +531,7 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
  int ambient_stamps=0;
  for(int cell=0;cell<630;cell++){
   int perm=(cell*257)%630,gx=perm%30,gy=perm/30;
-  /* Sunset lanterns are ~5x the area of a Sea glint: a third of the cap keeps the frame rate at the
-   * busiest level (measured on device: 29 ms of lantern stamping per frame uncapped) and reads as a
-   * sky of lanterns rather than a crowd. */
-  if(ambient_stamps>=(style?(dstep.cap+2)/3:dstep.cap))goto ambient_capped;
+  if(ambient_stamps>=dstep.cap)goto ambient_capped;
   unsigned seed=sp_hash(gx+gy*31+719);float period=1.6f+.8f*sp_random(seed);
   float local=s->time*uspeed+sp_random(seed+1)*period,phase=local-floorf(local/period)*period;
   unsigned cycle=(unsigned)floorf(local/period),pick=sp_hash(seed+cycle*977);
@@ -601,20 +543,12 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
      rather than flashing arbitrary fixed stars. The usage factor udens then
      scales this spawn probability up (busy) or down (sparse). */
   float left=1.f-(float)cx/SPARKLES_W;
-  /* Sunset spreads lanterns evenly (no sun side), fewer of them, each with a long rising life. */
-  float chance=sp_clamp((lum-.20f)*.26f,.012f,.24f)*(style?.62f:.35f+left)*udens;
+  float chance=sp_clamp((lum-.20f)*.26f,.012f,.24f)*(.35f+left)*udens;
   if(sp_random(pick)>chance)continue;
   int species=(pick>>17)%3;float duration=species==0?1.2f:(species==1?.8f:1.5f);
-  if(style)duration=period*.95f;
   if(phase>=duration)continue;
   float alpha_env,scale_env;sp_twinkle_env(phase/duration,&alpha_env,&scale_env);
   float radius=(species==1?11.f:25.f)*( .9f+.2f*sp_random(seed+3));
-  if(style){
-   /* small (species 1, farther away) and large lanterns, each floating up over its life */
-   float px,py,ps,pa,size=species==1?.42f:.62f+.22f*sp_random(seed+4);
-   sp_lantern(pick,phase/duration,(float)cx,(float)cy,&px,&py,&ps,&pa);
-   sp_glint((int)px,(int)py,radius,pa*dstep.alpha,SP_LANTERN,rotation,1,ps*dstep.scale*size);
-  }else
   sp_glint(cx,cy,radius,alpha_env*dstep.alpha,species,rotation,stretch,scale_env*dstep.scale);
   ++ambient_stamps;
  }
@@ -636,21 +570,9 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
    * Hard-capped at SP_HOLD_MAX stamps (see sp_touch_cluster). */
   sp_cluster_glint cluster[SP_HOLD_MAX];
   int count=sp_touch_cluster(s,tx,ty,cluster,SP_HOLD_MAX);
-  if(style==SP_SUNSET){
-   /* The finger holds a lit lantern: it follows the finger, breathes, and its light grows over
-    * the six hold levels (0.6x -> 1.3x); released, it fades with strength. The cluster's small
-    * lanterns keep floating up out of it. */
-   float frac;int level=sp_hold_level(s->hold,&frac);float lv=level+(level<SP_HOLD_LEVELS-1?frac:0);
-   float fx=(s->touch_x+1)*.5f*(SPARKLES_W-1),fy=(s->touch_y+1)*.5f*(SPARKLES_H-1);
-   float breath=sinf(s->time*3.1f);
-   sp_glint((int)fx,(int)(fy-4-3*breath),25,s->strength*(.82f+.12f*breath),SP_LANTERN,0,1,.6f+.14f*lv+.03f*breath);
-  }
   for(int i=0;i<count;i++){
    if(cluster[i].alpha<.01f)continue;
-   int sp=sp_style_species(style,cluster[i].species);
-   float gx=cluster[i].x,gy=cluster[i].y;
-   if(sp==SP_LANTERN)sp_float_up(sp_hash((uint32_t)i*2654435761u+(uint32_t)(gx*7+gy*13)),cluster[i].life,&gx,&gy);
-   sp_glint((int)gx,(int)gy,sp==1?11.f:25.f,cluster[i].alpha,sp,rotation,stretch,cluster[i].scale*(sp==SP_LANTERN?.8f:1));
+   sp_glint((int)cluster[i].x,(int)cluster[i].y,cluster[i].species==1?11.f:25.f,cluster[i].alpha,cluster[i].species,rotation,stretch,cluster[i].scale);
   }
  }
  /* Anchored particles use the input wall clock, not the slowed water clock.
@@ -659,17 +581,8 @@ static inline void sp_render_output(const sparkles_state*s,uint16_t*out,unsigned
   const sp_trail_particle*t=&s->trail[i];float age=wall_time-t->born;
   if(age<0||age>=SP_TRAIL_LIFE)continue;
   float fade=1-age/SP_TRAIL_LIFE;fade=fade*fade*(3-2*fade);
-  unsigned seed=sp_hash(i+7919);int species=sp_style_species(style,(int)(seed%3));
+  unsigned seed=sp_hash(i+7919);int species=(int)(seed%3);
   float jx=(sp_random(seed+1)-.5f)*8,jy=(sp_random(seed+2)-.5f)*12,gx=t->x+jx,gy=t->y+jy;
-  if(species==SP_LANTERN){
-   /* Moving under Sunset: every third trail birth releases a lantern that lifts off the finger's
-    * path, sways and fades as it rises (bigger sprite, so fewer of them: a wake, not a smear). */
-   if((seed>>5)%3)continue;
-   float u=age/SP_TRAIL_LIFE;sp_float_up(seed,u,&gx,&gy);
-   float in=sp_smooth(u*(1.f/.12f)),glow=sp_clamp(in*(1.15f-.55f*u*u),0,1);  /* bright while it lifts, fades late */
-   sp_glint((int)gx,(int)gy,18.f,glow,species,0,1,(.42f+.22f*sp_random(seed+3))*(1.1f-.3f*u));
-   continue;
-  }
   sp_glint((int)gx,(int)gy,species==1?11.f:18.f,fade*.88f,species,rotation,stretch,.55f+.4f*fade);
  }
  composite:

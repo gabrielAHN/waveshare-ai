@@ -21,12 +21,12 @@
  * Memory: 101 KB of tables and 20 KB of bubbles waiting to be drawn are in PSRAM on the board; the light profiles
  * (10 KB), the specks (15 KB) and the sessions (7 KB) are small enough for malloc to put them in internal RAM.
  * Deep allocates neither the glint mask (41 KB), the noise water (64 KB), the sprite cache (281 KB) nor the colour
- * keyframes (124 KB) of Sea and Sunset.
+ * keyframes (124 KB) of Sea.
  * The scene is grey, so a frame is an 8-bit light grid (93x113), smoothly doubled to 2 px cells and mapped through
  * one dithered RGB565 palette. Bubbles are drawn into each panel row at full resolution before it leaves internal
  * RAM (sp_deep_compose), on the 8-bit light and not on RGB565, so their soft parts do not band. The light grid loop
  * is written in Blood (blood/src/sparkles_kernels.blood); the C version below is the reference the host tests run. */
-#define SP_DEEP 2
+#define SP_DEEP 1
 #define SP_DEEP_MAX 128
 #define SP_DEEP_W (SPARKLES_W/4+1)   /* grid corners, so every 2 px cell lies between two of them */
 #define SP_DEEP_H (SPARKLES_H/4+1)

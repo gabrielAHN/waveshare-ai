@@ -10,7 +10,7 @@
  *
  * The accent colours primary buttons, the switch "on" track, the Settings tab indicator, spinners,
  * the Ask listening bars / link highlights and the power-off countdown digit. Not themed: the Sparkles
- * page (its own Sea/Sunset styles), the bot art, provider colours, the QR modules (black on white).
+ * page (its own Sea and Deep styles), the bot art, provider colours, the QR modules (black on white).
  * Sensor status tints keep their hues in both modes (mixed darker for Dark), never the accent.
  *
  * State: home_ui.theme_mode / home_ui.accent, persisted in NVS (namespace home_wifi, key "theme",
