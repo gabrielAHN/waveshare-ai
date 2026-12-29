@@ -30,8 +30,9 @@
 #define SET_TITLE_X 30   /* page titles start clear of the rounded corner (at y 26 the arc leaves x >= 30) and end 4 px before the low power icon (x 286) */
 #define SET_TITLE_W 252  /* = "Home Assistant" (14 characters) in the big font */
 #define SET_TITLE_Y 26
-/* The Sound page's second switch: what it does, in plain words (it was "Session sparkle"). */
-#define SET_SPARKLE_NAME "Hermes sparkles"
+/* The Sound page's Sparkles row: what drives them (Hermes sessions / Home Assistant / Off, sparkle_source.h); a tap
+ * picks the next one and the caption says so. */
+#define SET_SPARKLE_CAPTION "Sparkles - tap to change"
 #define SETTINGS_SWIPE_PX 56
 #define SETTINGS_CANCEL_PX 14
 

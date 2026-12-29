@@ -12,6 +12,7 @@
 #include "settings_ui.h"
 #include "tile_plugins.h"
 #include "sensors_view.h"
+#include "sparkle_source.h"
 #include "battery_estimate.h"
 #include "power_button.h"
 #include "theme.h"
@@ -119,10 +120,11 @@ typedef struct {
  bool settings_gesture_cancel;
  unsigned char menu_top,menu_base;  /* the menu's first visible item; menu_base = where the touch in progress began */
  bool sound_off,sound_save;    /* completion click preference only; playback is owned elsewhere */
- /* 'Session sparkle' Settings toggle. Stored inverted so zero-init = ON
-  * (the product default). session_save asks the low-priority Wi-Fi/NVS
-  * worker to persist; OFF also clears the live roster/level immediately. */
- bool session_off,session_save;
+ /* What drives the Sparkles (Settings > Sound, sparkle_source.h): session_off = Off; else session_src
+  * (SPARKLE_SRC_HERMES / SPARKLE_SRC_HA). Zero-init = Hermes sessions (the product default).
+  * session_save asks the low-priority Wi-Fi/NVS worker to persist; any change also clears the live
+  * roster/level immediately. */
+ bool session_off,session_save;unsigned char session_src;
  /* Sparkles swipe style (sparkles.h SP_STYLES): a quick horizontal flick on the Sparkles page picks
   * the next (left) / previous (right) style, wrapping, until you leave the page: every entry starts on
   * style 0, Sea (SPEC3 Contract S, home_sparkle_entry); never saved. sparkle_open = the page was Sparkles
@@ -150,7 +152,8 @@ typedef struct {
  phone_view phone_ha;
 #endif
  bool signin_shared;  /* a status with PHONE_FLAG_SHARED (8) arrived this boot (RAM only): home_signin_shared */
- /* Sensor page (sensors_view.h): WHS1 from the bridge's /v1/home, polled only while it is open. */
+ /* Sensor page (sensors_view.h): WHS1 from the bridge's /v1/home, polled only while it is open (and, with the Sparkles source
+  * Home Assistant, while Home or the Sparkles page shows: home_sparkle_wants_sensors). */
  sensors_view sensors;
  /* Settings > Battery (battery_estimate.h): written every ~15 s by the battery poll task (direct_main.c). */
  battery_view battery;
@@ -164,10 +167,12 @@ typedef struct {
  *   no host linked      -> "Set up bridge"   (tap: its provider's Settings tab, which pairs the host)
  *   host says signed out-> "Sign in"         (tap: its provider's sign-in QR)  TILE_HERMES_REQUIRED only
  *   live feed gone     -> "Hermes unavailable" (30 s after the first failed poll)  TILE_HERMES_OPTIONAL only
+ *   (with the Home Assistant source the Sparkles tile says the same about Home Assistant instead: "Sign in",
+ *    "Not set up", "Checking sign-in", "Loading sensors", "Sensors unavailable")
  *   provider not on the bridge -> "Not set up" (its sign-in status answered 404; tap: its Settings tab)
  * `blocks` = a tap opens the fix instead of the page: only TILE_HERMES_REQUIRED tiles block. A
  * TILE_HERMES_OPTIONAL tile (Sparkles) keeps its colours and always opens; its line just says what
- * the Hermes part is doing. With "Session sparkle" off it has no Hermes part at all. */
+ * the Hermes part (or the Home Assistant part) is doing. With the Sparkles off it has none at all. */
 typedef enum {TILE_ON,TILE_LOADING,TILE_OFF} tile_state;
 typedef struct {tile_state state;bool blocks;const char*label;} tile_status;
 /* ---- Providers (plugins.h): each one built owns a phone sign-in view and a Settings tab ---- */
@@ -246,12 +251,16 @@ static inline bool home_phone_visible(const home_ui*s,int tab){
  if(tab==SETTINGS_HERMES)return s->page==HELPER||s->page==SETTINGS;
  return s->page==SENSORS||((s->page==SETTINGS)&&(int)s->settings_tab==home_signin_tab(s,SETTINGS_HOME_ASSISTANT));
 }
+/* What drives the Sparkles now. Home Assistant only counts when its plugin is built. */
+static inline sparkle_mode home_sparkle_mode(const home_ui*s){return sparkle_mode_make(s->session_off,s->session_src,WAVESHARE_AI_PLUGIN_HOME_ASSISTANT);}
 static inline tile_status home_tile_status(const home_ui*s,int tile){
  tile_status r={TILE_ON,false,""};
  if(tile<0||tile>=HOME_TILES)return r;
  const tile_plugin*t=&home_tiles[tile];
  if(t->need==TILE_STANDALONE)return r;
- if(t->need==TILE_HERMES_OPTIONAL&&s->session_off)return r;   /* Sparkles without the session link */
+ sparkle_mode sm=home_sparkle_mode(s);
+ if(t->need==TILE_HERMES_OPTIONAL&&sm==SPARKLE_OFF)return r;   /* Sparkles without a source */
+ bool ha_src=t->need==TILE_HERMES_OPTIONAL&&sm==SPARKLE_HA;
  r.blocks=t->need==TILE_HERMES_REQUIRED;
  if(!s->connected){
   if(s->saved||s->hotspot_saved){r.state=TILE_LOADING;r.label="Joining Wi-Fi";}
@@ -260,8 +269,19 @@ static inline tile_status home_tile_status(const home_ui*s,int tile){
  }
  if(s->pair.state<PAIR_ENROLLED_UNPAIRED){r.state=TILE_OFF;r.label="Set up bridge";return r;}
  /* The bridge does not have this tile's provider (404 from its sign-in status). */
- const phone_view*v=home_tab_phone_c(s,home_tile_tab(tile));
+ const phone_view*v=home_tab_phone_c(s,ha_src?SETTINGS_HOME_ASSISTANT:home_tile_tab(tile));
  if(v&&v->absent){r.state=TILE_OFF;r.label="Not set up";return r;}
+ if(ha_src){
+  /* The readings, not the Hermes feed: signed in, then fresh (45 s) readings. Never blocks. A stale reading
+   * with no failed poll yet is a poll on its way (loading); a failed or refused one is unavailable. */
+  if(!v||!v->st.valid){r.state=TILE_LOADING;r.label="Checking sign-in";return r;}
+  if(!phone_signed_in(v)){r.state=TILE_OFF;r.label="Sign in";return r;}
+  if(sensors_fresh(&s->sensors,s->live_now_us?s->live_now_us:s->input.stamp_us)){r.state=TILE_ON;return r;}
+  bool waiting=!s->sensors.attempts||(!s->sensors.fails&&s->sensors.http!=409&&(!s->sensors.data.valid||s->sensors.data.state==SS_OK));
+  if(waiting){r.state=TILE_LOADING;r.label="Loading sensors";}
+  else{r.state=TILE_OFF;r.label="Sensors unavailable";}
+  return r;
+ }
  if(t->need==TILE_HERMES_OPTIONAL){
   /* The live feed only needs the board's own link to the host (no phone sign-in). */
   if(s->pair.live_ok){r.state=TILE_ON;r.blocks=false;return r;}
@@ -373,14 +393,26 @@ static inline bool home_provider_apply(home_ui*s,int tab,const phone_status*st,b
 }
 /* The Hermes provider's status (Ask). */
 static inline bool home_phone_apply(home_ui*s,const phone_status*st,bool polled){return home_provider_apply(s,SETTINGS_HERMES,st,polled);}
-/* Set the toggle (true = reading Hermes sessions ON). Returns whether it
- * changed. OFF drops the live snapshot so markers/level vanish at once; the
- * live worker then stops polling entirely. */
-static inline bool home_set_session(home_ui*s,bool on){
- if(!s->session_off==on)return false;
- s->session_off=!on;s->session_save=true;
- if(!on)memset(&s->live,0,sizeof s->live);
+/* Choose it. Returns whether it changed. Any change drops the live snapshot at once, so a roster or
+ * reading of the other source never shows (the live worker re-checks under the lock) and the live worker
+ * then polls only what the new source needs: Hermes the live feed, Home Assistant the sensors, Off nothing. */
+static inline bool home_set_sparkle(home_ui*s,sparkle_mode m){
+ if(home_sparkle_mode(s)==m)return false;
+ s->session_off=m==SPARKLE_OFF;s->session_src=m==SPARKLE_HA?SPARKLE_SRC_HA:SPARKLE_SRC_HERMES;s->session_save=true;
+ memset(&s->live,0,sizeof s->live);
  return true;
+}
+/* The Home Assistant source's live view (sparkle_source.h), rebuilt from the readings by whoever draws (the
+ * owner, each frame: a reading then holds its 45 s between two polls). Never keeps a Hermes roster. */
+static inline void home_sparkle_view(home_ui*s,int64_t now_us){
+ if(home_sparkle_mode(s)!=SPARKLE_HA)return;
+ memset(&s->live,0,sizeof s->live);
+ if(!home_ha_off(s))sparkle_from_sensors(&s->live,&s->sensors,now_us);
+}
+/* The sensors are read for the Sparkles while they show: Home (the tile exists) or the Sparkles page. */
+static inline bool home_sparkle_wants_sensors(const home_ui*s){
+ return WAVESHARE_AI_PLUGIN_SPARKLES&&WAVESHARE_AI_PLUGIN_HOME_ASSISTANT&&home_sparkle_mode(s)==SPARKLE_HA&&
+  ((s->page==HOME&&home_tile_index(SPARKLES)>=0)||s->page==SPARKLES);
 }
 /* ---- Settings: screen model shared by the renderer, the touch handler and the tests ---- */
 static inline bool home_settings_page(const home_ui*s){return s->page==SETTINGS;}
@@ -510,10 +542,9 @@ static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now
     b.t[b.count-1].toggle=true;b.t[b.count-1].on=!s->sound_off;
 #endif
 #if WAVESHARE_AI_PLUGIN_SPARKLES
-    /* Sparkles follow Hermes sessions through the host: no toggle without Wi-Fi. */
+    /* Sparkles follow Hermes sessions (or Home Assistant) through the host: no choice without Wi-Fi. */
     if(s->connected){
-     settings_add(&b,b.count?SET_ROW2_Y:SET_ROW1_Y,SET_ROW_H,SA_SPARKLE,s->session_off?"Off":"On",SET_SPARKLE_NAME,false);
-     b.t[b.count-1].toggle=true;b.t[b.count-1].on=!s->session_off;
+     settings_add(&b,b.count?SET_ROW2_Y:SET_ROW1_Y,SET_ROW_H,SA_SPARKLE,sparkle_mode_label(home_sparkle_mode(s)),SET_SPARKLE_CAPTION,false);
     }
 #endif
    }else if(s->settings_tab==SETTINGS_BOTS){
@@ -565,7 +596,7 @@ static inline bool home_settings_do(home_ui*s,int action){
    return true;
   case SA_SIGNOUT_NO:if(!v)return false;v->confirm_signout=false;return true;
   case SA_SOUND:s->sound_off=!s->sound_off;s->sound_save=true;return true;
-  case SA_SPARKLE:return home_set_session(s,s->session_off);
+  case SA_SPARKLE:return home_set_sparkle(s,sparkle_mode_next(home_sparkle_mode(s),WAVESHARE_AI_PLUGIN_HOME_ASSISTANT));
   case SA_THEME:s->theme_mode=s->theme_mode==THEME_DARK?THEME_LIGHT:THEME_DARK;s->accent=(uint8_t)theme_accent_clamp(s->accent);s->theme_save=true;return true;
   case SA_ACCENT:s->accent=(uint8_t)((theme_accent_clamp(s->accent)+1)%THEME_ACCENTS);s->theme_mode=(uint8_t)theme_mode_clamp(s->theme_mode);s->theme_save=true;return true;
   case SA_BOT0:case SA_BOT1:case SA_BOT2:{

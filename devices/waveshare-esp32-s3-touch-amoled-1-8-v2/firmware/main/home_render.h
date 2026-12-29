@@ -51,7 +51,8 @@ static inline unsigned home_live_points(const home_ui*s){return WAVESHARE_AI_PLU
  * WLS4). The ambient field follows the WORKING ones: their smoothed token throughput is level 0..5
  * (DensityTracker); density = 1 + level while one works, so an active session always glints and more
  * tokens/min => denser, brighter sparkle. Nobody working or a stale feed => 0 (calm, idle glows stay).
- * The Settings toggle OFF unlinks Sparkles from Hermes (its own calm animation, no glows). */
+ * The Settings choice Off unlinks Sparkles from Hermes (its own calm animation, no glows); Home Assistant fills the same
+ * live view from the sensor readings (home_sparkle_view), so every place below draws it unchanged. */
 static inline bool home_live_usage_pending(const home_ui*s){(void)s;return false;}
 static inline int home_live_density(const home_ui*s){
  if(s->session_off||!live_active(&s->live,s->live_now_us))return 0;
@@ -1180,7 +1181,7 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   sensors_fresh(&a->sensors,a->input.stamp_us)==sensors_fresh(&b->sensors,b->input.stamp_us)&&home_ha_off(a)==home_ha_off(b)&&home_ha_absent(a)==home_ha_absent(b);
  if(!home_settings_page(a))return false;
  /* Settings: everything settings_render reads (never the password: it is not drawn). */
- return b->page==a->page&&home_settings_screen(a)==home_settings_screen(b)&&a->settings_tab==b->settings_tab&&a->sound_off==b->sound_off&&a->session_off==b->session_off&&a->busy==b->busy&&
+ return b->page==a->page&&home_settings_screen(a)==home_settings_screen(b)&&a->settings_tab==b->settings_tab&&a->sound_off==b->sound_off&&home_sparkle_mode(a)==home_sparkle_mode(b)&&a->busy==b->busy&&
   a->saved==b->saved&&a->connected==b->connected&&!strcmp(a->credentials.ssid,b->credentials.ssid)&&
   a->hotspot_saved==b->hotspot_saved&&a->on_hotspot==b->on_hotspot&&!strcmp(a->hotspot_ssid,b->hotspot_ssid)&&!memcmp(a->status,b->status,sizeof a->status)&&
   a->signin_shared==b->signin_shared&&a->menu_top==b->menu_top&&  /* one account row/tab instead of two; the menu's scroll position */

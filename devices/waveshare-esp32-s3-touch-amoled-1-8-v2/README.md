@@ -64,6 +64,7 @@ forgetting is logical deletion, not a physical credential wipe.
 | Swipe sideways on Home, then tap | choose and open a tile |
 | Pull upward from the bottom edge | reveal Home through the centered expanding circle; release near center or flick upward to commit |
 | Sparkles touch/sideways swipe | interact with activity; temporarily change its style (Deep, Sea, Sunset) |
+| Tap the Sparkles row in Settings > Sound | change what drives the Sparkles: Hermes sessions (default), Home Assistant (if built in), Off |
 | Hold Ask, then release | listen, work and show the reply; tap during work to stop |
 | Tap a row in Settings | open that page (Wi-Fi, Display, Sound, Battery, Bots, Hermes, Home Assistant); **Back** returns to the menu |
 | Drag up or down on the Settings menu | scroll the list when the rows do not all fit (the bottom edge still swipes up to Home) |

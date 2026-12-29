@@ -76,16 +76,17 @@ static bool erase_hotspot(void*ctx){
  (void)ctx;if(!storage_ready)return false;
  esp_err_t e=nvs_erase_key(nvs,"hotspot");return (e==ESP_OK||e==ESP_ERR_NVS_NOT_FOUND)&&nvs_commit(nvs)==ESP_OK;
 }
+/* What drives the Sparkles (sparkle_source.h): 0 off, 1 Hermes sessions, 2 Home Assistant. -1 = absent or
+ * -2 = absent, -1 = unreadable (sparkle_mode_decode treats both and any unknown value as Hermes). */
 static int load_session_toggle(void){
  if(!storage_ready)return -1;
  uint8_t v=1;esp_err_t e=nvs_get_u8(nvs,"session",&v);
- if(e==ESP_ERR_NVS_NOT_FOUND)return 2;
- return e==ESP_OK&&v<=1?v:-1;
+ return e==ESP_OK?v:(e==ESP_ERR_NVS_NOT_FOUND?-2:-1);
 }
-static bool save_session_toggle(bool on){
+static bool save_session_toggle(sparkle_mode m){
  if(!storage_ready)return false;
- uint8_t readback=255;
- return nvs_set_u8(nvs,"session",on?1:0)==ESP_OK&&nvs_commit(nvs)==ESP_OK&&nvs_get_u8(nvs,"session",&readback)==ESP_OK&&readback==(on?1:0);
+ uint8_t want=sparkle_mode_encode(m),readback=255;
+ return nvs_set_u8(nvs,"session",want)==ESP_OK&&nvs_commit(nvs)==ESP_OK&&nvs_get_u8(nvs,"session",&readback)==ESP_OK&&readback==want;
 }
 /* UI preference only. Audio playback is intentionally outside this component. Absent => ON. */
 static int load_sound_toggle(void){
@@ -329,13 +330,14 @@ static void wifi_worker(void*arg){
  /* Loaded before Wi-Fi starts, so the live worker (which waits for a link)
   * never polls ahead of a persisted OFF. */
  xSemaphoreTake(lock,portMAX_DELAY);if(wanted){ui->credentials=saved;}ui->saved=wanted;
- ui->hotspot_saved=hotspot;if(hotspot)memcpy(ui->hotspot_ssid,hs.ssid,sizeof ui->hotspot_ssid);if(session_stored==0){ui->session_off=true;memset(&ui->live,0,sizeof ui->live);}if(sound_stored==0)ui->sound_off=true;helper_restore_bot(&ui->helper,bots_restore(bot_stored));memcpy(ui->helper.pref,ask_loaded,sizeof ui->helper.pref);ui->bots_off=bots_off;
+ ui->hotspot_saved=hotspot;if(hotspot)memcpy(ui->hotspot_ssid,hs.ssid,sizeof ui->hotspot_ssid);{sparkle_mode m=sparkle_mode_decode(session_stored,WAVESHARE_AI_PLUGIN_HOME_ASSISTANT);ui->session_off=m==SPARKLE_OFF;ui->session_src=m==SPARKLE_HA?SPARKLE_SRC_HA:SPARKLE_SRC_HERMES;memset(&ui->live,0,sizeof ui->live);}if(sound_stored==0)ui->sound_off=true;helper_restore_bot(&ui->helper,bots_restore(bot_stored));memcpy(ui->helper.pref,ask_loaded,sizeof ui->helper.pref);ui->bots_off=bots_off;
  ui->theme_mode=theme_mode;ui->accent=theme_accent;xSemaphoreGive(lock);
  ESP_LOGI("home_wifi","THEME_LOADED mode=%u accent=%u stored=%s",(unsigned)theme_mode,(unsigned)theme_accent,
   theme_stored==-2?"absent-default-light":(theme_stored<0?"read-error-default-light":(theme_ok?"present":"invalid-default-light")));
  ESP_LOGI("home_wifi","BOT_LOADED index=%d stored=%s",bots_restore(bot_stored),bot_stored==-2?"absent-default-helper":(bot_stored<0||bot_stored>=BOTS_MAX?"read-error-default-helper":"present"));
  {int hidden=0;for(int k=0;k<BOTS_MAX;k++)hidden+=bots_off.id[k][0]!=0;ESP_LOGI("home_wifi","BOTS_HIDDEN_LOADED count=%d stored=%d",hidden,bots_off_ok);}
- ESP_LOGI("home_wifi","SESSION_TOGGLE_LOADED on=%d stored=%s",session_stored!=0,session_stored==2?"absent-default-on":(session_stored<0?"read-error-default-on":"present"));
+ {sparkle_mode m=sparkle_mode_decode(session_stored,WAVESHARE_AI_PLUGIN_HOME_ASSISTANT);
+ ESP_LOGI("home_wifi","SESSION_TOGGLE_LOADED on=%d source=%s stored=%s",m!=SPARKLE_OFF,sparkle_mode_name(m),session_stored==-2?"absent-default-hermes":(session_stored==-1?"read-error-default-hermes":(session_stored>2?"unknown-default-hermes":(session_stored==2&&!WAVESHARE_AI_PLUGIN_HOME_ASSISTANT?"home-assistant-not-built-hermes":"present"))));}
  ESP_LOGI("home_wifi","SOUND_TOGGLE_LOADED on=%d stored=%s",sound_stored!=0,sound_stored==2?"absent-default-on":(sound_stored<0?"read-error-default-on":"present"));
  esp_log_level_set("wifi",ESP_LOG_WARN);
  bool ready=esp_netif_init()==ESP_OK&&esp_event_loop_create_default()==ESP_OK;
@@ -409,9 +411,9 @@ static void wifi_worker(void*arg){
    }
    if(asleep_now){vTaskDelay(pdMS_TO_TICKS(50));continue;}}
   wifi_ps_apply();
-  home_action action;home_credentials request={0};bool session_save,session_on,sound_save,sound_on,bot_save,theme_save,ask_save,bots_save;bots_hidden bots_now;int bot_index;uint8_t theme_v;ask_pref ask_now[BOTS_MAX];
+  home_action action;home_credentials request={0};bool session_save,sound_save,sound_on,bot_save,theme_save,ask_save,bots_save;bots_hidden bots_now;sparkle_mode session_now;int bot_index;uint8_t theme_v;ask_pref ask_now[BOTS_MAX];
   xSemaphoreTake(lock,portMAX_DELAY);action=ui->action;ui->action=HOME_NONE;if(action==HOME_SAVE)request=ui->credentials;
-  session_save=ui->session_save;ui->session_save=false;session_on=!ui->session_off;
+  session_save=ui->session_save;ui->session_save=false;session_now=home_sparkle_mode(ui);
   sound_save=ui->sound_save;ui->sound_save=false;sound_on=!ui->sound_off;
   bots_save=ui->bots_save;ui->bots_save=false;bots_now=ui->bots_off;
   bot_save=ui->helper.bot_save;ui->helper.bot_save=false;bot_index=ui->helper.bot;
@@ -421,7 +423,7 @@ static void wifi_worker(void*arg){
   if(bots_save){bool ok=save_bots_hidden(&bots_now);ESP_LOGI("home_wifi","BOTS_HIDDEN_SAVED ok=%d",ok);}
   if(ask_save){bool ok=save_ask(ask_now);ESP_LOGI("home_wifi","ASK_PREF_SAVED ok=%d",ok);}
   if(bot_save){bool ok=save_bot(bot_index);ESP_LOGI("home_wifi","BOT_SAVED index=%d ok=%d",bot_index,ok);}
-  if(session_save){bool ok=save_session_toggle(session_on);ESP_LOGI("home_wifi","SESSION_TOGGLE_SAVED on=%d ok=%d",session_on,ok);}
+  if(session_save){bool ok=save_session_toggle(session_now);ESP_LOGI("home_wifi","SESSION_TOGGLE_SAVED on=%d source=%s ok=%d",session_now!=SPARKLE_OFF,sparkle_mode_name(session_now),ok);}
   if(sound_save){bool ok=save_sound_toggle(sound_on);ESP_LOGI("home_wifi","SOUND_TOGGLE_SAVED on=%d ok=%d",sound_on,ok);}
   if(action==HOME_SAVE){
    bool ok=storage_ready&&home_store_save(&store,&request);

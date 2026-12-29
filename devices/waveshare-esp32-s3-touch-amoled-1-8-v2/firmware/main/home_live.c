@@ -121,7 +121,8 @@ static bool fetch_models(const pair_record*r,const unsigned char token[32],ask_m
 #if WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
 /* ---- Sensor page: GET /v1/home (WHS1, Home Assistant sensor readings fetched by the bridge through
  * your auth proxy; the bridge holds that machine credential, never the board). Same pinned live slot, only while
- * the Sensor page is visible, never during voice. ---- */
+ * the Sensor page is visible, never during voice. With the Sparkles source Home Assistant it is also read while
+ * Home or the Sparkles page shows (home_sparkle_wants_sensors), at most every 10 s (sparkle_sensors_due). ---- */
 typedef struct {unsigned char data[SENSORS_FRAME_SIZE];size_t length;bool media_ok,overflow;} sensors_body;
 static esp_err_t sensors_event(esp_http_client_event_t*event){
  sensors_body*b=event->user_data;
@@ -154,7 +155,8 @@ static void sensors_service(bool connected,int64_t opened_us){
  xSemaphoreTake(state_lock,portMAX_DELAY);
  /* Only while the Home Assistant provider's sign-in is not known to be off (signed out, refused or not
   * set up on the bridge: the bridge would answer 409 home_auth). */
- bool due=!home_bots_paused(state)&&!home_ha_off(state)&&sensors_poll_due(&state->sensors,state->page==SENSORS,opened_us,now);
+ bool due=!home_bots_paused(state)&&!home_ha_off(state)&&
+  (sensors_poll_due(&state->sensors,state->page==SENSORS,opened_us,now)||(home_sparkle_wants_sensors(state)&&sparkle_sensors_due(&state->sensors,now)));
  if(due){state->bots_busy=true;state->sensors.refresh=false;}
  xSemaphoreGive(state_lock);
  if(!due)return;
@@ -339,10 +341,10 @@ static void models_service(bool connected){
 static void worker(void*unused){
  (void)unused;bool sntp=false;int last_state=-1,last_page=-1;unsigned sequence=0,last_level=255;int64_t bots_opened=0;
  for(;;){
-  bool connected,off,helper_busy;int page;
+  bool connected,off,helper_busy;int page;sparkle_mode mode;
   /* Asleep (power_main.c): no bridge polling at all (live feed, bots, sensors, phone sign-in). */
   if(power_sleeping()){last_state=-1;vTaskDelay(pdMS_TO_TICKS(250));continue;}
-  xSemaphoreTake(state_lock,portMAX_DELAY);connected=state->connected;off=state->session_off;helper_busy=state->page==HELPER||state->helper.net_busy;page=state->page;xSemaphoreGive(state_lock);
+  xSemaphoreTake(state_lock,portMAX_DELAY);connected=state->connected;off=state->session_off;mode=home_sparkle_mode(state);helper_busy=state->page==HELPER||state->helper.net_busy;page=state->page;xSemaphoreGive(state_lock);
   /* Connect-page requests (scan/enroll/forget) run here, so pairing TLS never overlaps live TLS. */
   if(home_pair_service(connected)){last_state=-1;vTaskDelay(pdMS_TO_TICKS(100));continue;}
   /* Ask page: a page change is an 'open' (re-poll unless a poll just finished). Serialized with the
@@ -368,6 +370,9 @@ static void worker(void*unused){
   /* Without the Sparkles plugin nothing draws the live feed: never poll it (phase 7). */
   if(!WAVESHARE_AI_PLUGIN_SPARKLES){phase=7;}
   else if(off){phase=5;home_pair_live_forget();}
+  /* Source Home Assistant: the readings drive the Sparkles (sensors_service above, the owner builds the live view
+   * from them): no live-feed request, no TLS for it, like Off. */
+  else if(mode==SPARKLE_HA){phase=8;home_pair_live_forget();}
   else if(!connected){home_pair_live_forget();}   /* Sparkles tile: "Joining Wi-Fi", then loading again */
   /* Helper page / voice command in flight: no parallel TLS session (internal RAM) and no
    * markers are drawn there anyway. The feed goes stale -> calm, and resumes on leaving. */
@@ -385,10 +390,11 @@ static void worker(void*unused){
    }
   }
   provision_wipe(token,sizeof token);
-  /* Re-check under the lock: a toggle to OFF during a fetch must not let a
-   * late sample resurrect markers/level. */
-  xSemaphoreTake(state_lock,portMAX_DELAY);if(state->session_off){memset(&sample,0,sizeof sample);}state->live=sample;xSemaphoreGive(state_lock);
-  if(phase!=last_state&&(phase==5||last_state==5))ESP_LOGI("home_live","LIVE_POLLING %s note=session-sparkle-toggle",phase==5?"stopped":"resumed");
+  /* Re-check under the lock: a switch to Off or Home Assistant during a fetch must not let a late Hermes
+   * sample resurrect markers/level (and never mix with the readings). */
+  xSemaphoreTake(state_lock,portMAX_DELAY);if(home_sparkle_mode(state)!=SPARKLE_HERMES){memset(&sample,0,sizeof sample);}state->live=sample;xSemaphoreGive(state_lock);
+  bool feed_idle=phase==5||phase==8,was_idle=last_state==5||last_state==8;
+  if(phase!=last_state&&(feed_idle||was_idle))ESP_LOGI("home_live","LIVE_POLLING %s source=%s note=session-sparkle-toggle",feed_idle?"stopped":"resumed",sparkle_mode_name(mode));
   unsigned level=sample.valid?sample.level:255;
   if(phase!=last_state||level!=last_level||(phase==3&&sequence%4==0)){
    ESP_LOGI("home_live","LIVE_SAMPLE phase=%d http=%d valid=%d format=WLS4 count=%u level=%d flags=%u bytes=%u request_us=%lld sequence=%u",phase,status,sample.valid,sample.count,sample.valid?(int)sample.level:-1,sample.flags,sample.valid?(unsigned)(8+sample.count*10):0u,(long long)elapsed,sequence);

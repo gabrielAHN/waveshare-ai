@@ -177,7 +177,7 @@ static void conflicts_sparkles(void) {
 /* What a Settings action changes (the fields home_settings_do writes). */
 static inline bool settings_effect_equal(const home_ui *a, const home_ui *b) {
   bool same = a->page == b->page && a->settings_tab == b->settings_tab && a->sound_off == b->sound_off &&
-              a->session_off == b->session_off && a->theme_mode == b->theme_mode && a->accent == b->accent &&
+              a->session_off == b->session_off && a->session_src == b->session_src && a->session_save == b->session_save && a->theme_mode == b->theme_mode && a->accent == b->accent &&
               a->auto_qr == b->auto_qr && a->pair.want_scan == b->pair.want_scan && a->pair.step == b->pair.step &&
               a->pair.want_cancel == b->pair.want_cancel && a->pair.enroll_requested == b->pair.enroll_requested;
   for (int k = SETTINGS_HERMES; k <= SETTINGS_HOME_ASSISTANT; k++) {

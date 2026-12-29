@@ -48,7 +48,7 @@ static inline void home_menu_value_sound(const home_ui*s,char*o,size_t n){
 #if WAVESHARE_AI_PLUGIN_AI
  snprintf(o,n,"Click %s",s->sound_off?"off":"on");
 #else
- snprintf(o,n,"Sparkles %s",s->session_off?"off":"on");
+ snprintf(o,n,"%s",sparkle_mode_summary(home_sparkle_mode(s)));
 #endif
 }
 static inline void home_menu_value_battery(const home_ui*s,char*o,size_t n){
