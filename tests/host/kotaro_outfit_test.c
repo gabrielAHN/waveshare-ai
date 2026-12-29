@@ -190,7 +190,8 @@ static void hood_and_collar(const bot_grid *g, int look, bool sitting, const cha
   }
 }
 static void clothes(void) {
-  static const bot_mood moods[] = {BOT_IDLE, BOT_LISTEN, BOT_THINK, BOT_WORK, BOT_STOPPING, BOT_HAPPY, BOT_SAD, BOT_STOPPED, BOT_SLEEP, BOT_LOADING};
+  /* (working is a play loop, not a sitting pose: clothes_in_motion checks it) */
+  static const bot_mood moods[] = {BOT_IDLE, BOT_LISTEN, BOT_THINK, BOT_STOPPING, BOT_HAPPY, BOT_SAD, BOT_STOPPED, BOT_SLEEP, BOT_LOADING};
   double min_cover = 1, min_back = 1, min_belly = 1;
   int min_hdx = 99, min_hdy = 99, sleeves_bad = 0, stripe_min = 99, frames = 0;
   for (int look = 0; look < BOT_LOOKS; look++)
@@ -239,7 +240,10 @@ static void clothes_in_motion(void) {
       for (int f = 0; f < 24; f++) {
         bot_pose v[8];
         for (int i = 0; i < 8; i++) pose_at(&v[i], look, BOT_IDLE, f & 1, 1.f + f * .37f, 9.f, mirror);
-        for (int r = 1; r < BOT_RT_N && r <= 5; r++) { v[r - 1].routine = r; v[r - 1].routine_s = bot_routine_len[r] * (f + .5f) / 24.f; }
+        /* his own tricks in the 3/4 art (every trick in every outfit and view: kotaro_tricks_test.c) */
+        static const int own[4] = {BOT_RT_STRETCH, BOT_RT_YAWN, BOT_RT_SCRATCH, BOT_RT_PEE};
+        for (int r = 0; r < 4; r++) { v[r].routine = own[r]; v[r].routine_s = bot_routine_len[own[r]] * (f + .5f) / 24.f; }
+        v[4].mood = BOT_WORK; v[4].mood_t = 9.f;  /* Hermes working: the swat at the point between games */
         v[5].idle_s = BOT_NAP_S + f * .15f;
         v[6].wake_s = f * BOT_WAKE_S / 24.f; v[6].wake_from = 1;
         v[7].mood = BOT_HAPPY; v[7].mood_t = f * .07f; v[7].cheer_s = .01f + f * BOT_CHEER_S / 24.f;
@@ -255,7 +259,7 @@ static void clothes_in_motion(void) {
           frames++;
         }
       }
-  printf("clothes stay on through routines, nap, wake and celebrate: %d frames\n", frames);
+  printf("clothes stay on through his own tricks, nap, wake and celebrate: %d frames\n", frames);
   checked_frames += frames;
 }
 #endif

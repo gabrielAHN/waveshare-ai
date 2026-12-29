@@ -1,10 +1,10 @@
 /* Kotaro's motion on the Ask page (SPEC3 Contract K), through the real poller (home_sample ->
  * helper_tick / helper_touch) and the real pose (helper_bot_pose -> bot_animate -> bot_art_draw):
- *  - idle routines (stretch, yawn, scratch, sniff, chase his tail): one every 6..12 s of calm, a
+ *  - his own tricks (pee, scratch, yawn, stretch, tail, roll-over): one every 5..12 s of calm, a
  *    shuffled order from a PRNG seeded by the clock (deterministic: the same clock gives the same
- *    show), every routine within 100 s, never during listening / thinking / working / a sad or
- *    stopped face / loading / disabled, never while a finger is on the page, after a reply only once
- *    the happy wag has calmed down;
+ *    show), every one within 100 s, never during listening / thinking / working / a sad or stopped
+ *    face / loading / disabled, never while a finger is on the page, after a reply only once the happy
+ *    wag has calmed down (the games while Hermes works: kotaro_tricks_test.c);
  *  - nap: 2 minutes with no touch and no activity -> he lies down (eyes shut, slow breathing, Zz); any
  *    touch or activity wakes him with a stretch; coming back to the page he is simply awake;
  *  - celebrate: a reply arriving (not a reply restored by a bot swipe) -> a jump with a full spin;
@@ -13,7 +13,8 @@
  *    short hold -> no nod);
  *  - smooth: over a whole session (all of the above, mood switches, loop-free idle) his body never
  *    jumps more than a cell between 20 fps frames (head two), no one-frame pops, and he only ever
- *    turns round through squashed turn frames (never an instant mirror flip);
+ *    turns round through squashed turn frames (never an instant mirror flip) -- outside the tricks and
+ *    the working loop, which are the quota app's own frames at its 10 (5) a second;
  *  - all timing is real elapsed time (a 7/13 ms poller gives the same nap and celebration). */
 #include <assert.h>
 #include <stdio.h>
@@ -97,7 +98,8 @@ static void routines(void) {
   printf("routines in the first 100 s of calm:");
   for (int i = 0; i < n; i++) printf(" %d@%.1f", a[i].kind, a[i].start);
   printf("\n");
-  CHECK(seen == 0x3e, "not every routine within 100 s (seen mask %x)\n", seen);
+  const unsigned own = ((1u << BOT_OWN) - 1) << BOT_RT_PEE;
+  CHECK(seen == own, "not every one of his own tricks within 100 s (seen mask %x)\n", seen);
   CHECK(n >= 5 && a[0].start >= BOT_ROUTINE_SETTLE_S + BOT_ROUTINE_GAP_MIN - .05f && a[0].start <= BOT_ROUTINE_SETTLE_S + BOT_ROUTINE_GAP_MAX + .05f,
         "first routine at %.2f s\n", n ? a[0].start : -1.f);
   for (int i = 1; i < n; i++) {
@@ -112,7 +114,7 @@ static void routines(void) {
   int n2 = watch_routines(&s2, 100.f, b, 64);
   CHECK(n2 == n, "a second run differs (%d vs %d routines)\n", n2, n);
   for (int i = 0; i < n && i < n2; i++) CHECK(a[i].kind == b[i].kind && fabsf(a[i].start - b[i].start) < .001f, "a second run differs at %d\n", i);
-  /* random-looking: three rounds of five (kept awake by a tap beside him every 50 s) are not one fixed loop */
+  /* random-looking: rounds of six (kept awake by a tap beside him every 50 s) are not one fixed loop */
   t = 9000000;
   s = runnable();
   int kinds[64], k = 0;
@@ -122,7 +124,7 @@ static void routines(void) {
     finger_tap(&s, 40, 200);
   }
   bool loop = k >= 15;
-  for (int i = 5; i < 15 && i < k; i++) loop &= kinds[i] == kinds[i - 5];
+  for (int i = BOT_OWN; i < 15 && i < k; i++) loop &= kinds[i] == kinds[i - BOT_OWN];
   printf("15 routines in a row:");
   for (int i = 0; i < k && i < 15; i++) printf(" %d", kinds[i]);
   printf("\n");
@@ -138,9 +140,9 @@ static void routines(void) {
     for (int j = 0; j < 4000; j++) {
       if (busy[i] == HV_LISTENING) s.helper.press_us = t;  /* (no auto-send) */
       sample(&s, false, 0, 0); keep_fresh(&s);
-      m += s.helper.kot.routine != 0;
+      m += s.helper.kot.routine != 0 && !bot_trick_game(s.helper.kot.routine);  /* (working: the games) */
     }
-    CHECK(!m, "a routine during state %d\n", busy[i]);
+    CHECK(!m, "one of his own tricks during state %d\n", busy[i]);
   }
   s = runnable();
   for (int j = 0; j < 3000; j++) { sample(&s, true, 40, 200); keep_fresh(&s); CHECK(!s.helper.kot.routine, "a routine while touching\n"); }
@@ -153,7 +155,7 @@ static void routines(void) {
   float first = -1;
   for (int j = 0; j < 3000 && first < 0; j++) { sample(&s, false, 0, 0); keep_fresh(&s); if (s.helper.kot.routine) first = j * tick_ms / 1000.f; }
   CHECK(first >= BOT_CALM_S, "a routine %.2f s into the happy wag\n", first);
-  printf("routines: every one within 100 s, gaps 6..12 s, shuffled, deterministic, only in calm idle\n");
+  printf("his own tricks: every one within 100 s, gaps 5..12 s, shuffled, deterministic, only in calm idle\n");
 }
 
 /* ---- 2. nap ------------------------------------------------------------------------------------ */
@@ -306,7 +308,7 @@ static void reactions(void) {
 }
 
 /* ---- 4. smooth over a whole session --------------------------------------------------------------- */
-typedef struct { int body_x, body_y, head_x, head_y, cw; bool mirror; } frame_pos;
+typedef struct { int body_x, body_y, head_x, head_y, cw; bool mirror, app; } frame_pos;
 static frame_pos where(const home_ui *s) {
   bot_pose b = helper_bot_pose(&s->helper, BOT_LOOK_HELPER);
   bot_motion m = bot_animate(&b);
@@ -316,7 +318,8 @@ static frame_pos where(const home_ui *s) {
   int bx, by, hx, hy, tuck;
   bot_offsets(&m, &B, &bx, &by, &hx, &hy, &tuck);
   int lift = bot_ri(m.jump * cp);
-  return (frame_pos){bx * cp, by * cp - lift, hx * cp, hy * cp - lift, bot_turn_px(&m, cp), bot_mirrored(&m)};
+  bool app = m.fx.whole || b.mood == BOT_WORK;  /* a trick or the working loop: the app's frames */
+  return (frame_pos){bx * cp, by * cp - lift, hx * cp, hy * cp - lift, bot_turn_px(&m, cp), bot_mirrored(&m), app};
 }
 static int frames_checked, pops, turns_seen;
 static frame_pos hist[3];
@@ -326,6 +329,7 @@ static void frame(const home_ui *s, const char *phase) {
   int cp = s->helper.chat ? 2 : 4;
   if (nhist) {
     frame_pos q = hist[(nhist - 1) % 3];
+    if (p.app || q.app) goto keep;
     if (p.cw == cp && q.cw == cp && q.mirror == p.mirror) {
       CHECK(abs(p.body_x - q.body_x) <= cp && abs(p.body_y - q.body_y) <= cp + 1, "%s: body jumps %d,%d px in one frame\n", phase, p.body_x - q.body_x, p.body_y - q.body_y);
       CHECK(abs(p.head_x - q.head_x) <= 2 * cp && abs(p.head_y - q.head_y) <= 2 * cp + 1, "%s: head jumps %d,%d px in one frame (routine %d at %.2f s, nap %.2f, wake %.2f)\n", phase,
@@ -339,13 +343,14 @@ static void frame(const home_ui *s, const char *phase) {
     if (nhist >= 2) {  /* a one-frame pop: up and straight back by a cell or more */
       frame_pos r = hist[(nhist - 2) % 3];
       int a = q.body_y - r.body_y, b = p.body_y - q.body_y;
-      if (abs(a) >= cp && abs(b) >= cp && (a > 0) != (b > 0) && p.cw == cp && q.cw == cp && r.cw == cp) {
+      if (!r.app && abs(a) >= cp && abs(b) >= cp && (a > 0) != (b > 0) && p.cw == cp && q.cw == cp && r.cw == cp) {
         pops++;
         CHECK(0, "%s: a one-frame pop (%d then %d px; routine %d at %.2f s, idle %.2f s, orbs t %.2f)\n", phase, a, b, s->helper.kot.routine, s->helper.kot.routine_s,
               s->helper.kot.idle_s, s->helper.orbs.time);
       }
     }
   }
+keep:
   hist[nhist % 3] = p;
   nhist++;
   frames_checked++;
@@ -375,7 +380,7 @@ static void session(void) {
   t = 70000000;
   frames_checked = pops = turns_seen = nhist = 0;
   home_ui s = runnable();
-  play(&s, 40, false, 0, 0, "idle routines");
+  play(&s, 40, false, 0, 0, "his own tricks");
   finger_tap(&s, HELPER_BOT_X, HELPER_BOT_Y);
   play(&s, 1, false, 0, 0, "tap");
   play(&s, 2.2f, true, HELPER_BOT_X, HELPER_BOT_Y, "arm + listen");
@@ -435,6 +440,6 @@ int main(void) {
     fprintf(stderr, "kotaro_motion: %d failures\n", fails);
     return 1;
   }
-  puts("kotaro_motion: routines, nap, celebrate, tap, lean-in, nod, smooth motion through real elapsed time: PASS");
+  puts("kotaro_motion: his own tricks, nap, celebrate, tap, lean-in, nod, smooth motion through real elapsed time: PASS");
   return 0;
 }

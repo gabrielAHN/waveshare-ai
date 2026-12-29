@@ -27,6 +27,8 @@
 #define ASK_PULL_PX 150.f     /* down: the chat never follows further than this, ... */
 #define ASK_PULL_SOFT 190.f   /* ... and more and more slowly */
 #define ASK_MARK_S .15f       /* the mark opens, and closes */
+#define ASK_STRIDE 230.f      /* his legs go with the ground he covers: this many px in a second of his run ... */
+#define ASK_LEGS_MAX 2.4f     /* ... which goes at most this much faster, and never slower (on the spot, held back by a finger) */
 
 enum { ASK_STILL, ASK_DRAG, ASK_BACK, ASK_LEAVE, ASK_ARRIVE };
 typedef struct {
@@ -37,11 +39,12 @@ typedef struct {
   float v;              /* leaving: its speed; arriving: where it started */
   float s;              /* seconds in this phase */
   float ready;          /* down: 0..1, how open the mark is: letting go now starts the new chat */
+  float legs, was;      /* the clock of his run (s), and where he was at the last step */
 } ask_move;
 
 /* The finger drags it: px = how far (rubber-banded by the caller when there is no other bot). */
 static inline void ask_move_drag(ask_move *m, bool down, float px) {
-  if (m->phase != ASK_DRAG || m->down != down) *m = (ask_move){.phase = ASK_DRAG, .down = down};
+  if (m->phase != ASK_DRAG || m->down != down) *m = (ask_move){.phase = ASK_DRAG, .down = down, .legs = m->legs};
   m->at = !down ? px : (px <= 0 ? 0 : ASK_PULL_PX * (1 - expf(-px / ASK_PULL_SOFT)));
   m->dir = (signed char)(down || px > 0 ? 1 : (px < 0 ? -1 : m->dir));
 }
@@ -51,18 +54,16 @@ static inline void ask_move_back(ask_move *m) {
 /* Off it goes, from where the finger left it (v = how fast the finger was, px/s). */
 static inline void ask_move_go(ask_move *m, bool down, int dir, float v) {
   float at = m->phase == ASK_DRAG && m->down == down && m->at * dir > 0 ? m->at : 0;
-  float ready = m->ready;
-  *m = (ask_move){.phase = ASK_LEAVE, .down = down, .dir = (signed char)(dir < 0 ? -1 : 1), .at = at, .ready = down ? ready : 0};
+  *m = (ask_move){.phase = ASK_LEAVE, .down = down, .dir = (signed char)(dir < 0 ? -1 : 1), .at = at, .was = at, .ready = down ? m->ready : 0, .legs = m->legs};
   m->v = v < ASK_LEAVE_V ? ASK_LEAVE_V : (v > ASK_LEAVE_V_MAX ? ASK_LEAVE_V_MAX : v);
 }
 /* The new one comes in: from the other side, or from above. `out` = how far away nothing of it shows. */
 static inline void ask_move_come(ask_move *m, float out) {
   float from = m->down ? -out : -m->dir * out;
-  *m = (ask_move){.phase = ASK_ARRIVE, .down = m->down, .dir = m->dir, .at = from, .v = from, .ready = m->ready};
+  *m = (ask_move){.phase = ASK_ARRIVE, .down = m->down, .dir = m->dir, .at = from, .v = from, .was = from, .ready = m->ready, .legs = m->legs};
 }
 /* One step. True = the old chat is out of sight now: change it and call ask_move_come(). */
-static inline bool ask_move_tick(ask_move *m, float dt, float out) {
-  if (m->phase == ASK_STILL || dt <= 0) return false;
+static inline bool ask_move_step(ask_move *m, float dt, float out) {
   m->s += dt;
   if (m->phase == ASK_BACK || m->phase == ASK_ARRIVE) m->ready = fmaxf(m->ready - dt / ASK_MARK_S, 0);   /* the mark closes */
   if (m->phase == ASK_BACK) {
@@ -82,6 +83,14 @@ static inline bool ask_move_tick(ask_move *m, float dt, float out) {
     else m->at = q < 1 ? m->v * (1 - q * q) : -ASK_HOP_PX * 4 * hop * (1 - hop);
   }
   return false;
+}
+static inline bool ask_move_tick(ask_move *m, float dt, float out) {
+  if (m->phase == ASK_STILL || dt <= 0) return false;
+  const bool gone = ask_move_step(m, dt, out);
+  const float pace = fabsf(m->at - m->was) / (dt * ASK_STRIDE);
+  m->legs += dt * (pace < 1 ? 1 : (pace > ASK_LEGS_MAX ? ASK_LEGS_MAX : pace));
+  m->was = m->at;
+  return gone;
 }
 /* Down: the finger is far enough (the mark opens), or not any more. */
 static inline void ask_move_ready(ask_move *m, bool far_enough, float dt) {

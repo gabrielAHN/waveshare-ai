@@ -92,9 +92,13 @@ enum { HELPER_SWIPE_NEXT = 1, HELPER_SWIPE_PREV = 2 };
  * time). All zero = sitting at rest (the Home tile's Kotaro has none of it):
  *  - mood easing: the page inputs his mood comes from (state, block, command id) and the ones before
  *    the last change, so the drawing eases from the old mood's pose into the new one (BOT_BLEND_S);
- *  - idle routines (stretch, yawn, scratch, sniff, chase his tail): one every BOT_ROUTINE_GAP_MIN..MAX s
- *    of calm (idle, or a while after a reply), in a shuffled order picked by a PRNG seeded from the
- *    clock; a routine always plays to its end (no pops), and none starts while you touch the page;
+ *  - his tricks (the quota app's, bot_tricks.h): his own (pee, scratch, yawn, stretch, tail, roll-over)
+ *    one every BOT_ROUTINE_GAP_MIN..MAX s of calm (idle, or a while after a reply); while Hermes works on
+ *    the command he swats at it (the glowing point at his paws) and plays a game with it every
+ *    BOT_GAME_GAP_MIN..MAX s (bat, keep-up, chase, circles, pounce, catch). Each from a shuffled bag (all
+ *    once before any again, never twice in a row) picked by a PRNG seeded from the clock; none starts
+ *    while you touch the page, and one that may no longer go on (a touch, listening, stopping, an error,
+ *    a reply) ends at once;
  *  - nap: BOT_NAP_S with no touch and no activity on the page and he lies down; any touch or activity
  *    wakes him (a stretch, BOT_WAKE_S);
  *  - reactions: a tap on him (BOT_TAP_S: ears perk, a bounce, a heart), the hold arming (lean 0..1:
@@ -107,18 +111,30 @@ enum { HELPER_SWIPE_NEXT = 1, HELPER_SWIPE_PREV = 2 };
 #define BOT_TAP_S .8f
 #define BOT_NOD_S .5f
 #define BOT_CHEER_S 1.6f
-#define BOT_CALM_S 5.f            /* after a reply: the happy wag, then idle routines again */
-#define BOT_ROUTINE_GAP_MIN 6.f
+#define BOT_CALM_S 5.f            /* after a reply: the happy wag, then his own tricks again */
+#define BOT_ROUTINE_GAP_MIN 5.f   /* idle: one of his own tricks every 5 to 12 s */
 #define BOT_ROUTINE_GAP_MAX 12.f
-#define BOT_ROUTINE_SETTLE_S 1.5f /* a new mood settles this long before a routine */
-enum { BOT_RT_NONE, BOT_RT_STRETCH, BOT_RT_YAWN, BOT_RT_SCRATCH, BOT_RT_SNIFF, BOT_RT_CHASE, BOT_RT_N };
-static const float bot_routine_len[BOT_RT_N] = {0, 2.4f, 2.f, 2.2f, 3.2f, 2.4f};
+#define BOT_GAME_GAP_MIN 2.f      /* Hermes working: the next game 2 to 4 s after the last */
+#define BOT_GAME_GAP_MAX 4.f
+#define BOT_ROUTINE_SETTLE_S 1.5f /* a new mood settles this long before a trick */
+#define BOT_POINT_IN_S .3f        /* the point pops up when the work begins, shrinks away when it ends */
+/* His tricks (bot_tricks.h draws them): six games with the point while Hermes works, six of his own while
+ * nothing runs, and the nap (started by the nap after BOT_NAP_S, never picked). Their lengths in seconds. */
+enum { BOT_RT_NONE, BOT_RT_BAT, BOT_RT_KEEP_UP, BOT_RT_CHASE, BOT_RT_CIRCLES, BOT_RT_POUNCE, BOT_RT_CATCH, BOT_RT_PEE,
+       BOT_RT_SCRATCH, BOT_RT_YAWN, BOT_RT_STRETCH, BOT_RT_TAIL, BOT_RT_ROLL_OVER, BOT_RT_NAP, BOT_RT_N };
+#define BOT_GAMES 6
+#define BOT_OWN 6
+static inline bool bot_trick_game(int rt) { return rt >= BOT_RT_BAT && rt <= BOT_RT_CATCH; }
+static inline bool bot_trick_own(int rt) { return rt >= BOT_RT_PEE && rt <= BOT_RT_ROLL_OVER; }
+static const float bot_routine_len[BOT_RT_N] = {0, 4.2f, 4.6f, 5.7f, 6.f, 4.3f, 4.2f, 6.6f, 3.8f, 2.f, 2.4f, 2.4f, 4.5f, BOT_LIE_S + 13.7f};
 typedef struct {
   unsigned char key_state, key_block, from_state, from_block;
   bool key_id, from_id;
   float switch_s, from_t;          /* seconds since the mood inputs changed; the old mood's clock then */
-  unsigned char routine, bag, last; /* running routine (BOT_RT_*), routines played this round, the last */
-  float routine_s, calm_s, gap_s;  /* its clock; calm seconds so far; calm needed for the next one */
+  unsigned char routine, last;     /* the running trick (BOT_RT_*), the last one */
+  unsigned short bag;              /* tricks played this round (a bit each): every one once before any comes again */
+  float routine_s, calm_s, gap_s;  /* its clock; calm (or working) seconds so far; how many before the next one */
+  float point;                     /* the glowing point (the command while Hermes works on it): 0 none .. 1 shown */
   float idle_s, wake_s, wake_from; /* no touch / activity; waking from a nap that was wake_from deep */
   float tap_s, lean, nod_s, cheer_s;
   float breath_s;                  /* seconds of stillness (his breathing restarts from rest after any move) */
@@ -521,29 +537,37 @@ static inline void helper_kotaro_age(float *s, float dt, float len) {
   *s += dt;
   if (*s >= len) *s = 0;
 }
-/* The next routine: a shuffled round of all of them (each once per round), never the same twice in a row. */
-static inline unsigned helper_kotaro_pick(helper_kotaro *k, uint32_t r) {
-  const unsigned all = ((1u << BOT_RT_N) - 1) & ~1u;
-  if ((k->bag & all) == all) k->bag = 0;
+/* The next trick out of a bag (the games, BOT_RT_BAT.., or his own, BOT_RT_PEE..: n of them from `first`): a
+ * shuffled round, each once before any comes again, never the same twice in a row (the app's PetTricks). */
+static inline unsigned helper_kotaro_pick(helper_kotaro *k, unsigned first, unsigned n_all, uint32_t r) {
+  const unsigned all = ((1u << n_all) - 1) << first;
+  if ((k->bag & all) == all) k->bag &= (unsigned short)~all;
   unsigned n = 0;
-  for (unsigned i = 1; i < BOT_RT_N; i++) n += !(k->bag & (1u << i)) && i != k->last;
-  if (!n) { k->bag = 0; return k->last % (BOT_RT_N - 1) + 1; }
+  for (unsigned i = first; i < first + n_all; i++) n += !(k->bag & (1u << i)) && i != k->last;
+  if (!n) { k->bag &= (unsigned short)~all; return k->last >= first && k->last + 1 < first + n_all ? k->last + 1u : first; }
   unsigned pick = r % n;
-  for (unsigned i = 1; i < BOT_RT_N; i++)
+  for (unsigned i = first; i < first + n_all; i++)
     if (!(k->bag & (1u << i)) && i != k->last && !pick--) return i;
-  return BOT_RT_STRETCH;
+  return first;
 }
-/* Every poller sample (helper_tick): mood easing, routines, the nap and the reaction clocks. `away` =
+static inline float helper_kotaro_gap(uint32_t r, float lo, float hi) { return lo + (hi - lo) * (float)(r % 1001) / 1000.f; }
+/* Hermes is working on the command: he plays with it (the glowing point). */
+static inline bool helper_kotaro_working(const helper_view *h) {
+  return !h->block && (h->state == HV_RUNNING || (h->state == HV_TRANSCRIBING && h->id[0]));
+}
+/* Every poller sample (helper_tick): mood easing, tricks, the nap and the reaction clocks. `away` =
  * the page was not ticked for a while (another page was shown): he is awake when you come back. */
 static inline void helper_kotaro_tick(helper_view *h, int64_t now, float dt, bool away) {
   helper_kotaro *k = &h->kot;
   bool id = h->id[0] != 0;
-  bool active = away || h->touching || h->holding || h->armed || h->swiping || h->scrolling || h->move.phase != ASK_STILL ||
-                !helper_can_record(h) || helper_revealing(h);
+  bool touched = away || h->touching || h->holding || h->armed || h->swiping || h->scrolling || h->move.phase != ASK_STILL;
+  bool active = touched || !helper_can_record(h) || helper_revealing(h);
+  bool working = helper_kotaro_working(h);
   helper_kotaro_age(&k->tap_s, dt, BOT_TAP_S);
   helper_kotaro_age(&k->nod_s, dt, BOT_NOD_S);
   helper_kotaro_age(&k->cheer_s, dt, BOT_CHEER_S);
   helper_kotaro_age(&k->wake_s, dt, BOT_WAKE_S);
+  k->point = working ? fminf(1.f, k->point + dt / BOT_POINT_IN_S) : fmaxf(0.f, k->point - dt / BOT_POINT_IN_S);
   if (k->routine) {
     k->routine_s += dt;
     if (k->routine_s >= bot_routine_len[k->routine % BOT_RT_N]) k->routine = 0, k->routine_s = 0;
@@ -567,25 +591,31 @@ static inline void helper_kotaro_tick(helper_view *h, int64_t now, float dt, boo
     if (depth > 0 && !away) { k->wake_s = 1e-4f; k->wake_from = depth; }
     k->idle_s = 0;
   } else if (k->idle_s < 3600) k->idle_s += dt;
-  /* idle routines: only in calm moods, never while you touch the page, never into the nap */
+  /* his own tricks: only in calm moods, never while you touch the page, never into the nap */
   bool calm = !active && !h->block && k->switch_s >= BOT_ROUTINE_SETTLE_S && !k->wake_s && !k->tap_s && !k->cheer_s &&
               k->lean == 0 && (h->state == HV_IDLE || (h->state == HV_DONE && h->mood_t >= BOT_CALM_S));
+  /* the games: only while Hermes works on the command, never while you touch him or the page */
+  bool play = working && !touched && k->switch_s >= BOT_ROUTINE_SETTLE_S && !k->wake_s && !k->tap_s && k->lean == 0;
+  /* a trick that may no longer go on ends at once (a touch, a hold, listening, stopping, an error, a reply) */
+  if (k->routine && !(bot_trick_game(k->routine) ? play : calm)) k->routine = 0, k->routine_s = 0;
   /* breathing only while nothing else moves him: a new breath starts from rest, a breath in finishes */
   bool still = !active && k->switch_s >= BOT_BLEND_S && !k->routine && !k->wake_s && !k->tap_s && !k->cheer_s && !k->nod_s &&
                k->lean == 0 && (h->state != HV_DONE || h->mood_t >= BOT_CALM_S);
   k->breath_s = (still || helper_breath_up(k->breath_s)) && k->breath_s < 3600 ? k->breath_s + dt : 0;
-  if (!calm) { k->calm_s = 0; return; }
-  if (k->routine) return;  /* the quiet gap counts from the end of the last one */
+  if (!calm && !play) { k->calm_s = 0; k->gap_s = 0; return; }
+  if (k->routine) return;  /* the gap counts from the end of the last one */
+  const float lo = play ? BOT_GAME_GAP_MIN : BOT_ROUTINE_GAP_MIN, hi = play ? BOT_GAME_GAP_MAX : BOT_ROUTINE_GAP_MAX;
   uint32_t r = helper_kotaro_hash((uint32_t)(now / 1000) ^ 0x9e3779b9U);
-  if (k->gap_s <= 0) k->gap_s = BOT_ROUTINE_GAP_MIN + (BOT_ROUTINE_GAP_MAX - BOT_ROUTINE_GAP_MIN) * (float)(r % 1001) / 1000.f;
+  if (k->gap_s <= 0) k->gap_s = helper_kotaro_gap(r, lo, hi);
   k->calm_s += dt;
   if (k->calm_s < k->gap_s) return;
-  unsigned pick = helper_kotaro_pick(k, helper_kotaro_hash(r));
-  if (k->idle_s + bot_routine_len[pick] + .5f >= BOT_NAP_S) return;  /* too close to the nap */
+  unsigned pick = play ? helper_kotaro_pick(k, BOT_RT_BAT, BOT_GAMES, helper_kotaro_hash(r))
+                       : helper_kotaro_pick(k, BOT_RT_PEE, BOT_OWN, helper_kotaro_hash(r));
+  if (!play && k->idle_s + bot_routine_len[pick] + .5f >= BOT_NAP_S) return;  /* too close to the nap */
   k->routine = (unsigned char)pick; k->routine_s = 1e-4f;
-  k->last = (unsigned char)pick; k->bag |= (unsigned char)(1u << pick);
+  k->last = (unsigned char)pick; k->bag |= (unsigned short)(1u << pick);
   k->calm_s = 0;
-  k->gap_s = BOT_ROUTINE_GAP_MIN + (BOT_ROUTINE_GAP_MAX - BOT_ROUTINE_GAP_MIN) * (float)(helper_kotaro_hash(r ^ 0x5bd1e995U) % 1001) / 1000.f;
+  k->gap_s = helper_kotaro_gap(helper_kotaro_hash(r ^ 0x5bd1e995U), lo, hi);
 }
 
 /* 100 Hz poller: advance motion (wall clock), chat animations and the 15 s auto-stop. */

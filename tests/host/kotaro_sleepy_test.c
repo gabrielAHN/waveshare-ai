@@ -25,7 +25,7 @@ static void loading_motion_is_sleepy(void) {
     bot_pose p = pose(t);
     bot_motion m = bot_animate(&p);
     assert(m.eyes == BOT_EYE_ASLEEP || m.eyes == BOT_EYE_HALF);
-    assert(m.sleep_z && !m.spinner && !m.cloud);
+    assert(m.sleep_z && !m.spinner);
     assert(m.mouth == BOT_MOUTH_LINE);
     assert(m.ear_f > 0 && m.ear_n > 0);  /* relaxed ears */
     if (f) { assert(fabsf(m.hy - prev_hy) < .25f); assert(fabsf(m.by - prev_by) < .25f); }

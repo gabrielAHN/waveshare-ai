@@ -63,6 +63,7 @@ static void drawing_inside_box(void) {
             h.chat = chat; h.state = states[k]; h.block = blk == 0 ? 0 : (blk == 1 ? BR_EXHAUSTED : BR_LOADING);
             if (h.state == HV_TRANSCRIBING && f % 2) strcpy(h.id, "0123456789abcdef0123456789abcdef");
             if (h.state == HV_RUNNING) strcpy(h.id, "0123456789abcdef0123456789abcdef");
+            h.kot.point = helper_kotaro_working(&h) ? 1.f : 0.f;  /* the command he plays with, as the poller has it */
             h.orbs.time = f * .377f; h.orbs.level = (f % 4) / 3.f; h.level_milli = 1000;
             h.mood_state = h.state; h.mood_t = (f % 7) * .6f;
             if (f % 3 == 0) { strcpy(h.reply, "a reply that is still typing out"); h.reveal = 3; }
@@ -84,7 +85,8 @@ static void drawing_inside_box(void) {
               }
             assert(ink > (chat ? 3000 : 9000));
             if (x1 - x0 + 1 < minw[chat]) minw[chat] = x1 - x0 + 1;
-            if (y1 - y0 + 1 < minh[chat]) minh[chat] = y1 - y0 + 1;
+            /* (working, he crouches over the point at his paws: below the room the box keeps for his leaps) */
+            if (y1 - y0 + 1 < minh[chat] && helper_bot_mood(&h) != BOT_WORK) minh[chat] = y1 - y0 + 1;
             frames++;
           }
   /* The box is the graphic, not a big invisible button: the drawing always fills most of it. */

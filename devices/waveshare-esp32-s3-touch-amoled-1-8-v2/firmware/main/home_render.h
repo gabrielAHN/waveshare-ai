@@ -200,12 +200,13 @@ static inline bot_mood helper_bot_mood_of(helper_state st,unsigned block,bool id
 }
 static inline bot_mood helper_bot_mood(const helper_view*h){return helper_bot_mood_of(h->state,h->block,h->id[0]!=0);}
 /* The Ask page's Kotaro: his mood and clocks, plus his life between commands (helper_ui.h helper_kotaro:
- * easing from the previous mood, routines, nap, celebrate, tap / hold / send reactions). */
+ * easing from the previous mood, tricks and the glowing point, nap, celebrate, tap / hold / send reactions). */
 static inline bot_pose helper_bot_pose(const helper_view*h,int look){
  bot_pose b;memset(&b,0,sizeof b);
  helper_bot_place(h,&b.cx,&b.cy,&b.u);
  b.look=(bot_look)look;b.mood=helper_bot_mood(h);b.t=h->orbs.time;b.mood_t=h->mood_state==h->state?h->mood_t:0;
  b.cx+=ask_move_x(&h->move);b.cy+=ask_move_y(&h->move);  /* on his way: ask_move.h */
+ b.run=ask_move_runs(&h->move);b.run_s=h->move.legs;
  b.level=helper_level(h);
  b.talking=h->state==HV_DONE&&helper_revealing(h);
  b.stop_badge=helper_stop_visible(h);
@@ -217,6 +218,7 @@ static inline bot_pose helper_bot_pose(const helper_view*h,int look){
  }
  b.routine=k->routine;b.routine_s=k->routine_s;b.idle_s=k->idle_s;b.wake_s=k->wake_s;b.wake_from=k->wake_from;
  b.cheer_s=k->cheer_s;b.tap_s=k->tap_s;b.lean=k->lean;b.nod_s=k->nod_s;b.breath_s=k->breath_s;
+ b.point=k->point;b.accent=theme_c(TA_FILL);  /* the command he plays with while Hermes works on it */
  return b;
 }
 static inline void helper_draw_bot(uint16_t*p,const helper_view*h,int look){bot_pose b=helper_bot_pose(h,look);bot_art_draw(p,&b);}
