@@ -277,7 +277,6 @@ static void deep_reset(void) {
   sp_deep_n = 0;
   sp_deep_time = -1;
   sp_deep_water_time = -1;
-  sp_deep_level = 0;
 }
 static void drawing(void) {
   const int mixed[6] = {SQ_GOOD, SQ_MEDIUM, SQ_GOOD, SQ_GOOD, SQ_BAD, SQ_GOOD};

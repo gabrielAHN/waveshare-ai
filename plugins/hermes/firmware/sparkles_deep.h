@@ -5,8 +5,8 @@
  *                     in an arc, faster and larger on the way, out at the top right, and from the cloud again
  *   idle session    = a smaller, dimmer bubble that floats in the cloud
  *   new session     = comes out of the cloud, small at first; closed session = its bubble swells and pops
- *   mist            = the specks (under 5 px, a session's bubble is larger) that make the cloud and the stream
- *                     visible: full with a working session, thin with idle ones only, none without a session
+ * The cloud is only the hazy water at the lower left. Nothing else floats in the water: every bubble is a session, or
+ * was made by a finger.
  * The path, its width and its pace are measured from the reference footage (feature tracks over its 30 frames).
  * Shapes follow the reference footage: caps with a flat base, domes, beans, balls, ovals, discs and pears, each
  * session its own, all flapping as they rise; a dark band inside the edge, clouds of light inside; idle ones are partly out of focus.
@@ -18,8 +18,8 @@
  * remain countable.
  * The Home tile (home_icons.h, home_render.h) draws this same scene small: sp_deep_backdrop, sp_deep_step and
  * sp_deep_shade are shared with it.
- * Memory: 101 KB of tables and 20 KB of bubbles waiting to be drawn are in PSRAM on the board; the light profiles
- * (10 KB), the specks (15 KB) and the sessions (7 KB) are small enough for malloc to put them in internal RAM.
+ * Memory: 85 KB of tables and 20 KB of bubbles waiting to be drawn are in PSRAM on the board; the light profiles
+ * (10 KB) and the sessions (7 KB) are small enough for malloc to put them in internal RAM.
  * Deep allocates neither the glint mask (41 KB), the noise water (64 KB), the sprite cache (281 KB) nor the colour
  * keyframes (124 KB) of Sea.
  * The scene is grey, so a frame is an 8-bit light grid (93x113), smoothly doubled to 2 px cells and mapped through
@@ -41,7 +41,7 @@
 typedef struct {uint32_t key;float x,y,work,gone,born,out;uint32_t form;float want,kick,swell,sx,sy,sr;} sp_deep_bubble;
 static sp_deep_bubble *sp_deep_b;
 static unsigned sp_deep_n;
-static float sp_deep_time=-1,sp_deep_level;   /* level: how much mist, 0..1 */
+static float sp_deep_time=-1;
 static uint16_t *sp_deep_angle;          /* beam index per backdrop cell */
 static uint8_t *sp_deep_glow,*sp_deep_reach,*sp_deep_grid;
 #define SP_DEEP_PAL 512
@@ -72,15 +72,6 @@ typedef struct {sp_deep_shape h;const sp_deep_tone*look;float cx,cy,R,inv,amp,sx
 #define SP_DEEP_SPRITES 195              /* 128 sessions, 3 at the finger, 64 of fizz */
 static sp_deep_sprite*sp_deep_sprites;
 static int sp_deep_sprite_n;
-/* A speck of mist: too small for an outline, so it is a round stamp from a table, cheap enough for hundreds. */
-typedef struct {int16_t x,y,next;uint8_t kind,amp;} sp_deep_speck;   /* its top left pixel; kind: the stamp, and in the high half where in the pixel it sits */
-#define SP_DEEP_SPECKS 1836
-#define SP_DEEP_STAMPS 11                /* radius 1, 1.5 .. 4.5 px, then three soft discs near the lens */
-static sp_deep_speck*sp_deep_specks;
-static int sp_deep_speck_n;
-static int8_t*sp_deep_stamp;             /* each drawn at 4x4 places within a pixel; > 0: light, < 0: the dark line round a bubble */
-static uint16_t sp_deep_stamp_at[SP_DEEP_STAMPS];
-static uint8_t sp_deep_stamp_w[SP_DEEP_STAMPS];static int8_t sp_deep_stamp_from[SP_DEEP_STAMPS][4];   /* side, and first pixel from the centre's */
 static inline uint32_t sp_deep_key(uint64_t id){return sp_hash((uint32_t)id^sp_hash((uint32_t)(id>>32)+0x9e3779b9u));}
 static inline float sp_deep_bell(float x){return expf(-x*x);}
 /* Smooth noise that repeats after the cloud tile, on a grid of w x h texels. */
@@ -122,20 +113,6 @@ static inline void sp_deep_bubbles_init(void){
    int v=(int)(255*sp_deep_bell(sqrtf((float)(x*x+y*y))*(1.f/4.4f)));if(v>*p)*p=(uint8_t)v;
   }
  }
- for(int pass=0,n=0;pass<2;pass++){       /* measure, then draw */
-  if(pass){sp_deep_stamp=malloc((size_t)n);assert(sp_deep_stamp);n=0;}
-  for(int k=0;k<SP_DEEP_STAMPS;k++){
-   bool soft=k>7;float r=soft?4.2f+1.1f*(k-8):1+.5f*k,ring=soft?0:sp_smooth((r-1.2f)*1.2f),out=soft?r+.6f:r+.55f+.75f*ring,hollow=soft?0:sp_smooth((r-1.6f)*.5f);   /* the smallest have no ring */
-   int w=(int)(2*out)+1;sp_deep_stamp_w[k]=(uint8_t)w;sp_deep_stamp_at[k]=(uint16_t)n;
-   for(int f=0;f<4;f++)sp_deep_stamp_from[k][f]=(int8_t)ceilf(f*.25f-out-.5f);
-   for(int f=0;f<16;f++)for(int y=0;y<w;y++)for(int x=0;x<w;x++,n++)if(pass){
-    float dx=x+sp_deep_stamp_from[k][f&3]+.5f-(f&3)*.25f,dy=y+sp_deep_stamp_from[k][f>>2]+.5f-(f>>2)*.25f,far=sqrtf(dx*dx+dy*dy),in=1-sp_smooth((far-(r-.7f))*(1.f/1.2f));
-    float v=soft?.62f*(1-sp_smooth((far-(r-2))*(1.f/3.2f))):in*(1-.62f*hollow*(1-sp_smooth((far-(r-1.9f))*(1.f/1.1f))))-.42f*ring*sp_deep_bell((far-(r+.75f))*(1.f/.45f))*(1-in);
-    sp_deep_stamp[n]=far>out?0:(int8_t)(sp_clamp(v,-1,1)*127);
-   }
-  }
- }
- sp_deep_specks=malloc(SP_DEEP_SPECKS*sizeof*sp_deep_specks);assert(sp_deep_specks);
  sp_deep_sprites=malloc(SP_DEEP_SPRITES*sizeof*sp_deep_sprites);assert(sp_deep_sprites);
  sp_deep_b=calloc(SP_DEEP_MAX,sizeof*sp_deep_b);assert(sp_deep_b);
 }
@@ -442,7 +419,7 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
  }
  sp_deep_block block[SP_DEEP_BLOCKS];int blocks=0;static uint8_t how[SP_DEEP_MAX];bool tight=owns>0;   /* tight: something large is at the finger or was just now */
  for(int i=0;i<owns&&blocks<SP_DEEP_BLOCKS;i++)block[blocks++]=own[i];
- unsigned keep=0;float level=0;
+ unsigned keep=0;
  for(unsigned i=0;i<sp_deep_n;i++){
   sp_deep_bubble b=sp_deep_b[i];
   if(b.gone>=0){b.gone+=dt;if(b.gone>=SP_DEEP_POP||fresh)continue;}
@@ -473,13 +450,11 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
     b.x+=(sp_deep_path(b.y)-sp_deep_path(was))*go+(aim-b.x)*sp_clamp(dt*.6f,0,1);
    }
   }
-  float here=(b.gone>=0?1-b.gone*(1.f/SP_DEEP_POP):1.f)*sp_smooth((now-b.born)*(1.f/1.5f))*(.30f+.70f*b.work);
-  if(here>level)level=here;
   how[keep]=down||off?SP_DEEP_FIRM:SP_DEEP_OWN_WAY;tight|=p&&b.swell>.02f;
   if(down&&blocks<SP_DEEP_BLOCKS)block[blocks++]=(sp_deep_block){b.x,b.y,sp_deep_size(&b,now,crowd)*1.20f+3};
   sp_deep_b[keep++]=b;
  }
- sp_deep_n=keep;sp_deep_level=level;
+ sp_deep_n=keep;
  /* Bubbles that touch make room, so each session stays countable: in the cloud sideways, in the stream the one in
   * front hurries on as well. Nothing is ever pushed down, except with a finger on the water (sp_deep_settle). */
  static float reach[SP_DEEP_MAX];
@@ -606,25 +581,7 @@ static inline void sp_deep_sprite_line(const sp_deep_sprite*s,int y,int a,int b,
   p+=((255-p)*k+128)>>8;line[x]=(uint8_t)p;
  }
 }
-/* Note a speck down: centre and radius in px (soft: 0..2 picks a soft disc instead). */
-static inline void sp_deep_dot(float x,float y,float r,int soft,float alpha){
- if(!(r>=0)||!(alpha>0))return;
- int k=soft>=0?8+(soft>2?2:soft):(int)sp_clamp((r-1)*2+.5f,0,7),a=(int)(sp_clamp(alpha,0,1)*255);
- if(sp_deep_speck_n>=SP_DEEP_SPECKS||a<12||!(x>-8)||!(y>-8)||!(x<SPARKLES_W+8)||!(y<SPARKLES_H+8))return;
- int qx=(int)(x*4+64)-64,qy=(int)(y*4+64)-64;            /* quarters of a pixel, rounded down */
- sp_deep_specks[sp_deep_speck_n++]=(sp_deep_speck){(int16_t)((qx>>2)+sp_deep_stamp_from[k][qx&3]),(int16_t)((qy>>2)+sp_deep_stamp_from[k][qy&3]),-1,(uint8_t)(k|(qx&3)<<4|(qy&3)<<6),(uint8_t)a};
-}
-static inline int sp_deep_dot_top(const sp_deep_speck*s){return s->y<0?0:s->y;}
-static inline int sp_deep_dot_end(const sp_deep_speck*s){return s->y+sp_deep_stamp_w[s->kind&15]-1;}
 typedef bool(*sp_deep_clip)(int x,int y,const void*ctx);
-static inline void sp_deep_dot_row(const sp_deep_speck*s,int y,uint16_t*row,uint16_t silver,sp_deep_clip clip,const void*ctx){
- int k=s->kind&15,w=sp_deep_stamp_w[k],amp=s->amp,j=s->x<0?-s->x:0,end=s->x+w>SPARKLES_W?SPARKLES_W-s->x:w;
- const int8_t*stamp=sp_deep_stamp+sp_deep_stamp_at[k]+((s->kind>>4)*w+y-s->y)*w;
- for(;j<end;j++){
-  int v=stamp[j]*amp;if((v<1024&&v>-1024)||(clip&&!clip(s->x+j,y,ctx)))continue;
-  uint16_t*p=&row[s->x+j];*p=v>0?sp_blend565(*p,silver,(unsigned)v>>7):sp_blend565(*p,0,(unsigned)-v>>7);
- }
-}
 /* The noted bubbles straight onto an RGB565 picture (a crossfade between styles, the Home tile). `clip` says which
  * pixels may change; its region is convex, so with all four corners of a bubble inside, every pixel is. */
 static inline void sp_deep_over(uint16_t*out,unsigned stride,sp_deep_clip clip,const void*ctx){
@@ -643,22 +600,15 @@ static inline void sp_deep_over(uint16_t*out,unsigned stride,sp_deep_clip clip,c
    }
   }
  }
- for(int i=0;i<sp_deep_speck_n;i++){
-  const sp_deep_speck*s=&sp_deep_specks[i];int end=sp_deep_dot_end(s);
-  for(int y=sp_deep_dot_top(s);y<=end&&y<SPARKLES_H;y++)sp_deep_dot_row(s,y,out+(size_t)y*stride,silver,clip,ctx);
- }
 }
 /* The whole frame. Every cell row is built once in internal RAM and copied to its two panel rows; where bubbles are,
- * each panel row is redone at full resolution from the 8-bit light, 16 px blocks at a time and only those touched.
- * The mist goes on top, still in internal RAM. */
+ * each panel row is redone at full resolution from the 8-bit light, 16 px blocks at a time and only those touched. */
 static inline void sp_deep_compose(uint16_t*out,unsigned stride){
  static const uint32_t bayer[4]={0x05010400u,0x03070206u,0x04000501u,0x02060307u};   /* 0..7, 4x4 ordered */
  static uint32_t cells[SP_MW];static uint16_t mixed[SPARKLES_W];static uint8_t line[SPARKLES_W];
- static int16_t head[SPARKLES_H],active[SP_DEEP_SPRITES],first[SPARKLES_H],near[SP_DEEP_SPECKS];
- const uint16_t silver=sp_pack_lcd(243,250,255);
- int n=0,m=0;
- memset(head,255,sizeof head);memset(first,255,sizeof first);
- for(int i=sp_deep_speck_n-1;i>=0;i--){sp_deep_speck*s=&sp_deep_specks[i];int y=sp_deep_dot_top(s);if(y>=SPARKLES_H||sp_deep_dot_end(s)<y)continue;s->next=first[y];first[y]=(int16_t)i;}
+ static int16_t head[SPARKLES_H],active[SP_DEEP_SPRITES];
+ int n=0;
+ memset(head,255,sizeof head);
  for(int i=sp_deep_sprite_n-1;i>=0;i--){sp_deep_sprite*s=&sp_deep_sprites[i];s->next=head[s->y0];head[s->y0]=(int16_t)i;}
  for(int y=0;y<SP_MH;y++){
   const uint8_t*top=sp_deep_grid+(y>>1)*SP_DEEP_W,*below=top+(y&1)*SP_DEEP_W;
@@ -679,14 +629,10 @@ static inline void sp_deep_compose(uint16_t*out,unsigned stride){
     sp_deep_sprite_line(s,yy,a,b,line);
    }
    n=keep;
-   for(int i=first[yy];i>=0;i=sp_deep_specks[i].next)near[m++]=(int16_t)i;
-   if(!touched&&!m){memcpy(out+(size_t)yy*stride,cells,sizeof cells);continue;}
+   if(!touched){memcpy(out+(size_t)yy*stride,cells,sizeof cells);continue;}
    memcpy(mixed,cells,sizeof cells);
    for(int g=0;g<SPARKLES_W/16;g++)if(touched>>g&1)
     for(int x=g*16;x<g*16+16;x++)mixed[x]=sp_deep_pal[line[x]+((bayer[y&3]>>(((x>>1)&3)*8))&7)];   /* deep_row's dither: no seam around a block */
-   keep=0;
-   for(int k=0;k<m;k++){const sp_deep_speck*s=&sp_deep_specks[near[k]];sp_deep_dot_row(s,yy,mixed,silver,NULL,NULL);if(sp_deep_dot_end(s)>yy)near[keep++]=near[k];}
-   m=keep;
    memcpy(out+(size_t)yy*stride,mixed,sizeof mixed);
   }
  }
@@ -796,49 +742,6 @@ static inline void sp_deep_place(const sp_deep_bubble*b,float now,float r,float*
 }
 /* How far out of focus: working bubbles are sharp, about half of the idle ones soft. */
 static inline float sp_deep_softness(const sp_deep_bubble*b){return (1-b->work)*(sp_random(b->key+12)<.5f?.45f:.10f);}
-/* ---- mist ----
- * The specks of the footage: a stream of them along the path, a cloud that slowly spreads, and a few large soft ones
- * near the lens at the bottom. Where each one is follows from the time alone. */
-#define SP_DEEP_MIST_STREAM 240  /* each with a companion, */
-#define SP_DEEP_MIST_CLOUD 440   /* and these with two: they travel in clusters */
-#define SP_DEEP_MIST_NEAR 36
-_Static_assert(2*SP_DEEP_MIST_STREAM+3*SP_DEEP_MIST_CLOUD+SP_DEEP_MIST_NEAR<=SP_DEEP_SPECKS,"every speck has a place");
-/* Where the page's area lies on the canvas: the page itself, or the glass of the Home tile. */
-typedef struct {float x,y,kx,ky,size,dim;} sp_deep_view;
-static inline float sp_deep_turn(uint32_t k,float now,float period,uint32_t*own){   /* 0..1 through its life, and a new self each time */
- float f=now/period+sp_random(k),n=floorf(f);*own=sp_hash(k^((uint32_t)(int32_t)n*0x9e3779b9u));return f-n;
-}
-static inline void sp_deep_mist(const sp_deep_view*w,float now,float level,float crowd,int every){
- sp_deep_speck_n=0;
- if(level<=.01f)return;
- float size=(.6f+.4f*crowd)*w->size;
- for(int i=0;i<SP_DEEP_MIST_STREAM+SP_DEEP_MIST_CLOUD+SP_DEEP_MIST_NEAR;i+=every){
-  uint32_t k=sp_hash(0x6d697374u+(unsigned)i*0x01000193u),o;float x,y,r=0,a,p,q,on=sp_clamp((level-.9f*sp_random(k+1))*8,0,1);int soft=-1;
-  if(on<=0)continue;
-  if(i<SP_DEEP_MIST_STREAM){
-   p=sp_deep_turn(k,now,17.f+9.f*sp_random(k+2),&o);q=sp_random(o+1);
-   y=SPARKLES_H*(.68f-.72f*(.6f*p+.4f*p*p));                                    /* more than twice as fast at the end */
-   x=sp_deep_path(y)+(sp_random(o+2)+sp_random(o+3)-1)*1.2f*sp_deep_half(y);
-   r=1.f+(.5f+3.3f*q*q*q)*p;a=sp_smooth(p*8)*(1-sp_smooth((p-.94f)*16))*(.50f+.50f*sp_random(o+4));
-  }else if(i<SP_DEEP_MIST_STREAM+SP_DEEP_MIST_CLOUD){
-   p=sp_deep_turn(k,now,9.f+6.f*sp_random(k+2),&o);q=sp_random(o+1);
-   float wide=.88f+.24f*p,at=sp_random(o+2);                                    /* spreads from its middle; lower on the right */
-   x=SPARKLES_W*(.30f+.78f*wide*(at-.5f));
-   y=SPARKLES_H*(.60f+.08f*at+.22f*wide*(sp_random(o+5)+sp_random(o+6)-1))-6.f*p;
-   r=1.f+1.5f*q*q*q;a=sp_smooth(p*5)*(1-sp_smooth((p-.75f)*4))*(.35f+.65f*sp_random(o+4));
-  }else{
-   p=sp_deep_turn(k,now,8.f+6.f*sp_random(k+2),&o);soft=(int)(2.99f*sp_random(o+1));
-   x=SPARKLES_W*(.05f+.70f*sp_random(o+2));y=SPARKLES_H*(.77f+.18f*sp_random(o+3))+10.f*p;x+=(x-SPARKLES_W*.45f)*.10f*p;
-   a=sp_smooth(p*4)*(1-sp_smooth((p-.7f)*3.3f))*(.25f+.40f*sp_random(o+4));
-   if(size<.8f){soft=-1;r=4;}                                                   /* the small picture has no soft ones */
-  }
-  a*=on*w->dim;sp_deep_dot(w->x+x*w->kx,w->y+y*w->ky,r*size,soft,a);
-  for(int c=soft>=0||i>=SP_DEEP_MIST_STREAM+SP_DEEP_MIST_CLOUD?0:(i<SP_DEEP_MIST_STREAM?1:2);c>0;c--){
-   uint32_t h=sp_hash(o+(unsigned)c*0x9e3779b9u);
-   sp_deep_dot(w->x+(x+((int)(h&255)-128)*(11.f/128))*w->kx,w->y+(y+((int)(h>>8&255)-128)*(9.f/128))*w->ky,1.f+(h>>30)*.25f*size,-1,a*(.5f+(h>>16&255)*(.5f/255)));
-  }
- }
-}
 /* Every bubble of the frame, noted down for sp_deep_compose or sp_deep_over. */
 static inline void sp_deep_bubbles(const sparkles_state*s,float now){
  sp_deep_bubbles_init();sp_deep_sprite_n=0;
@@ -860,5 +763,4 @@ static inline void sp_deep_bubbles(const sparkles_state*s,float now){
   sp_deep_put(o->x,o->y,o->r,o->a,&h,SP_DEEP_SUN_X,SP_DEEP_SUN_Y);
  }
  sp_deep_fizz(s,now);
- sp_deep_mist(&(sp_deep_view){0,0,1,1,1,1},now,sp_deep_level,crowd,1);
 }
