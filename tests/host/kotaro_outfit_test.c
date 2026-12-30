@@ -265,6 +265,34 @@ static void clothes_in_motion(void) {
 #endif
 
 /* ---- the box: never cut off ------------------------------------------------------------------------ */
+/* He runs: all the way through it the shirt ends in one dark line, also where his thigh crosses it; no piece of shirt is
+ * left behind the thigh, and no single cell of cloth anywhere (it would be a stray dot on his fur). */
+static void clothes_on_the_run(void) {
+  int hem = 0;
+  for (int look = 0; look < BOT_LOOK_PLAIN; look++) {
+    if (!shirt_wear(look)) continue;
+    for (int k = 0; k < 120; k++) {
+      bot_pose b; pose_at(&b, look, BOT_IDLE, false, k * .01f, k * .01f, false); b.run = true; b.run_s = k * .01f;
+      const bot_grid *g = draw(&b);
+      for (int y = 1; y < BOT_GH - 1; y++) {
+        bool thigh = false;
+        for (int x = 1; x < BOT_GW - 1; x++) {
+          const uint8_t c = g->c[y][x], p = g->p[y][x];
+          if (p == BP_HAUNCH) thigh = true;
+          if (!cloth(c)) continue;
+          CHECK(!(p == BP_SHIRT && thigh), "run %.2f look %d: a piece of shirt behind his thigh at %d,%d\n", k * .01, look, x, y);
+          CHECK(cloth(g->c[y][x - 1]) || cloth(g->c[y][x + 1]) || cloth(g->c[y - 1][x]) || cloth(g->c[y + 1][x]), "run %.2f look %d: a dot of cloth at %d,%d\n", k * .01, look, x, y);
+          if (p == BP_SHIRT && g->p[y][x + 1] == BP_HAUNCH && bot_fur(g->c[y][x + 1]) && cloth(g->c[y][x - 1])) {
+            hem++;
+            CHECK(c == BX_CLOTH_DK, "run %.2f look %d: the shirt's edge at his thigh is open at %d,%d\n", k * .01, look, x, y);
+          }
+        }
+      }
+    }
+  }
+  CHECK(hem > 500, "only %d cells of hem at his thigh\n", hem);
+  printf("clothes on the run: one closed hem (%d cells of it at his thigh), no dots, nothing behind the thigh\n", hem);
+}
 static int box_frames;
 static void inside(const bot_pose *b, const char *what) {
   const bot_grid *g = draw(b);
@@ -373,6 +401,7 @@ int main(void) {
   clothes();
 #ifndef KOTARO_OLD
   clothes_in_motion();
+  clothes_on_the_run();
 #endif
   never_cut_off();
   if (fails) {

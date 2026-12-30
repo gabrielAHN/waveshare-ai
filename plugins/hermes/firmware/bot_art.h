@@ -305,8 +305,8 @@ static inline void bot_pass_shade(bot_grid *g) {
       else if (cloth) g->c[y][x] = cat <= 1 ? BX_CLOTH : (cat == 2 ? BX_CLOTH_SH : BX_CLOTH_DK);
       else g->c[y][x] = cat <= 1 ? BX_CLOTH2 : BX_CLOTH2_SH;
     }
-  /* the hem: a shirt / collar edge on his fur (body or legs) is the dark trim row (in place: the trim is
-   * still cloth, and only fur neighbours count) */
+  /* the hem: a shirt / collar edge on his fur (body, thigh or legs) is the dark trim row, all of it, so it stays one line
+   * when his thigh crosses it (in place: the trim is still cloth, and only fur neighbours count) */
   static const int8_t d4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
   for (int y = cy0; y <= cy1; y++)
     for (int x = 0; x < BOT_GW; x++) {
@@ -314,7 +314,7 @@ static inline void bot_pass_shade(bot_grid *g) {
       for (int k = 0; k < 4; k++) {
         int nx = x + d4[k][0], ny = y + d4[k][1];
         uint8_t q = bg_at(g, nx, ny);
-        if ((q != BP_TORSO && q != BP_LEGL && q != BP_LEGR) || !bot_fur(g->c[ny][nx])) continue;
+        if ((q != BP_TORSO && q != BP_HAUNCH && q != BP_LEGL && q != BP_LEGR) || !bot_fur(g->c[ny][nx])) continue;
         int bx = x - d4[k][0], by = y - d4[k][1];
         if (!bg_at(g, bx, by) || !bot_cloth(g->c[by][bx])) continue;   /* a sliver of it is all shirt */
         g->c[y][x] = BX_CLOTH_DK;
@@ -913,6 +913,12 @@ static inline void bot_draw_grid(bot_grid *g, const bot_pose *b, const bot_motio
     bg_ell(g, B.foot.x, B.foot.y, B.foot.rx, B.foot.ry, BX_FUR, BP_HAUNCH, 0);
     bot_sheet_toes(g, B.foot.x - 1.f, B.foot.y - .5f, BP_HAUNCH);
   }
+  if (shirt)   /* his thigh reaches through the shirt's edge (running): what is left of it behind the thigh is fur */
+    for (int y = sy0; y <= sy1; y++)
+      for (int x = sx0, behind = 0; x <= sx1; x++) {
+        if (g->p[y][x] == BP_HAUNCH) behind = 1;
+        else if (behind && g->p[y][x] == BP_SHIRT) { g->p[y][x] = BP_TORSO; g->c[y][x] = BX_FUR; }
+      }
   /* the hood, lying on the back of his neck: a soft bump with its opening (a darker fold) on top */
   g->dx = bx; g->dy = BOT_GY + by;
   if (wear == BOT_WEAR_HOODIE) {
@@ -1095,6 +1101,11 @@ static inline void bot_draw_grid(bot_grid *g, const bot_pose *b, const bot_motio
     for (int y = 37; y <= BOT_GROUND; y++) bg_put(g, 35, y, (y + 2 * step) % 3 ? BX_STAR : BX_DRIP, BP_FXN, 0);
   }
   bot_pass_outline(g);
+  if (shirt && b->run)   /* stretched and bent, an outline can leave a single cell of cloth beside it: that is a stray dot */
+    for (int y = 1; y < BOT_GH - 1; y++)
+      for (int x = 1; x < BOT_GW - 1; x++)
+        if (bot_cloth(g->c[y][x]) && !bot_cloth(g->c[y][x - 1]) && !bot_cloth(g->c[y][x + 1]) && !bot_cloth(g->c[y - 1][x]) &&
+            !bot_cloth(g->c[y + 1][x])) g->c[y][x] = BX_FUR;
 }
 /* The soft ground shadow (it stays on the ground while he jumps, smaller the higher he is). */
 static inline void bot_shadow(uint16_t *p, int ox, int oy, int cp, float jump, uint16_t c) {
