@@ -1,10 +1,10 @@
-# Home icons: Google Material Symbols Rounded
+# Google Material Symbols Rounded
 
-The firmware embeds four Google **Material Symbols Rounded** icons (`auto_awesome`, `mic`,
-`settings`, `sensors`) as alpha masks; the Home Settings and Sensor tiles draw them. The Home
-Sparkles tile draws a render from the device's own sparkle renderer instead
-(`plugins/hermes/firmware/sparkle_image.h`, `tools/build_sparkle_image.c`), and the Ask tile draws the bot
-art ([KOTARO.md](../plugins/hermes/KOTARO.md)).
+The repository keeps four Google **Material Symbols Rounded** icons (`auto_awesome`, `mic`,
+`settings`, `sensors`) and their alpha masks. No screen draws them at present, so they are not in the
+firmware image: the Home tiles, the menu icons and the mic are drawn in code (`home_icons.h`,
+`settings_menu.h`, `ask_mic.h`), the Sparkles tile is its page, and the Ask tile is the bot art
+([KOTARO.md](../plugins/hermes/KOTARO.md)).
 
 ## Provenance and licence
 
@@ -26,8 +26,7 @@ python3 tools/generate_material_symbols.py --check   # verify the committed head
 
 The converter verifies the input hashes, rasterizes each SVG at 1152 DPI before downsampling to a
 192x192 alpha mask (upscaling a small bitmap looks blurry), and translates the actual ink bounds to
-the centre of the mask. The named device's `firmware/main/material_symbols.h` embeds those masks; the firmware only
-alpha-blends them into its RGB565 frame (no fonts, network or extra display owner at runtime).
+the centre of the mask. The named device's `firmware/main/material_symbols.h` holds those masks; a page that wants
+one includes it and alpha-blends it into its RGB565 frame (no fonts, network or extra display owner at runtime).
 Centring by ink bounds allows a half-pixel rounding difference; it does not mirror asymmetric
-official paths. The Home symbols occupy the centred 192 px region at (88,108) of each full-screen
-Home page.
+official paths.

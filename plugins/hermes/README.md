@@ -15,13 +15,23 @@ session has its own outline: cap, dome, bean, ball, oval, disc or pear. Tap a se
 moment; hold it and it follows your finger, let go and it floats on. A session that starts to work swells too. Touch
 open water and a bubble that is no session's rises from your fingertip. The other bubbles make room.
 The Sparkles tile on Home is
-the page itself, edge to edge, with the same bubbles: opening it moves nothing. Every Home tile is its service alone,
+the page itself, edge to edge, with the same bubbles. Every Home tile is its service alone,
 large on a plain page, with no name and no frame, only a word below it when it is not ready.
-Swipe sideways for Sea (pictured), light water with sparkles.
+Swipe sideways for **Sea** (pictured): light on soft, powder blue water, one light per open session. A working session's is
+large and flashes again and again, an idle one's is small and quiet. Hold a light and it grows and goes with your finger.
 In Settings > Sound, the Sparkles row picks what drives them. Tap it to change: Hermes sessions (the default), Home
 Assistant (with its plugin built; the sensor readings drive them) or Off. Off plays the water on its own.
-Ask holds for 400 ms, records 16 kHz PCM16, then carries the
-turn through the selected profile's stock SDK. The SDK remains the sole voice listener.
+
+**Ask** is Kotaro and one round mic. Hold the mic (or him) and talk: the lights of the page gather round him into one glow
+that swells with your voice. Let go and he plays with the glowing point, your command, until the answer is there.
+
+| Swipe | Result |
+|---|---|
+| sideways | the next bot: Kotaro runs off that way, changes out of sight and runs in from the other side in its clothes |
+| down from the top | a new chat with the same bot: the old one drops out of the page. In a chat longer than the page a drag further down reads back instead |
+
+What a bot may do is set in **Settings**, not here. A hold counts after 400 ms and records 16 kHz PCM16; the turn goes
+through the selected profile's stock SDK, which remains the sole voice listener.
 
 ## Install
 
@@ -98,8 +108,7 @@ board and `boards --revoke-phone ID` clears its phone approvals.
 ## Verify
 
 - `status` and `provider list` show Hermes, Sparkles/Ask and the expected sign-in gateway.
-- An open session creates a Sparkles bubble (a glow in Sea); a working session is larger or brighter and
-  raises busy density.
+- An open session creates a Sparkles bubble (a light in Sea), large while it works and small while it is idle.
 - Ask switches among configured profiles and shows listening, working and reply states.
 - Wrong machine scope/audience/client, expired tokens, JWKS failure, sign-out and disallowed groups
   fail closed. Group changes require sign-out and approval again.

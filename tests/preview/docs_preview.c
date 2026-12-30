@@ -6,6 +6,7 @@
 #include <string.h>
 #define BOT_NO_LOCAL_OUTFITS 1  /* documentation renders use public art only */
 #include "home_render.h"
+#define SEA_AT 21.f   /* seconds: all seven lights show and one flares */
 static const char*dir;
 static void save(home_ui*s,const char*name){
  uint16_t*p=malloc(SPARKLES_PIXELS*2);assert(p&&home_render(s,p,SPARKLES_PIXELS));
@@ -34,14 +35,22 @@ static voice_command cmd(unsigned status,const char*said,const char*reply){
  voice_command c={.status=status};strcpy(c.id,"0123456789abcdef0123456789abcdef");
  snprintf(c.transcript,sizeof c.transcript,"%s",said);snprintf(c.text,sizeof c.text,"%s",reply);return c;
 }
+/* `count` open sessions, the last `idle` of them idle, and the page's own `seconds` of life with them. */
+static void sessions(home_ui*s,int count,int idle,float seconds){
+ s->live=(live_state){.valid=true,.count=(unsigned char)count,.idle_count=(unsigned char)idle,.level=2,.flags=LIVE_FLAG_MEASURED};
+ for(int i=0;i<count;i++){s->live.ids[i]=(uint64_t)(i+1)*0x1234567u+77;s->live.idle[i]=i>=count-idle;}
+ uint16_t*p=malloc(SPARKLES_PIXELS*2);assert(p);
+ for(int i=0;i<(int)(seconds/.06f);i++){now+=60000;home_sample(s,now,false,0,0);s->live_now_us=s->live.received_us=now;assert(home_render(s,p,SPARKLES_PIXELS));}
+ free(p);
+}
 int main(int argc,char**argv){
  dir=argc>1?argv[1]:"build/docs-preview";
  static home_ui s;
  static const char*tile_frame[]={"hermes--home-sparkles","hermes--home-ask","home_assistant--home-sensor","home-settings"};
- for(int k=0;k<HOME_TILES;k++){working(&s);s.tile=k;save(&s,tile_frame[k]);}
- memset(&s,0,sizeof s);s.page=SPARKLES;s.input.scene.time=3;s.input.stamp_us=3000000;
- for(int i=0;i<120;i++)direct_sample(&s.input,3010000+i*10000,true,120+i,200);
- save(&s,"hermes--sparkles");
+ for(int k=0;k<HOME_TILES;k++){working(&s);s.tile=k;if(k==home_tile_index(SPARKLES))sessions(&s,5,2,9);save(&s,tile_frame[k]);}
+ /* Sea: seven sessions, four of them working. */
+ working(&s);s.page=SPARKLES;home_sparkle_entry(&s);home_sample(&s,now,false,0,0);s.input.scene.style=s.input.scene.style_from=SP_SEA;
+ sessions(&s,7,3,SEA_AT);save(&s,"hermes--sparkles");
  memset(&s,0,sizeof s);s.page=SETTINGS;s.connected=s.saved=true;strcpy(s.credentials.ssid,"Example network");
  s.settings_tab=SETTINGS_MENU;s.battery=(battery_view){.known=true,.ok=true,.present=true,.percent=64,.vbat_mv=3812,.eta_min=-1};save(&s,"page-settings");  /* the Settings menu */
  /* Sensor: fresh readings, PM2.5 moderate (the Air tile reads "Okay"), the rest good. */
@@ -61,7 +70,8 @@ int main(int argc,char**argv){
  /* Running: compact working bot (Stop badge), Hermes' live status phrase above it. */
  helper_release(&s.helper,now);run(&s,.3f);
  voice_command c=cmd(VOICE_RUNNING,"What's on my calendar tomorrow morning?","");
- helper_apply(&s.helper,&c);helper_note(&s.helper,"Checking your calendar");run(&s,1.3f);
+ helper_apply(&s.helper,&c);ask_steps_push(&s.helper.steps,"Reading your request");
+ helper_note(&s.helper,"Checking your calendar for tomorrow");ask_steps_push(&s.helper.steps,"Checking your calendar for tomorrow");run(&s,1.3f);
  save(&s,"hermes--ask-running");
  /* Done: the reply typed out, a happy bot. */
  c=cmd(VOICE_DONE,"What's on my calendar tomorrow morning?","You have two meetings tomorrow morning: a design review at 9:30 and a 1:1 with Sam at 11. Want me to block focus time after lunch?");
@@ -91,11 +101,7 @@ int main(int argc,char**argv){
  /* Hermes: the Hermes tab signed in, the Sound tab, Sparkles in its Deep style, Ask (done) in Dark. */
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_SOUND;save(&s,"hermes--settings-sound");
  working(&s);s.page=SPARKLES;home_sparkle_entry(&s);
- s.live=(live_state){.valid=true,.count=5,.idle_count=2,.level=2,.flags=LIVE_FLAG_MEASURED};
- for(int i=0;i<5;i++){s.live.ids[i]=(uint64_t)(i+1)*0x1234567u+77;s.live.idle[i]=i>2;}
- {uint16_t*p=malloc(SPARKLES_PIXELS*2);assert(p);   /* 9 s: the bubbles spread out */
-  for(int i=0;i<150;i++){now+=60000;home_sample(&s,now,false,0,0);s.live_now_us=s.live.received_us=now;assert(home_render(&s,p,SPARKLES_PIXELS));}
-  free(p);}
+ sessions(&s,5,2,9);   /* the bubbles spread out */
  save(&s,"hermes--sparkles-deep");
  ask(&s,0);run(&s,1);helper_press(&s.helper,now);
  for(int i=0;i<60;i++){s.helper.level_milli=300+(unsigned)(650*fabsf(sinf(i*.23f)));run(&s,.01f);}

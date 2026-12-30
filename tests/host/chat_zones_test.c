@@ -19,7 +19,33 @@ static int shared(helper_view *h, int *row, bool mic) {
   }
   return n;
 }
+/* The live steps card: the current step is all there, on two lines when it needs them (two phrases that only part near their
+ * end must not look alike), the older ones make room for it, and nothing leaves the card. */
+static void steps_card(void) {
+  static helper_view h;
+  static const char *const phrase[] = {"Reading the page", "Checking your calendar", "Checking your calls", "Looking for the trains to Kyoto tomorrow",
+                                       "Looking for the trains to Kyoto on Friday"};
+  enum { PHRASES = sizeof phrase / sizeof phrase[0] };
+  h.chat = true; h.state = HV_RUNNING; strcpy(h.id, "0123456789abcdef0123456789abcdef");
+  for (int before = 0; before < ASK_STEPS; before++) {
+    static uint16_t shot[PHRASES][SPARKLES_PIXELS];
+    for (int k = 0; k < PHRASES; k++) {
+      ask_steps_clear(&h.steps);
+      for (int i = 0; i < before; i++) { char done[24]; snprintf(done, sizeof done, "Step number %d", i + 1); ask_steps_push(&h.steps, done); }
+      ask_steps_push(&h.steps, phrase[k]);
+      assert(h.steps.n == before + 1 && h.steps.live);
+      memset(base, 0x5a, sizeof base); memcpy(shot[k], base, sizeof base);
+      ask_draw_card(shot[k], &h, "", 0);
+      for (int i = 0; i < SPARKLES_PIXELS; i++) if (shot[k][i] != base[i]) {
+        const int x = i % 368, y = i / 368;
+        assert(x >= HELPER_CARD_X - 1 && x <= HELPER_CARD_X + HELPER_CARD_W && y >= HELPER_STATUS_Y - 1 && y <= HELPER_STATUS_Y + HELPER_CARD_H);
+      }
+      for (int j = 0; j < k; j++) assert(memcmp(shot[j], shot[k], sizeof shot[k]));
+    }
+  }
+}
 int main(void) {
+  steps_card();
   static helper_view h;
   h.chat = true; h.cont = true; h.nbots = 3;
   static char longtxt[900];

@@ -56,8 +56,8 @@ Keep `providers.hermes.bots`, its SDK profile map and dashboard `command_profile
 
 ## Conversation and replies
 
-Swiping bots preserves each conversation. Pulling down from Ask's top, or pulling the newest
-message up, starts a new chat: the board sends `session.new` before the next utterance (Hermes
+Swiping bots preserves each conversation. Pulling down from Ask's top (or anywhere on a chat with
+nothing to scroll) starts a new chat: the board sends `session.new` before the next utterance (Hermes
 `/new`). It hides the reset acknowledgement. Stop sends `cancel` (Hermes `/stop`). Approval
 prompts are declined on the board; cancelled or failed turns are shown as such.
 

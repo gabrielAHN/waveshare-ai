@@ -3,7 +3,7 @@
  * from above, no outline. Included by ask_render.h; colours are theme roles, so Light, Dark and every accent come
  * out of the same code. Nothing is drawn at y >= ASK_BAND_Y.
  *   rest       the mic, in a light that breathes; under a finger it gives way a little
- *   listening  it grows and its light follows the voice (the big light is round Kotaro: orbs.h)
+ *   listening  it grows and lights up from within, and its light follows the voice (the big light is round Kotaro: orbs.h)
  *   working    it is Stop, and a ring turns round it
  *   blocked    flat and grey; a ring turns while the page is still finding out */
 #include <math.h>
@@ -49,6 +49,7 @@ typedef struct {
   int icon;
   float size;                          /* the icon's (1 = as above) */
   float sheen;                         /* the light on its upper half, 0..1 */
+  ask_rgb core; float lit;             /* lit from within: the colour of its middle, how strong (0..1) */
   ask_rgb light; float glow, reach;    /* the light round it: how strong at the edge (0..1), how far (px) */
   ask_rgb ring; float ring_a, turn;    /* the ring that turns in the light's place: how strong, its head's angle */
 } ask_button;
@@ -81,6 +82,7 @@ static inline void ask_draw_button(uint16_t *p, float cx, float cy, const ask_bu
         ask_rgb f = row;
         float sheen = ask_sat(1 - (fx * fx * 1.1f + high * high * 2.2f) * r2), ink = 0;
         if (sheen > 0 && b->sheen > 0) f = ask_mix(f, white, .30f * b->sheen * sheen * sheen);
+        if (b->lit > 0) { const float u = 1 - d * d * r2; f = ask_mix(f, b->core, b->lit * ask_sat(u * (2 - u))); }
         if (fabsf(fx) < 17 * b->size && fabsf(fy) < 17 * b->size)
           ink = b->icon == ASK_ICON_STOP ? ask_cover_stop(fx / b->size, fy / b->size) : ask_cover_mic(fx / b->size, fy / b->size);
         if (ink > 0) f = ask_mix(f, b->ink, ink);
@@ -99,6 +101,11 @@ static inline ask_mic_look ask_mic_look_of(const helper_view *h) {
   if (h->state == HV_TRANSCRIBING || h->state == HV_RUNNING || h->state == HV_STOPPING) return ASK_MIC_WORK;
   return ASK_MIC_IDLE;
 }
+/* Held, it is a lamp: the middle of the disc goes this far to white and runs into the accent at its rim (a disc that is pale
+ * all over looks switched off on a white page), and the mic on it is this much darker than the accent. */
+#define ASK_LIT_CORE .62f
+#define ASK_LIT_INK .42f
+#define ASK_LIT_GROW 3.5f
 static inline void ask_draw_mic(uint16_t *p, const helper_view *h) {
   const ask_mic_look look = ask_mic_look_of(h);
   const float t = h->orbs.time, voice = helper_level(h), press = ask_sat(h->kot.lean), end = ASK_GLOW_R - .5f;
@@ -115,10 +122,11 @@ static inline void ask_draw_mic(uint16_t *p, const helper_view *h) {
     b.ring = fill; b.ring_a = 1; b.turn = t * 3.2f;
   } else {
     const float live = look == ASK_MIC_LISTEN ? ask_sat(h->orbs.gather) : 0;
-    b.r = ASK_MIC_R - 2.f * press * (1 - live) + 2.2f * live;
+    b.r = ASK_MIC_R - 2.f * press * (1 - live) + ASK_LIT_GROW * live;
     b.size *= 1 - .06f * press * (1 - live) + .06f * live;
-    b.glow = .46f + .08f * sinf(t * 1.6f) + .30f * press + live * (.20f + .5f * voice);
-    b.top = ask_mix(b.top, white, .12f * live); b.low = ask_mix(b.low, white, .10f * live);
+    b.glow = (.46f + .08f * sinf(t * 1.6f) + .30f * press) * (1 - live) + (.34f + .46f * voice) * live;
+    b.core = ask_mix(fill, white, ASK_LIT_CORE); b.lit = live;
+    b.ink = ask_mix(b.ink, ask_mix(fill, black, ASK_LIT_INK), live);
   }
   b.reach = end - b.r;
   if (b.glow > 1) b.glow = 1;

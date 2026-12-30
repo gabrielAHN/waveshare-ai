@@ -33,9 +33,9 @@ tricks (`bot_tricks.h`) are the quota menu-bar app's, frame for frame.
 4. **Outline and rim.** A 1-cell black outline goes round every part and between overlapping parts,
    except where a leg grows out of the body or the shirt sits on it. A white sticker rim goes round
    the outside.
-5. **Blit.** The grid is scaled up by whole screen pixels per cell: 4 on the Ask page and the Home
+5. **Blit.** The grid is scaled up by whole screen pixels per cell: 4 on the Ask page, 7 on the Home
    tile, 2 in the chat row. Cells stay crisp. A jump moves the whole sprite in screen pixels (eased);
-   his ground shadow stays on the ground and shrinks. When he turns round, two turn frames squash the
+   his ground shadow stays on the ground and shrinks (on black there is none to see). When he turns round, two turn frames squash the
    sprite to 3/4 and 1/2 width before it shows mirrored, so he never flips instantly (a trick turns
    through its own whole views instead: from the front, from behind, half from behind).
 
@@ -51,7 +51,7 @@ tail, hind leg or paws, in any pose. The Home Ask tile's Kotaro wears nothing.
 | Mood | What he does |
 |------|--------------|
 | idle | breathes, blinks, sways his tail (a wag burst now and then), glances round, flicks an ear; his own tricks (below) |
-| listening | sits up, ears perk up, mouth opens with the voice level, a glow round his head |
+| listening | sits up, ears perk up, mouth opens with the voice level; the page's lights gather round him (`orbs.h`) |
 | working | swats at the glowing point (the command) at his paws, and plays a game with it now and then (below) |
 | done | celebrates (crouch, jump with a spin in the air, sparkles), then the happy wag, then calm idle |
 | error | sad: droopy ears, sad brows, a tear, tail down |

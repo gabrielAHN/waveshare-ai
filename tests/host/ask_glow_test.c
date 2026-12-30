@@ -112,6 +112,8 @@ static void round_him(void) {
   theme_use(THEME_LIGHT, 0);
 }
 static float lum(uint16_t v) { return (v >> 11) * 8 * .3f + ((v >> 5) & 63) * 4 * .59f + (v & 31) * 8 * .11f; }
+static double linear(double v) { return v <= .03928 ? v / 12.92 : pow((v + .055) / 1.055, 2.4); }
+static double luminance(uint16_t v) { return .2126 * linear((v >> 11) / 31.) + .7152 * linear((v >> 5 & 63) / 63.) + .0722 * linear((v & 31) / 31.); }   /* WCAG */
 static void mic(void) {
   static helper_view h;
   for (int mode = THEME_LIGHT; mode <= THEME_DARK; mode++) {
@@ -153,6 +155,19 @@ static void mic(void) {
       }
     }
     assert(sum[1] > sum[0] * 1.25f);
+    /* held, it lights up: the disc is another one at a glance, and the mic on it reads in every accent */
+    for (int accent = 0; accent < THEME_ACCENTS; accent++) {
+      theme_use(mode, accent);
+      const int x = ASK_MIC_X - 20, y = ASK_ROW_CY + 6;   /* on the disc, beside the mic's cradle */
+      memset(&h, 0, sizeof h); DRAW(fr); const float rest = lum(fr[y * 368 + x]);
+      h.state = HV_LISTENING; h.orbs.gather = 1; h.orbs.level = .5f; DRAW(fr2);
+      assert(lum(fr2[y * 368 + x]) > rest + 50);
+      const ask_rgb rim = ask_unpack(fr2[ASK_ROW_CY * 368 + ASK_MIC_X - ASK_MIC_R - 2]), fill = ask_rgb_of(TA_FILL);   /* the accent holds its rim */
+      assert(3 * (fabsf(rim.r - fill.r) + fabsf(rim.g - fill.g) + fabsf(rim.b - fill.b)) < 765 - rim.r - rim.g - rim.b);
+      const double disc = luminance(fr2[y * 368 + x]), ink = luminance(fr2[(ASK_ROW_CY - 6) * 368 + ASK_MIC_X]);
+      assert((disc + .05) / (ink + .05) > 3.3);
+    }
+    theme_use(mode, 0);
     /* Hermes works: Stop, and a ring that turns; nothing else on it moves */
     memset(&h, 0, sizeof h); h.state = HV_RUNNING; strcpy(h.id, "0123456789abcdef0123456789abcdef");
     h.orbs.time = 1; DRAW(fr); h.orbs.time = 1.5f; DRAW(fr2);

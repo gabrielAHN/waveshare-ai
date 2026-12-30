@@ -36,20 +36,27 @@ static inline void ask_caption(uint16_t *p, int cx, int y, const char *text, uin
 }
 
 /* ---- the live steps card (chat layout, beside the compact bot) -------------------------------- */
-#define ASK_CARD_COLS 20
+#define ASK_CARD_COLS 21
 #define ASK_CARD_PITCH 24
-static inline void ask_step_line(uint16_t *p, int x, int y, const char *text, bool current, float t) {
-  char line[ASK_CARD_COLS + 4];
-  helper_fit(text, line, sizeof line, ASK_CARD_COLS);
-  if (current) {
-    home_rect(p, x + 6, y - 3, HELPER_CARD_W - 12, 24, 12, theme_c(TA_TINT));
-    int pulse = (int)(1.5f * (.5f + .5f * sinf(t * 6.f)));
-    ask_disc(p, x + 20, y + 8, 5 + pulse, theme_c(TA_FILL));
-    home_text(p, x + 34, y, line, 1, HH_TEXT);
-  } else {
-    ask_disc(p, x + 20, y + 8, 3, HH_MUTED);
-    home_text(p, x + 34, y, line, 1, HH_MUTED);
+#define ASK_CARD_WRAP 20      /* from a step's line to its next */
+#define ASK_CARD_TEXT 31      /* where a step's text starts, right of its dot */
+/* `done` steps, a line each (cut when it is too long), then the current one: tinted, with a dot that beats, and in full on
+ * up to three lines, since Hermes' phrases are often wider than the card. The oldest steps make room for it. */
+static inline void ask_draw_steps(uint16_t *p, int x, int y0, const char (*step)[ASK_STEP_LEN], int done, const char *current, float t) {
+  static char now[3][HELPER_COLS + 1];   /* static: owner-task stack budget */
+  const int rows = current ? helper_wrap(current, ASK_CARD_COLS, 3, now) : 0, last = rows ? ASK_CARD_PITCH + (rows - 1) * ASK_CARD_WRAP : 0;
+  while (done > 0 && done * ASK_CARD_PITCH + last > HELPER_CARD_H) { step++; done--; }
+  int y = y0 + (HELPER_CARD_H - done * ASK_CARD_PITCH - last) / 2 + 3;
+  for (int i = 0; i < done; i++, y += ASK_CARD_PITCH) {
+    char line[ASK_CARD_COLS + 4];
+    helper_fit(step[i], line, sizeof line, ASK_CARD_COLS);
+    ask_disc(p, x + 18, y + 8, 3, HH_MUTED);
+    home_text(p, x + ASK_CARD_TEXT, y, line, 1, HH_MUTED);
   }
+  if (!rows) return;
+  home_rect(p, x + 6, y - 3, HELPER_CARD_W - 12, last, 12, theme_c(TA_TINT));
+  ask_disc(p, x + 18, y + 8, 5 + (int)(1.5f * (.5f + .5f * sinf(t * 6.f))), theme_c(TA_FILL));
+  for (int i = 0; i < rows; i++) home_text(p, x + ASK_CARD_TEXT, y + i * ASK_CARD_WRAP, now[i], 1, HH_TEXT);
 }
 static inline void ask_draw_card(uint16_t *p, const helper_view *h, const char *caption, uint16_t color) {
   const int x = HELPER_CARD_X + ask_move_x(&h->move), y0 = HELPER_STATUS_Y + ask_move_y(&h->move);
@@ -57,18 +64,14 @@ static inline void ask_draw_card(uint16_t *p, const helper_view *h, const char *
   if (!work && !caption[0]) return;
   ask_pill(p, x, y0, HELPER_CARD_W, HELPER_CARD_H, 18);
   if (work) {
-    int n = h->steps.n;
-    if (h->state == HV_STOPPING || !n) {   /* no phrase yet: the state's own words as the one current step */
-      int y = y0 + (HELPER_CARD_H - 18) / 2;
-      ask_step_line(p, x, y, caption[0] ? caption : "Working...", true, h->orbs.time);
-      return;
-    }
-    int top = y0 + (HELPER_CARD_H - (n * ASK_CARD_PITCH - 6)) / 2 + 3;
-    for (int i = 0; i < n; i++) ask_step_line(p, x, top + i * ASK_CARD_PITCH, h->steps.s[i], i == n - 1 && h->steps.live, h->orbs.time);
+    const int n = h->steps.n;
+    if (h->state == HV_STOPPING || !n)   /* no phrase yet: the state's own words as the one current step */
+      ask_draw_steps(p, x, y0, h->steps.s, 0, caption[0] ? caption : "Working...", h->orbs.time);
+    else ask_draw_steps(p, x, y0, h->steps.s, h->steps.live ? n - 1 : n, h->steps.live ? h->steps.s[n - 1] : NULL, h->orbs.time);
     return;
   }
   static char lines[4][HELPER_COLS + 1];
-  int n = helper_wrap(caption, ASK_CARD_COLS + 2, 3, lines);
+  int n = helper_wrap(caption, ASK_CARD_COLS + 1, 3, lines);
   int top = y0 + (HELPER_CARD_H - n * 22) / 2 + 2;
   for (int i = 0; i < n; i++) home_text(p, x + 16, top + i * 22, lines[i], 1, color);
 }

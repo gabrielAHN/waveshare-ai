@@ -169,7 +169,7 @@ static bool gw_stopped_unsent(voice_command *command, const char *rid) {
 }
 
 /* One Thinking / Model command, typed to Hermes just before the spoken message on the SAME connection
- * (ask_prefs.h: never --global; a refusal is recorded and shown on the settings sheet, never as a chat
+ * (ask_prefs.h: never --global; a refusal is recorded and shown on that bot's page in Settings, never as a chat
  * reply). `from` = when the first command was sent: all of them share one ASK_ACK_TIMEOUT_US.
  * false = no clean end (no answer in time, a question, an error, the link went down): the caller drops this
  * connection and sends the message on a new one, without the settings. The message itself is never given up. */
@@ -340,7 +340,7 @@ static void send_command_gateway(size_t samples, const char *source) {
   /* This bot's Thinking / Model choice, applied now (one typed command each) when Hermes' chat does not
    * have it yet; a new chat starts fresh in Hermes, so it is sent again after session.new. A setting that
    * does not end cleanly never costs the message: it goes out on a new connection (a late answer to the
-   * setting is told apart by ask_turn.h), and the settings sheet says what happened. */
+   * setting is told apart by ask_turn.h), and that bot's page in Settings says what happened. */
   {
     ask_pref pref;
     ask_plan plan;

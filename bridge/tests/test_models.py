@@ -1,4 +1,4 @@
-"""WBM1 model lists for the Ask settings sheet: configuration, wire frame, the real HTTP route and its gates."""
+"""WBM1 model lists for each bot's page in Settings: configuration, wire frame, the real HTTP route and its gates."""
 import copy
 import struct
 import unittest

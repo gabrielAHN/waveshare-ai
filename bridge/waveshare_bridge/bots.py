@@ -211,7 +211,7 @@ def decode_frame(data):
 
 
 # ---------------------------------------------------------------------------------------- WBM1 models
-# GET /v1/models: each bot's short list of models the Ask page's settings sheet offers (optional
+# GET /v1/models: each bot's short list of models its page in Settings offers (optional
 # ``bot_models`` configuration; empty by default). The board types "/model <arg> --session" itself:
 # the argument here is plain words only (a model, optionally ``--provider <slug>``), never a flag that
 # would change the user's defaults. Layout (little-endian), mirrored by firmware ask_prefs.h:

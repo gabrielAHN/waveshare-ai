@@ -49,16 +49,17 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    metadata using `session.active_list`; optional bounded `session.status` sampling adds token
    counters and canonical provider evidence, never message contents or account usage calls.
    IDs become HMAC pseudonyms with the private `board.key` and the fixed domain label defined in
-   `live_bridge.py`. Open sessions have a glow; idle ones are softer, working ones brighter with
-   a star. In Sea the ambient density follows the
-   working sessions' token rate (level 0..5 in the frame); Deep shows one bubble per open session. Unknown provider evidence stays neutral;
-   Anthropic, OpenAI Codex and OpenRouter have explicit codes. Stale/failed/empty live evidence
-   clears automatic activity; touch sparkles remain independent. Device live freshness is 10 s.
+   `live_bridge.py`. Both styles draw one thing per open session and nothing else: a bubble in Deep
+   (`sparkles_deep.h`), a light on the water in Sea (`sparkles_sea.h`), large while the session works and small
+   while it is idle. The frame also carries the working sessions' token rate (level 0..5) and each session's
+   provider (Anthropic, OpenAI Codex and OpenRouter have explicit codes, unknown stays neutral); neither is drawn.
+   Stale/failed/empty live evidence clears automatic activity; what a finger makes (`sparkles_finger.h`) remains
+   independent. Device live freshness is 10 s.
    Settings > Sound picks what drives them (`sparkle_source.h`): Hermes sessions (default), Home Assistant or Off,
    stored in NVS key `session` as 1, 2 or 0 (absent or unknown means Hermes). With Home Assistant the board does not
    fetch `/v1/live`; it reads `/v1/home` while Home or Sparkles shows and turns each known reading into one entry of
    the same live view: idle when good, working when medium or bad, level 1-2 for medium, 3-4 for bad. Freshness is 45 s.
-2. **Ask:** a stationary hold within the bot control arms after **400 ms**. The ES8311 captures
+2. **Ask:** a stationary hold on Kotaro or the mic arms after **400 ms**. The ES8311 captures
    16 kHz PCM16; firmware drops the initial settling samples and conditions speech gain.
    The board authenticates to `wss://<bridge>:8768/gadget/<bot>` with the same certificate pin.
    The front checks its enrolled identity, resolved Hermes phone authorization and bot map,
@@ -73,7 +74,9 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    missing login does not alone block a routable bot. A down dashboard reports unavailable.
    The board blocks recording on a reported quota/phone/upstream gate; a quota reset countdown
    alone cannot unlock it. The gadget front does not inspect quota or agent commands.
-   Sideways swipes choose up to three profiles; selection persists and each conversation remains.
+   Sideways swipes choose up to three profiles; selection persists and each conversation remains. A swipe down
+   starts a new chat. `ask_move.h` holds the motion of both; the change itself is made in the one moment when nothing
+   of the chat is on the page.
 4. **Sensor:** `/v1/home` checks Home Assistant phone/group authorization, then fetches the
    configured endpoint through its bearer auth proxy. The endpoint keeps the Home Assistant
    credential and supplies text-valued readings; missing/non-numeric data shows `--`.
