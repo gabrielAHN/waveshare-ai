@@ -214,7 +214,7 @@ static inline void orbs_build_lut_glow(orbs_tone tone, float glow) {
   const int dark = orbs_theme_dark != 0;
   for (int w = 0; w < ORBS_WARM; w++)
     for (int i = 0; i < ORBS_LEVELS; i++) {
-      float t = i / (float)(ORBS_LEVELS - 1), warm = w / (float)(ORBS_WARM - 1), a[3], b[3];
+      float t = i / (float)(ORBS_LEVELS - 1), warm = w / (float)(ORBS_WARM - 1), a[3] = {0}, b[3] = {0};
       if (glow < 1) (dark ? orbs_colour_dark : orbs_colour_light)(&tone, warm, t, a);
       if (glow > 0) orbs_colour_glow(dark, &tone, warm, t, b);
       for (int c = 0; c < 3; c++) a[c] = glow <= 0 ? a[c] : (glow >= 1 ? b[c] : orbs_mix(a[c], b[c], glow));
@@ -291,7 +291,7 @@ static inline void orbs_render(const orbs_motion *m, uint16_t *p) {
   int n = orbs_layout(m, x, y, r);
   for (int i = 0; i < n; i++) r2[i] = r[i] * r[i];
   float gain = (0.62f + 0.48f * orbs_clamp(m->energy, 0, 2)) * 0.5f * (ORBS_LEVELS - 1) * loose;
-  orbs_light light;
+  orbs_light light = {0};
   if (near > 0) orbs_light_now(&light, m, near);
   orbs_field_samples = orbs_field_evals = 0;
   for (int gy = 0; gy < ORBS_GH; gy++) {
