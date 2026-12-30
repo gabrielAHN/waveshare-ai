@@ -196,7 +196,21 @@ static void accent(void) {
   printf("another accent: %d frames, biggest step %.0f of 255\n", frames, (double)worst);
   assert(frames >= 10 && worst < 40);
 }
+/* The caption under him shows as a shape of its own on the bare page and on his light, in both themes, and has no outline. */
+static void caption(void) {
+  for (int mode = THEME_LIGHT; mode <= THEME_DARK; mode++) {
+    theme_use(mode, 0);
+    for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = theme_c(TC_PAPER);
+    ask_pill(fr, 100, 200, 168, 32, 16);
+    const uint16_t in = fr[216 * 368 + 184], out = theme_c(TC_PAPER);
+    const int far = abs((in >> 11) - (out >> 11)) * 8 + abs((in >> 5 & 63) - (out >> 5 & 63)) * 4 + abs((in & 31) - (out & 31)) * 8;
+    assert(far >= 40);
+    for (int x = 100; x < 184; x++) assert(fabsf(lum(fr[216 * 368 + x]) - lum(out)) <= fabsf(lum(in) - lum(out)) + 1);   /* no line round it */
+  }
+  theme_use(THEME_LIGHT, 0);
+}
 int main(void) {
+  caption();
   voice_over_room();
   round_him();
   mic();

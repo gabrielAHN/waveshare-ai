@@ -42,6 +42,7 @@
 #include <math.h>
 #include <string.h>
 #include "soft_shapes.h"
+#include "theme.h"
 #include "helper_ui.h"
 
 /* A look = a row of bot_outfits (the index). The first four rows are fixed (named below); your own
@@ -166,7 +167,7 @@ static inline bot_colors bot_colors_of(const bot_pose *b) {
   /* the busy blocks pop on the warm orbs: the outfit colour (helper: its deep yellow) */
   c.dot = dress->dot_deep ? c.cloth_dk : c.cloth;
   c.dim = bot_rgb(g, 214, 186, 150);
-  c.shadow = g ? sp_pack_lcd(190, 186, 180) : sp_pack_lcd(236, 166, 106);
+  c.shadow = theme_dark() ? 0 : (g ? sp_pack_lcd(190, 186, 180) : sp_pack_lcd(236, 166, 106));   /* on black there is nothing to shade */
   c.halo = sp_pack_lcd(255, 216, 164); c.halo2 = sp_pack_lcd(255, 200, 140);
   c.heart = bot_rgb(g, 240, 92, 116); c.star = bot_rgb(g, 255, 206, 64);
   return c;
