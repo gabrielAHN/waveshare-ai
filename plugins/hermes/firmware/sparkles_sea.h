@@ -21,6 +21,7 @@
 #define SP_SEA_LOOP 48.f            /* seconds until the water repeats */
 #define SP_SEA_STEP 6.f             /* seconds from one wave to the next */
 #define SP_SEA_GONE .6f             /* seconds a closed session's sparkle takes to go */
+#define SP_SEA_HELD .6f             /* how brightly one shines in the hand, of a full flash */
 #define SP_SEA_TAU 6.2831853f
 #define SP_SEA_TURN (SP_SEA_TAU/SP_SEA_LOOP)   /* whole multiples of this times the seconds: the loop has no seam */
 /* x,y: its place on the water; ox,oy: how far from there a finger has it; work: 1 working .. 0 idle; gone: seconds since
@@ -325,7 +326,7 @@ static inline void sp_sea_sparkles(const sparkles_state*s,float now){
  sp_sea_sessions(s,now);sp_own_step(s,now,sp_sea_taken,sp_sea_drift);
  for(unsigned i=0;i<sp_sea_n;i++){
   sp_sea_star*b=&sp_sea->star[i];const float still=1-b->swell,k=(now-b->kick-.35f)*(1.f/.35f);
-  sp_sea_spark o={.key=b->key,.x=b->x+b->ox,.y=b->y+b->oy,.work=b->work,.amp=sp_smooth((now-b->born)*(1.f/.9f)),.flash=expf(-k*k)};
+  sp_sea_spark o={.key=b->key,.x=b->x+b->ox,.y=b->y+b->oy,.work=b->work,.amp=sp_smooth((now-b->born)*(1.f/.9f)),.flash=fmaxf(expf(-k*k),SP_SEA_HELD*b->swell)};
   o.w=sp_sea_ride_at(o.x,o.y,now);const float r=sp_sea_size(b,now)*sp_sea_near(o.w.deep);
   o.size=r*sp_sea_heave(o.w.h,b->work);o.size+=(sp_clamp(r*1.6f,26.f,42.f)-o.size)*b->swell;
   sp_sea_bob(&o.x,&o.y,&o.w,now,still);                                 /* in the hand it does not bob */
@@ -335,8 +336,10 @@ static inline void sp_sea_sparkles(const sparkles_state*s,float now){
  }
  for(unsigned i=0;i<sp_own_n;i++){
   const sp_own*o=&sp_owns[i];const float go=sp_smooth(o->loose);
-  sp_sea_spark p={.key=o->k,.x=o->x,.y=o->y,.work=.5f,.amp=sp_own_alpha(o)};
-  p.w=sp_sea_ride_at(p.x,p.y,now);p.size=(3+.60f*o->r)*(1+(sp_sea_heave(p.w.h,.5f)-1)*go);
+  /* (never smaller than an idle session's: a speck is no light. A large one's place is a bubble's, so it hangs a little lower) */
+  sp_sea_spark p={.key=o->k,.x=o->x,.y=o->y,.work=.5f,.amp=sp_own_alpha(o),.flash=SP_SEA_HELD*(1-go)*sp_smooth(o->age*.8f)};
+  const float size=16+.38f*o->r;p.y+=fmaxf(o->r-.9f*size,0);
+  p.w=sp_sea_ride_at(p.x,p.y,now);p.size=size*(1+(sp_sea_heave(p.w.h,.5f)-1)*go);
   sp_sea_bob(&p.x,&p.y,&p.w,now,go);sp_sea_put(&p);
  }
  for(int i=0;i<sp_sea_spark_n;i++)sp_sea_lay(&sp_sea->spark[i],SP_SEA_TURN*fmodf(now,SP_SEA_LOOP));

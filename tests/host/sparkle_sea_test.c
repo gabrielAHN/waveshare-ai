@@ -218,6 +218,10 @@ static void changes(void) {
   for (int i = 0; i < 4; i++) assert(star(i) && star(i)->x == x[i] && star(i)->sr > 20);
 }
 
+/* What the page drew for the finger's own number i. */
+static const sp_sea_spark *drawn(unsigned i) { for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == sp_owns[i].k) return &sp_sea->spark[k]; return NULL; }
+static float shine(const sp_sea_spark *o) { return sp_sea_flash(o, SP_SEA_TURN * fmodf(s.input.scene.time, SP_SEA_LOOP)); }
+
 /* A finger on a sparkle: it grows and goes along, slowly; let go, it returns. */
 static void finger_on_one(void) {
   open_page(); sessions(5, 3); run(3);
@@ -228,6 +232,7 @@ static void finger_on_one(void) {
     const int tx = fx > 184 ? fx - 110 : fx + 110, ty = fy > 224 ? fy - 60 : fy + 60; float px0 = star(i)->sx;
     for (int k = 0; k < 75; k++) { frame(true, fx + (tx - fx) * (k < 40 ? k : 40) / 40, fy + (ty - fy) * (k < 40 ? k : 40) / 40); assert(fabsf(star(i)->sx - px0) < 14); px0 = star(i)->sx; }
     assert(fabsf(star(i)->sx - tx) < 16 && star(i)->sy < ty && open_stars() == 8);                 /* above the fingertip, where it can be seen */
+    for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == star(i)->key) assert(shine(&sp_sea->spark[k]) > SP_SEA_HELD * .9f);   /* and it shines there */
     run(6); assert(!star(i)->grip || star(i)->swell < .02f); assert(fabsf(star(i)->ox) < 3 && fabsf(star(i)->oy) < 3 && star(i)->x == home_x && star(i)->y == home_y);
   }
 }
@@ -246,6 +251,25 @@ static void finger_on_water(void) {
   int most = 0; for (int k = 0; k < 60; k++) { frame(true, 40 + k * 5, 330 - k * 2); if ((int)sp_own_n > most) most = (int)sp_own_n; }
   assert(most >= 4 && most <= 14); run(SP_OWN_LIFE + 1.f); assert(sp_own_n == 0 && open_stars() == 2 && sp_sea_spark_n == 2);   /* a drag */
   for (int i = 0; i < 2; i++) assert(fabsf(star(i)->ox) < 4 && fabsf(star(i)->oy) < 4);
+  /* As light as the rest: none is a speck, the one in the hand shines, close above the fingertip, and stays where it is
+   * when it is let go. */
+  float x = 0, y = 0, lit = 0; int held = 0, left = 0;
+  for (int k = 0; k < 78; k++) {
+    frame(true, fx - 60 + k, fy);
+    for (unsigned i = 0; i < sp_own_n; i++) {
+      const sp_sea_spark *o = drawn(i); if (!o) continue;
+      assert(o->size > 12.5f);
+      if (sp_owns[i].loose >= 0) { left++; continue; }
+      if (sp_owns[i].age > 1.3f) { held++; lit = shine(o); assert(lit >= SP_SEA_HELD - .01f && o->y < fy - 28 && o->y > fy - 32 - o->size && fabsf(o->x - (float)(fx - 60 + k)) < 12); }
+      x = o->x; y = o->y;
+    }
+  }
+  assert(held > 30 && left > 25);
+  unsigned one = 0; for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].r > sp_owns[one].r) one = i;
+  for (int k = 0; k < 45; k++) {
+    frame(false, 0, 0); const sp_sea_spark *o = drawn(one); assert(o && hypotf(o->x - x, o->y - y) < 4);
+    if (k < 30) { const float now_lit = shine(o); assert(now_lit > lit - .2f); lit = now_lit; } x = o->x; y = o->y;
+  }
 }
 
 /* A full roster, whatever its ids look like, and presses at every edge: never a pixel outside the frame, every one told apart. */
