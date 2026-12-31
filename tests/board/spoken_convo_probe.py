@@ -7,13 +7,13 @@ opens Ask once at start: all USB-injected, NOT a finger. Replies are read from t
 state.db (read-only). Read-only questions only (no tools).
 
 Checks, in order:
-  1 swipe-up -> fresh chat; turn 1 "remember <word>"            thread=new
+  1 pull down -> fresh chat; turn 1 "remember <word>"            thread=new
   2 turn 2 "what word?"                                           thread=continue, reply has word
   3 scroll older in the chat                                      scroll > 0
   4 switch bot and back                                           same chat log, cont=1
   5 Home and back to Ask                                          same chat log, cont=1
   6 turn 3 "what word?"                                           thread=continue, reply has word
-  7 swipe-up                                                      chat cleared, cont=0
+  7 pull down                                                     chat cleared, cont=0
   8 turn 4 "what word?"                                           thread=new, same session NOT reused
 
   $IDF_PY tests/board/spoken_convo_probe.py --log evidence/spoken-convo-HHMMSS.log
@@ -30,6 +30,7 @@ WORD = 'pineapple'
 DB = Path.home() / '.hermes/profiles/helper/state.db'
 REMEMBER = f'Helper, please remember the word {WORD}. Just reply okay.'
 ASK = 'Helper, what word did I ask you to remember? Answer with just the word.'
+NEW_CHAT = 15   # WGS1: a pull down from the top (bots_command.h GESTURE_TOP_NEW)
 
 
 def main():
@@ -135,7 +136,7 @@ def main():
         wait(r'BOTS_SELECTED index=0 mic=enabled', sec=35)
         pump(3)
         first_action = len(raw)
-        chat(1)                                                     # start from a fresh chat
+        chat(NEW_CHAT)                                              # start from a fresh chat
         t1 = turn(REMEMBER); step('turn1_new', t1, t1['thread'] == 'new' and t1['done'] == 4)
         pump(3)
         t2 = turn(ASK)
@@ -157,7 +158,7 @@ def main():
         t3 = turn(ASK)
         step('turn3_continue', t3, t3['thread'] == 'continue' and t3['session'] == t1['session']
              and WORD in t3['reply'].lower())
-        fresh = chat(1); step('swipe_up_new', fresh, fresh['cont'] == 0 and fresh['log_bytes'] == 0)
+        fresh = chat(NEW_CHAT); step('pull_down_new', fresh, fresh['cont'] == 0 and fresh['log_bytes'] == 0)
         t4 = turn(ASK)
         step('turn4_new_session', t4, t4['thread'] == 'new' and t4['session'] not in (None, t1['session']))
         pump(5)

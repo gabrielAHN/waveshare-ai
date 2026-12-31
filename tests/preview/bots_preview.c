@@ -1,6 +1,5 @@
-/* Host-only simulation of the Ask-page bots with the actual native renderer: each bot idle, mid-swipe
- * transition, rubber band, no-quota with reset, sign-in, plugin-update (welcome + chat), done chat per
- * bot, listening. Writes evidence/bots-*.ppm. Texts/numbers are illustrative, NOT account data; NOT
+/* Host-only simulation of the Ask-page bots with the actual native renderer: each bot idle, on its way
+ * out after a swipe, dragged aside, no-quota with reset, sign-in, done chat per bot, listening. Writes evidence/bots-*.ppm. Texts/numbers are illustrative, NOT account data; NOT
  * physical screenshots.
  *   cc -O2 -Idevices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware/main -Iplugins/hermes/firmware -Iplugins/home_assistant/firmware tests/preview/bots_preview.c devices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware/components/qrcodegen/qrcodegen.c -lm -o build/bots_preview
  *   build/bots_preview
@@ -54,21 +53,19 @@ int main(void) {
   s.input.stamp_us = now;
   tick(&s, 3);
   save(&s, "01-helper-idle");
-  helper_swipe(&s.helper, HELPER_SWIPE_NEXT, 0); s.helper.slide = 150; tick(&s, 0.02f);
+  helper_swipe(&s.helper, HELPER_SWIPE_NEXT, 0); tick(&s, 0.25f);
   save(&s, "02-mid-swipe-helper-to-atlas");
   tick(&s, 1); save(&s, "03-atlas-idle");
   helper_swipe(&s.helper, HELPER_SWIPE_NEXT, 0); tick(&s, 1); save(&s, "04-coding-idle");
-  s.helper.slide = helper_drag(&s.helper, -200); save(&s, "05-coding-rubber-band");
-  s.helper.slide = 0;
-  /* No quota on the Claude bots (with a reset), sign-in, plugin update. */
+  ask_move_drag(&s.helper.move, false, helper_drag(&s.helper, -200)); save(&s, "05-coding-dragged");
+  s.helper.move = (ask_move){0};
+  /* No quota on the Claude bots (with a reset), sign-in. */
   s.bots.data = frame(BR_EXHAUSTED, false, BR_EXHAUSTED, false, 2 * 3600 + 600);
   tick(&s, 0.5f); save(&s, "06-coding-no-quota-reset");
   s.bots.data = frame(BR_EXHAUSTED, false, BR_EXHAUSTED, false, BOTS_NONE32);
   tick(&s, 0.1f); save(&s, "07-coding-no-quota-unknown-reset");
   s.bots.data = frame(BR_SIGNIN, false, BR_SIGNIN, false, BOTS_NONE32);
   tick(&s, 0.1f); save(&s, "08-coding-sign-in");
-  s.bots.data = frame(BR_PLUGIN, true, BR_PLUGIN, true, BOTS_NONE32);
-  tick(&s, 0.1f); save(&s, "09-coding-plugin-update");
   helper_swipe(&s.helper, HELPER_SWIPE_PREV, 0); helper_swipe(&s.helper, HELPER_SWIPE_PREV, 0); tick(&s, 1);
   save(&s, "10-helper-enabled-while-others-blocked");
   /* Done chat per bot (all available). */

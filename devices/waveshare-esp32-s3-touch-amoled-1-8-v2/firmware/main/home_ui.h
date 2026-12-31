@@ -908,9 +908,6 @@ static inline float home_unrubber(int tile,int offset){
  else if(p<lo)p=lo+(p-lo)/HOME_RUBBER;
  return p+tile*368.f;
 }
-/* Parallax: a tile's art moves 0.8x of its paper (x = the paper's offset; at rest both are at 0).
- * The drawn icon uses the same ratio, kept on even pixels: home_icons.h home_icon_x(). */
-static inline int home_tile_art_x(int x){return x*4/5;}
 /* The carousel settles from drag_offset to 0, starting at the strip's speed v (px/ms). Its length grows
  * with the distance (120..300 ms); moving toward the tile it arrives at the finger's pace (a shorter
  * settle, never under 120 ms), and it never starts faster than a cubic ease-out (no overshoot). */

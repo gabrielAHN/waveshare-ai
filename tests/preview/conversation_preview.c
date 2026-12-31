@@ -1,4 +1,4 @@
-/* Host preview of the Ask conversation from the real renderer (continue / scroll / swipe-up pull).
+/* Host preview of the Ask conversation from the real renderer (continue / scroll / pull down).
  * Host preview; compile against the named-device core and shared plugin headers. */
 #include <stdio.h>
 #include "home_render.h"
@@ -46,9 +46,9 @@ int main(int argc, char **argv) {
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "2-scrolled", p);
   s.helper.scroll = s.helper.scroll_max;
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "3-oldest", p);
-  s.helper.scroll = 0; s.helper.pull = 90; s.helper.scrolling = true;
+  s.helper.scroll = 0; s.helper.move = (ask_move){.phase = ASK_DRAG, .down = true, .at = HELPER_DOWN_PX, .ready = 1};
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "4-pull-new", p);
-  s.helper.scrolling = false; helper_new_session(&s.helper); tick(&s, 1);
+  s.helper.move = (ask_move){0}; helper_new_session(&s.helper); tick(&s, 1);
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "5-new-chat", p);
   return 0;
 }

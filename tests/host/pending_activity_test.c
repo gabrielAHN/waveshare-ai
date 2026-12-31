@@ -13,5 +13,5 @@ int main(void){
  s.live.count=0;assert(sparkles(&s)==0&&home_live_points(&s)==0);
  s.live.count=1;assert(sparkles(&s)==1);s.live_now_us=LIVE_TTL_US+1;assert(sparkles(&s)==0);
  s.live_now_us=2;assert(sparkles(&s)==1);s.session_off=true;assert(sparkles(&s)==0&&home_live_points(&s)==0);
- puts("a session with pending usage has its sparkle; none when idle, stale or off: PASS");
+ puts("a session with pending usage has its sparkle; none without a feed, with a stale one, or off: PASS");
 }

@@ -169,7 +169,7 @@ static void page(void) {
   w.bots.fails = BOTS_GIVE_UP_FAILS;
   assert(home_bots_surface(&w) && drawn(&w, "No answer"));
   w.connected = false; w.saved = false;
-  drawn(&w, "");
+  assert(home_bots_surface(&w) && drawn(&w, "No bots yet"));   /* no Wi-Fi: nobody to ask */
 }
 static void ask(void) {
   home_ui s = board(3);

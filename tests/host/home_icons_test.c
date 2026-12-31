@@ -99,7 +99,7 @@ static void cache_rules(void) {
   unsigned b0 = home_icon_builds;
   render(&s, fc, 0);
   assert(home_icon_builds == b0 + 1);                                    /* a frame paints the shown tile only */
-  { home_ui m = s; m.drag_offset = -100; unsigned b = home_icon_builds; render(&m, fd, 0); assert(home_icon_builds == b + 1); }  /* a swipe: the one coming into view */
+  { home_ui m = s; m.drag_offset = -100; unsigned b = home_icon_builds; render(&m, fd, 0); assert(home_icon_builds == b + (s.tile + 1 < HOME_TILES)); }  /* a swipe: the one coming into view, if there is one */
   cache_on(); render(&s, fc, 0);
   /* idle: nearest first */
   { int order[HOME_TILES], n = 0, i; while ((i = home_icons_still(&s, spare)) >= 0) order[n++] = i;

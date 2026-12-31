@@ -7,7 +7,8 @@
 # feature suites assume the default host build (both providers, every tile on). With no suite arguments
 # and no HOST_TEST_DEFINES, the default run is followed by the plugin matrix (the MATRIX_SUITES below
 # built for every tile combination in PLUGIN_MATRIX, with the providers those tiles imply), the
-# provider builds (PROVIDER_SUITES with one provider off) and the sign-in label builds.
+# provider builds (PROVIDER_SUITES with one provider off), the sign-in label builds and a compile check of the
+# preview and demo programs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIRMWARE="$ROOT/devices/waveshare-esp32-s3-touch-amoled-1-8-v2/firmware"
@@ -44,7 +45,7 @@ echo "HOST_C_SUITES pass=$pass total=${#suites[@]}${HOST_TEST_DEFINES:+ defines=
 # the tiles exactly as main/CMakeLists.txt maps them: Hermes = Sparkles or Ask, Home Assistant = Sensor.
 if [[ $# -eq 0 && -z "${HOST_TEST_DEFINES:-}" ]]; then
   PLUGIN_MATRIX=(000 001 010 011 100 101 110 111)
-  MATRIX_SUITES=(plugin_tiles_test tile_plugins_test wifi_flash_only_test)
+  MATRIX_SUITES=(plugin_tiles_test tile_plugins_test wifi_flash_only_test home_icons_test)
   mpass=0
   for combo in "${PLUGIN_MATRIX[@]}"; do
     hermes=0; [[ "${combo:0:2}" != 00 ]] && hermes=1
@@ -84,6 +85,13 @@ if [[ $# -eq 0 && -z "${HOST_TEST_DEFINES:-}" ]]; then
     apass=$((apass + 1))
   done
   echo "ACCOUNT_NAMES pass=$apass total=${#ACCOUNT_NAMES[@]} suite=settings_ui_test (${ACCOUNT_NAMES[*]} as both labels; defaults Hermes / Home Assistant above)"
+  # The preview, demo and timing programs are not run here, but they keep up with the firmware they draw.
+  ppass=0; previews=("$ROOT"/tests/preview/*.c "$ROOT"/tests/perf/*.c)
+  for f in "${previews[@]}"; do
+    "$CC" -fsyntax-only -Wall -Wextra -Werror "${FLAGS[@]}" "$f" || { echo "FAIL preview source ${f#"$ROOT"/}"; exit 1; }
+    ppass=$((ppass + 1))
+  done
+  echo "PREVIEW_SOURCES pass=$ppass total=${#previews[@]}"
   # Source-level acceptance of the single current firmware contract.
   python3 "$ROOT/tests/host/current_contract_test.py"
   python3 "$ROOT/tests/host/firmware_identity_test.py"

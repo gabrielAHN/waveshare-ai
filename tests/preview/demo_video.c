@@ -3,8 +3,9 @@
  *
  *  - Input: synthetic finger samples go through the same path as direct_main.c touch_poll at 100 Hz
  *    (touch_debounce_step, then home_sample on the one home_ui), so every page change below is a real
- *    gesture through the real state machine (carousel swipes, tile taps, hold-to-talk, bot swipes,
- *    Sparkles painting, Settings tab swipes and buttons, the Home gesture).
+ *    gesture through the real state machine (carousel swipes, tile taps, hold-to-talk, bot swipes, the
+ *    pull for a new chat, a finger in the Sparkles water and its style swipe, Settings rows and buttons,
+ *    the Home gesture).
  *  - Drawing: direct_main.c owner loop at a fixed 30 fps scene clock: copy the state, skip the frame
  *    when home_visual_equal says nothing changed, else home_compose (real Home inside the centered
  *    reveal circle, untransformed outgoing page outside) into one of two frames.
@@ -56,10 +57,10 @@
 #define CAP_FADE_US 400000LL       /* captions cross-fade between sections */
 static const char *const captions[] = {
   "Home: swipe through the tiles",
-  "Sparkles: a glow per open Hermes session",
-  "Ask: hold Kotaro and talk",
+  "Sparkles: one for each open Hermes session",
+  "Ask: hold the mic and talk to Kotaro",
   "Sensor: your room from Home Assistant",
-  "Settings: battery and themes",
+  "Settings: bots, battery and themes",
 };
 #define CAPTIONS (int)(sizeof captions / sizeof captions[0])
 enum { CAP_HOME, CAP_SPARKLES, CAP_ASK, CAP_SENSOR, CAP_SETTINGS };
@@ -339,7 +340,7 @@ static void emit_frame(void) {
     last_frame = shadow;
     last_frame_page = home_page_offset(&screen) == 0 && !home_blob_shown(&screen) && !screen.power.countdown ? (int)screen.page : -1;
     painted = screen; has_painted = true;
-    if (screen.page == HELPER) ui.helper.scroll_max = helper_scroll_extent;
+    if (screen.page == HELPER) helper_measured(&ui.helper, &screen.helper, helper_scroll_extent);
   }
   compose_out(last_frame);
   frame_no++;
@@ -382,6 +383,16 @@ static void open_tile(home_page page) {
   need(ui.page == HOME && home_tiles[ui.tile].page == page, "tile to open");
   tap(184, 220);
   need(ui.page == page, "tile tap opens its page");
+}
+/* Settings: tap the button that does `action`; a menu row further down is scrolled to first. */
+static void press(int action, int page, const char *what) {
+  for (int tries = 0; tries < 8; tries++) {
+    settings_buttons b = home_settings_buttons(&ui, now_us);
+    for (int k = 0; k < b.count; k++)
+      if (b.t[k].action == action && (page < 0 || b.t[k].page == page)) { tap(b.t[k].x + b.t[k].w * .5f, b.t[k].y + b.t[k].h * .5f); return; }
+    swipe(184, 300, 184, 236, 260); wait_s(.12f);
+  }
+  need(false, what);
 }
 static void section(int k) { caption_from = caption; caption = k; caption_us = now_us; note("-- %s", captions[k]); }
 /* README GIF cut: [start, end) seconds of the MP4 */
@@ -430,7 +441,6 @@ static void boot(void) {
   memset(&ui, 0, sizeof ui);
   now_us = T0;
   ui.input.stamp_us = T0;
-  direct_set_usage(&ui.input, SP_USAGE_DEFAULT);       /* owner(): calm mid default */
   ui.connected = ui.saved = true;                       /* Wi-Fi from the flash, joined */
   snprintf(ui.credentials.ssid, sizeof ui.credentials.ssid, "%s", DEMO_WIFI);
   snprintf(ui.status, sizeof ui.status, "Connected to Wi-Fi");  /* home_wifi.c on joining */
@@ -456,35 +466,51 @@ static void storyboard(void) {
   for (int k = 0; k < 3; k++) { carousel(-1); wait_s(k < 2 ? .3f : .6f); }
   note("swipes back: the Sparkles tile");
 
-  /* 2. Sparkles: 4 open sessions (2 working), a finger paints a trail; go Home. */
+  /* 2. Sparkles: 4 open sessions (2 working). Deep: a bubble each, a finger stirs up more. A flick: Sea, a
+   * light each, a finger draws light on the water. Go Home. */
   section(CAP_SPARKLES);
   gif_in();
-  open_tile(SPARKLES); note("tap: Sparkles opens (4 sessions, 2 working)");
-  wait_s(1.0f);
-  note("paint a trail");
-  touch_down(96, 150); advance(30);
-  for (int k = 1; k <= 340; k++) {  /* 3.4 s, a slow looping stroke clear of the bottom edge */
+  open_tile(SPARKLES); note("tap: Sparkles opens in Deep (4 sessions, 2 working)");
+  need(ui.input.scene.style == SP_DEEP, "Sparkles opens in Deep");
+  wait_s(2.0f);
+  gif_out();
+  note("a finger through the water");
+  touch_down(96, 170); advance(30);
+  for (int k = 1; k <= 220; k++) {
     float t = k / 100.f;
     finger.x = 184 + 112 * sinf(1.9f * t - 1.4f + .1f * t * t);
-    finger.y = 224 + 118 * sinf(1.27f * t - .63f);
+    finger.y = 236 + 100 * sinf(1.27f * t - .63f);
     advance(10);
-    if (k == 150) gif_out();
   }
-  touch_up(); wait_s(1.0f);
-  need(ui.page == SPARKLES, "painting stays on Sparkles");
+  touch_up(); wait_s(1.2f);
+  need(ui.page == SPARKLES && ui.input.scene.style == SP_DEEP, "a finger in the water stays in Deep");
+  swipe(259, 220, 109, 220, 80); wait_s(.1f); note("flick: Sea");
+  need(ui.input.scene.style == SP_SEA, "a flick brings Sea");
+  wait_s(1.0f);
+  gif_in();
+  wait_s(1.8f);
+  gif_out();
+  wait_s(1.4f);
+  note("a finger draws light on the water");
+  touch_down(92, 300); advance(30);
+  for (int k = 1; k <= 200; k++) { float t = k / 200.f; finger.x = 92 + 176 * t; finger.y = 300 - 90 * sinf(t * 3.1f); advance(10); }
+  advance(500);
+  touch_up(); wait_s(1.6f);
+  need(ui.page == SPARKLES && ui.input.scene.style == SP_SEA, "a finger on the water stays in Sea");
   demo_go_home(); wait_s(.5f);
 
-  /* 3. Ask: Kotaro idle, hold to talk, the bot runs, the reply streams in; swipe bots; go Home. */
+  /* 3. Ask: Kotaro idle, hold the mic to talk, the bot runs, the reply streams in; swipe: he runs off and
+   * the next bot's Kotaro comes in; go Home. */
   section(CAP_ASK);
   carousel(+1); wait_s(.4f);
   open_tile(HELPER); note("tap: Ask opens, Kotaro idle (Helper)");
   wait_s(1.6f);
-  note("hold Kotaro: listening");
-  touch_down(184, 214);
-  advance(1500);
+  note("hold the mic: listening, the light follows the voice");
+  touch_down(ASK_MIC_X, ASK_ROW_CY);
+  advance(1000);
   gif_in();
-  advance(1200);
-  need(ui.helper.state == HV_LISTENING, "holding Kotaro listens");
+  advance(1700);
+  need(ui.helper.state == HV_LISTENING, "holding the mic listens");
   touch_up(); note("let go: sending");
   advance(50);
   need(ui.helper.state == HV_TRANSCRIBING, "release sends");
@@ -497,12 +523,14 @@ static void storyboard(void) {
   wait_s(.7f);
   gif_out();
   wait_s(1.7f);
-  swipe(300, 170, 70, 166, 260); wait_s(.2f);
-  need(ui.helper.bot == 1, "swipe to the second bot");
-  note("swipe: Atlas"); wait_s(1.3f);
-  swipe(70, 170, 300, 166, 260); wait_s(.2f);
+  gif_in();
+  swipe(300, 170, 120, 166, 260); note("swipe: Kotaro runs off, Atlas comes in"); wait_s(1.6f);
+  gif_out();
+  need(ui.helper.bot == 1 && ui.helper.move.phase == ASK_STILL, "swipe to the second bot");
+  wait_s(.8f);
+  swipe(70, 170, 250, 166, 260); wait_s(1.6f);
   need(ui.helper.bot == 0 && ui.helper.state == HV_DONE, "swipe back keeps the chat");
-  note("swipe back: Helper, the chat kept"); wait_s(1.3f);
+  note("swipe back: Helper, the chat kept"); wait_s(.8f);
   demo_go_home(); wait_s(.5f);
 
   /* 4. Sensor: indoor readings from Home Assistant; go Home. */
@@ -515,31 +543,40 @@ static void storyboard(void) {
   wait_s(.8f);
   demo_go_home(); wait_s(.5f);
 
-  /* 5. Settings: Battery (charging), then Display: Light -> Dark and a couple of accents; go Home
-   * in the new theme, and a look at Ask in it (the accent colours your chat bubbles). */
+  /* 5. Settings: the menu; a bot's own page (Thinking); Battery (charging); Display: Light -> Dark and a
+   * couple of accents; go Home in the new theme; Ask in it, and a pull down for a new chat. */
   section(CAP_SETTINGS);
   carousel(+1); wait_s(.4f);
-  open_tile(SETTINGS); note("tap: Settings opens on Wi-Fi");
-  need(ui.settings_tab == SETTINGS_WIFI, "Settings opens on the Wi-Fi tab");
-  wait_s(.8f);
-  for (int k = 0; k < 3; k++) { swipe(290, 250, 76, 246, 220); wait_s(k < 2 ? .4f : .2f); }
-  need(ui.settings_tab == SETTINGS_BATTERY, "three swipes to Battery");
-  note("swipe: Battery (charging)"); wait_s(2.2f);
-  for (int k = 0; k < 2; k++) { swipe(76, 250, 290, 246, 220); wait_s(.4f); }
-  need(ui.settings_tab == SETTINGS_DISPLAY, "back to Display");
-  note("swipe: Display"); wait_s(.6f);
+  open_tile(SETTINGS); note("tap: Settings opens on its menu");
+  need(ui.settings_tab == SETTINGS_MENU, "Settings opens on the menu");
+  wait_s(1.0f);
+  press(SA_OPEN, SETTINGS_BATTERY, "the Battery row"); need(ui.settings_tab == SETTINGS_BATTERY, "the row opens Battery");
+  note("tap: Battery (charging)"); wait_s(1.8f);
+  press(SA_MENU, -1, "Back"); need(ui.settings_tab == SETTINGS_MENU, "back to the menu"); wait_s(.5f);
+  press(SA_OPEN, SETTINGS_BOT0, "Helper's row"); need(ui.settings_tab == SETTINGS_BOT0, "the row opens the bot's page");
+  note("tap: Helper's own page"); wait_s(1.0f);
+  press(SA_BOT_THINK, -1, "Thinking"); wait_s(.8f);
+  press(SA_CELL0 + 2, -1, "High"); need(ui.helper.pref[0].think == 2, "Thinking: High"); note("tap: Thinking, High"); wait_s(1.2f);
+  press(SA_MENU, -1, "Back"); need(ui.settings_tab == SETTINGS_MENU, "back to the menu"); wait_s(.4f);
+  swipe(184, 180, 184, 380, 260); wait_s(.3f);
+  press(SA_OPEN, SETTINGS_DISPLAY, "the Display row"); need(ui.settings_tab == SETTINGS_DISPLAY, "the row opens Display");
+  note("tap: Display"); wait_s(.7f);
   gif_in();
-  tap(184, 118); need(ui.theme_mode == THEME_DARK, "Theme: Dark"); note("tap Theme: Dark"); wait_s(.9f);
-  tap(184, 226); need(ui.accent == 1, "Accent: Blue"); note("tap Accent: Blue"); wait_s(.8f);
-  tap(184, 226); need(ui.accent == 2, "Accent: Green"); note("tap Accent: Green"); wait_s(.9f);
+  press(SA_THEME, -1, "Theme"); need(ui.theme_mode == THEME_DARK, "Theme: Dark"); note("tap Theme: Dark"); wait_s(.9f);
+  press(SA_ACCENT, -1, "Accent"); need(ui.accent == 1, "Accent: Blue"); note("tap Accent: Blue"); wait_s(.8f);
+  press(SA_ACCENT, -1, "Accent"); need(ui.accent == 2, "Accent: Green"); note("tap Accent: Green"); wait_s(.9f);
   demo_go_home();  /* Home in Dark + Green */
   wait_s(.3f);
   gif_out();
   wait_s(.2f);
   carousel(-1); wait_s(.3f);
   carousel(-1); wait_s(.4f);
+  section(CAP_ASK);
   open_tile(HELPER); note("tap: Ask in Dark + Green, the chat kept");
-  wait_s(2.2f);
+  wait_s(1.6f);
+  touch_down(184, 24); advance(20); move_to(184, 200, 520, ease_io); advance(300); touch_up();
+  note("pull down: a new chat"); wait_s(2.0f);
+  need(ui.helper.bot == 0 && !ui.helper.chat && !ui.helper.cont, "the pull starts a new chat");
   demo_go_home();
   wait_s(1.2f);
   note("end");

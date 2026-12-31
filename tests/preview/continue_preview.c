@@ -39,10 +39,8 @@ int main(int argc, char **argv) {
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "0-done", p);
   /* continue: hold the mic */
   helper_press(h, now);
-  for (int i = 0; i < HELPER_WAVE; i++) h->wave[i] = (uint8_t)(120 + 120 * ((i * 7) % 5) / 4);
-  h->level_milli = 900; tick(&s, .6f);
-  for (int i = 0; i < HELPER_WAVE; i++) h->wave[i] = (uint8_t)(120 + 120 * ((i * 7) % 5) / 4);
-  h->level_milli = 900;
+  h->level_milli = 200; tick(&s, .3f);     /* the room ... */
+  h->level_milli = 900; tick(&s, .6f);     /* ... and the voice over it */
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "1-listening", p);
   helper_release(h, now); h->want_record = h->want_send = false; tick(&s, .3f);
   home_render(&s, p, SPARKLES_PIXELS); save(dir, "2-sending", p);
