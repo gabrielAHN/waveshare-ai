@@ -34,10 +34,10 @@ tricks (`bot_tricks.h`) are the quota menu-bar app's, frame for frame.
    except where a leg grows out of the body or the shirt sits on it. A white sticker rim goes round
    the outside.
 5. **Blit.** The grid is scaled up by whole screen pixels per cell: 4 on the Ask page, 7 on the Home
-   tile, 2 in the chat row. Cells stay crisp. A jump moves the whole sprite in screen pixels (eased);
-   his ground shadow stays on the ground and shrinks (on black there is none to see). When he turns round, two turn frames squash the
-   sprite to 3/4 and 1/2 width before it shows mirrored, so he never flips instantly (a trick turns
-   through its own whole views instead: from the front, from behind, half from behind).
+   tile, 2 in the chat row. Cells stay crisp. A jump moves the whole sprite in screen pixels (eased).
+   When he turns round, two turn frames squash the sprite to 3/4 and 1/2 width before it shows
+   mirrored, so he never flips instantly (a trick turns through its own whole views instead: from
+   the front, from behind, half from behind).
 
 **Clothes** are worn like a dog shirt. The tee, striped tee and hoodie wrap his chest and shoulders,
 his back to just before the tail, and down over his belly, with a hem that curves along his body. His

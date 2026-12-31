@@ -57,7 +57,7 @@ typedef struct {
   float t, mood_t;   /* page clock / seconds in this mood */
   float level;       /* listening: voice level 0..1 */
   float gaze;        /* > 0: he faces right (mirrored); turning happens through turn frames */
-  bool talking, stop_badge, grey, shadow, compact;
+  bool talking, stop_badge, grey, compact;
   /* His life between commands (helper_ui.h helper_kotaro); all zero = sitting at rest (Home tile). */
   bool blend;        /* easing out of mood `from` (its clock from_t) for BOT_BLEND_S; blend_t in */
   bot_mood from;
@@ -143,7 +143,7 @@ static inline bool bot_wears_shirt(uint8_t wear) {
 #define BOT_WHITE sp_pack_lcd(255, 255, 255)
 typedef struct {
   uint16_t line, fur_hi, fur, tan, rose, muzzle, eye, white, nose_hi, mouth, blush, tear;
-  uint16_t cloth, cloth_sh, cloth_dk, cloth2, cloth2_sh, dot, dim, shadow, halo, halo2, heart, star;
+  uint16_t cloth, cloth_sh, cloth_dk, cloth2, cloth2_sh, dot, dim, halo, halo2, heart, star;
 } bot_colors;
 /* Disabled = the same drawing in warm greys (luma, squeezed into the light half). */
 static inline uint16_t bot_rgb(bool grey, unsigned r, unsigned g, unsigned b) {
@@ -167,7 +167,6 @@ static inline bot_colors bot_colors_of(const bot_pose *b) {
   /* the busy blocks pop on the warm orbs: the outfit colour (helper: its deep yellow) */
   c.dot = dress->dot_deep ? c.cloth_dk : c.cloth;
   c.dim = bot_rgb(g, 214, 186, 150);
-  c.shadow = theme_dark() ? 0 : (g ? sp_pack_lcd(190, 186, 180) : sp_pack_lcd(236, 166, 106));   /* on black there is nothing to shade */
   c.halo = sp_pack_lcd(255, 216, 164); c.halo2 = sp_pack_lcd(255, 200, 140);
   c.heart = bot_rgb(g, 240, 92, 116); c.star = bot_rgb(g, 255, 206, 64);
   return c;
@@ -197,7 +196,7 @@ static inline int bot_step(float v, int n) { int k = (int)floorf(v); k %= n; ret
 #define BOT_GY 4  /* headroom rows above his head: art row y is grid row y + BOT_GY */
 #define BOT_GROUND 41  /* the lowest art row a part may use (outline and rim go below it) */
 enum { BX_NONE, BX_LINE, BX_RIM, BX_FUR_HI, BX_FUR, BX_TAN, BX_ROSE, BX_MUZZLE, BX_EYE, BX_WHITE, BX_NOSE_HI, BX_MOUTH,
-       BX_BLUSH, BX_TEAR, BX_CLOTH, BX_CLOTH_SH, BX_CLOTH_DK, BX_CLOTH2, BX_CLOTH2_SH, BX_FX, BX_DOT, BX_DIM, BX_SHADOW,
+       BX_BLUSH, BX_TEAR, BX_CLOTH, BX_CLOTH_SH, BX_CLOTH_DK, BX_CLOTH2, BX_CLOTH2_SH, BX_FX, BX_DOT, BX_DIM,
        BX_HALO, BX_HALO2, BX_HEART, BX_STAR,
        BX_RED, BX_RED_SH, BX_RED_HI, BX_BAND, BX_DRIP, BX_PAD, BX_STROKE /* tricks only: the hydrant, drops, paw pads, strokes */, BX_N };
 /* Parts in drawing (z) order: a later part is in front; the outline goes on the part behind. The shirt
@@ -1107,19 +1106,6 @@ static inline void bot_draw_grid(bot_grid *g, const bot_pose *b, const bot_motio
         if (bot_cloth(g->c[y][x]) && !bot_cloth(g->c[y][x - 1]) && !bot_cloth(g->c[y][x + 1]) && !bot_cloth(g->c[y - 1][x]) &&
             !bot_cloth(g->c[y + 1][x])) g->c[y][x] = BX_FUR;
 }
-/* The soft ground shadow (it stays on the ground while he jumps, smaller the higher he is). */
-static inline void bot_shadow(uint16_t *p, int ox, int oy, int cp, float jump, uint16_t c) {
-  float rx = 14.f * (1.f - .3f * bot_clamp01(jump / 3.2f));
-  for (int y = BOT_GROUND; y < BOT_GH - BOT_GY; y++) {
-    float sy = (y + .5f - 42.7f) / 1.4f;
-    if (sy * sy > 1.f) continue;
-    float hw = rx * sqrtf(1.f - sy * sy);
-    int x0 = (int)ceilf(22.5f - hw - .5f), x1 = (int)floorf(22.5f + hw - .5f);
-    if (x1 < x0) continue;
-    for (int yy = oy + (y + BOT_GY) * cp; yy < oy + (y + BOT_GY + 1) * cp; yy++)
-      if (yy >= 0 && yy < SS_H) ss_span(p + yy * SS_W, ox + x0 * cp, ox + (x1 + 1) * cp, c, 70);
-  }
-}
 #include "bot_tricks.h"   /* his tricks: what bot_trick and bot_trick_grid do */
 static inline void bot_art_draw(uint16_t *p, const bot_pose *b) {
   if (!p || !b || b->u <= 0) return;
@@ -1127,7 +1113,7 @@ static inline void bot_art_draw(uint16_t *p, const bot_pose *b) {
   if (b->run) {   /* running for the bot switch: only the run, whatever the mood or what he was doing */
     memset(&run, 0, sizeof run);
     run.look = b->look; run.cx = b->cx; run.cy = b->cy; run.u = b->u; run.t = b->t; run.mood = BOT_IDLE;
-    run.grey = b->grey; run.shadow = b->shadow; run.compact = b->compact; run.run = true; run.run_s = b->run_s; run.face = b->face;
+    run.grey = b->grey; run.compact = b->compact; run.run = true; run.run_s = b->run_s; run.face = b->face;
     b = &run;
   }
   bot_colors c = bot_colors_of(b);
@@ -1155,13 +1141,12 @@ static inline void bot_art_draw(uint16_t *p, const bot_pose *b) {
   pc[BX_ROSE] = c.rose; pc[BX_MUZZLE] = c.muzzle; pc[BX_EYE] = c.eye; pc[BX_WHITE] = c.white; pc[BX_NOSE_HI] = c.nose_hi;
   pc[BX_MOUTH] = c.mouth; pc[BX_BLUSH] = c.blush; pc[BX_TEAR] = c.tear; pc[BX_CLOTH] = c.cloth; pc[BX_CLOTH_SH] = c.cloth_sh;
   pc[BX_CLOTH_DK] = c.cloth_dk; pc[BX_CLOTH2] = c.cloth2; pc[BX_CLOTH2_SH] = c.cloth2_sh; pc[BX_FX] = BOT_RIM; pc[BX_DOT] = c.dot;
-  pc[BX_DIM] = c.dim; pc[BX_SHADOW] = c.shadow; pc[BX_HALO] = c.halo; pc[BX_HALO2] = c.halo2; pc[BX_HEART] = c.heart; pc[BX_STAR] = c.star;
-  pa[BX_SHADOW] = 70; pa[BX_HALO] = 200; pa[BX_HALO2] = (uint8_t)(140.f * (1.f - bot_frac(t * 1.1f)));
+  pc[BX_DIM] = c.dim; pc[BX_HALO] = c.halo; pc[BX_HALO2] = c.halo2; pc[BX_HEART] = c.heart; pc[BX_STAR] = c.star;
+  pa[BX_HALO] = 200; pa[BX_HALO2] = (uint8_t)(140.f * (1.f - bot_frac(t * 1.1f)));
   /* the tricks' things: the hydrant, drops, paw pads, the strokes of a quick scratch */
   pc[BX_RED] = bot_rgb(b->grey, 226, 62, 56); pc[BX_RED_SH] = bot_rgb(b->grey, 158, 32, 42); pc[BX_RED_HI] = bot_rgb(b->grey, 255, 146, 126);
   pc[BX_BAND] = bot_rgb(b->grey, 236, 230, 218); pc[BX_DRIP] = bot_rgb(b->grey, 224, 158, 28); pc[BX_PAD] = bot_rgb(b->grey, 235, 121, 132);
   pc[BX_STROKE] = bot_rgb(b->grey, 0, 0, 0);
-  if (b->shadow) bot_shadow(p, ox, oy, cp, m.jump, c.shadow);
   /* the glowing point (the command he plays with): in front of him or behind, as the trick has it; waiting on
    * the ground in front of his paws between games */
   const float pr = b->point > 0 && !b->run ? BOT_POINT_R * cp * bot_smooth(b->point) : 0;

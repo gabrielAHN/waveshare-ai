@@ -51,7 +51,7 @@ static bot_pose pose_of(int look, bool chat, bool mirror) {
   bot_pose b;
   memset(&b, 0, sizeof b);
   helper_bot_place(&h, &b.cx, &b.cy, &b.u);
-  b.look = look; b.mood = BOT_IDLE; b.t = 3.f; b.mood_t = 30.f; b.compact = chat; b.shadow = !chat;
+  b.look = look; b.mood = BOT_IDLE; b.t = 3.f; b.mood_t = 30.f; b.compact = chat;
   b.gaze = mirror ? 1.f : 0.f; b.accent = 0xEB83;
   return b;
 }

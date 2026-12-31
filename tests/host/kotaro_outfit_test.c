@@ -47,7 +47,7 @@ static void pose_at(bot_pose *b, int look, bot_mood mood, bool compact, float t,
   h.chat = compact;
   helper_bot_place(&h, &b->cx, &b->cy, &b->u);
   b->look = look; b->mood = mood; b->t = t; b->mood_t = mt; b->level = bot_frac(t * .7f);
-  b->compact = compact; b->shadow = !compact; b->grey = mood == BOT_SLEEP; b->stop_badge = mood == BOT_WORK;
+  b->compact = compact; b->grey = mood == BOT_SLEEP; b->stop_badge = mood == BOT_WORK;
   b->gaze = mirror ? 1.f : 0.f;
 }
 static const bot_grid *draw(const bot_pose *b) {

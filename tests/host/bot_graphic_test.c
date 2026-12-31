@@ -292,30 +292,45 @@ static void home_tile(void) {
   assert(home_render(&off, fr, SPARKLES_PIXELS) && count_color(fr, art, fur) == 0 && count_color(fr, art, BOT_RIM) > 300);
   puts("Home Ask tile: one Kotaro in no clothes, the same for every bot, greys when closed");
 }
-/* His soft shadow lies on light paper and on the light behind him; on black there is nothing to shade, so not one pixel
- * under his paws may be lit (an orange-brown one there is a smudge). */
-static void ground_shadow(void) {
+/* Sitting still he is one figure: every pixel drawn hangs together with him, big on Home and on the Ask page, small in the
+ * chat, in Light and Dark. Nothing lies loose beside his paws. */
+static int figures(const uint16_t *p, uint16_t paper) {
+  static uint8_t seen[SPARKLES_PIXELS]; static int todo[SPARKLES_PIXELS];
+  int n = 0;
+  memset(seen, 0, sizeof seen);
+  for (int i = 0; i < SPARKLES_PIXELS; i++) {
+    if (seen[i] || p[i] == paper) continue;
+    int k = 0; todo[k++] = i; seen[i] = 1; n++;
+    while (k) {
+      const int at = todo[--k], x = at % 368, y = at / 368;
+      for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+        const int xx = x + dx, yy = y + dy, to = yy * 368 + xx;
+        if (xx >= 0 && xx < 368 && yy >= 0 && yy < 448 && !seen[to] && p[to] != paper) { seen[to] = 1; todo[k++] = to; }
+      }
+    }
+  }
+  return n;
+}
+static void one_figure(void) {
   for (int dark = 0; dark <= 1; dark++)
-    for (int look = 0; look < BOT_LOOK_PLAIN; look++)
-      for (int lit = 0; lit <= 1; lit++) {
+    for (int look = 0; look <= BOT_LOOK_PLAIN; look++)
+      for (int place = 0; place < 3; place++) {
         theme_use(dark ? THEME_DARK : THEME_LIGHT, 0);
-        const uint16_t paper = lit ? ss_rgb((const uint8_t[3]){250, 190, 90}) : theme_c(TC_PAPER);
+        const uint16_t paper = theme_c(TC_PAPER);
         bot_pose b = {.look = look, .cx = HELPER_BOT_X, .cy = HELPER_BOT_Y, .u = HELPER_BOT_SCALE, .t = 1};
-        for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = fr2[i] = paper;
-        bot_art_draw(fr, &b); b.shadow = true; bot_art_draw(fr2, &b);
-        int n = 0;
-        for (int i = 0; i < SPARKLES_PIXELS; i++) if (fr[i] != fr2[i]) {
-          n++;
-          assert((fr2[i] >> 5 & 63) < (paper >> 5 & 63));   /* it only ever darkens what is there */
-        }
-        assert(dark && !lit ? n == 0 : n > 40);   /* (his paws cover most of it) */
+        if (place == 1) { b.cx = HELPER_CHAT_BOT_X; b.cy = HELPER_CHAT_BOT_Y; b.u = HELPER_CHAT_SCALE; b.compact = true; }
+        if (place == 2) { b = hi_bot_pose(0, HI_ON, 0); b.look = look; }
+        for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = paper;
+        bot_art_draw(fr, &b);
+        if (figures(fr, paper) != 1) fprintf(stderr, "dark %d look %d place %d: %d figures\n", dark, look, place, figures(fr, paper));
+        assert(figures(fr, paper) == 1);
       }
   theme_use(THEME_LIGHT, 0);
-  puts("ground shadow: darkens the paper or the light under him, nothing on black");
+  puts("sitting still: one figure, nothing loose beside his paws, at every size, in Light and Dark");
 }
 int main(void) {
   drawing_inside_box();
-  ground_shadow();
+  one_figure();
   hold_grid();
   press_hold_release();
   stop_by_tap();

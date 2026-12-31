@@ -40,7 +40,6 @@ static int frame(const char *path, const bot_pose *in) {
   orbs_render(&h.orbs, px);
   bot_pose b = *in;
   helper_bot_place(&h, &b.cx, &b.cy, &b.u);
-  b.shadow = !b.compact;
   bot_art_draw(px, &b);
   return save_box(path, px, helper_bot_box(&h));
 }

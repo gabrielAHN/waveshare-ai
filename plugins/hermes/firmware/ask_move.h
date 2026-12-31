@@ -112,7 +112,7 @@ static inline void ask_move_ready(ask_move *m, bool far_enough, float dt) {
   m->ready += far_enough ? dt / ASK_MARK_S : -dt / ASK_MARK_S;
   m->ready = m->ready < 0 ? 0 : (m->ready > 1 ? 1 : m->ready);
 }
-/* He is in the air (coming down from above): no shadow under him. */
+/* He is in the air (coming down from above). */
 static inline bool ask_move_flies(const ask_move *m) { return m->down && m->phase == ASK_ARRIVE && m->s < ASK_DROP_S; }
 static inline int ask_move_x(const ask_move *m) { return m->down ? 0 : (int)lroundf(m->at); }
 static inline int ask_move_y(const ask_move *m) { return m->down ? (int)lroundf(m->at) : 0; }

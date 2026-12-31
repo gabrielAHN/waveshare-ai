@@ -210,7 +210,7 @@ static inline bot_pose helper_bot_pose(const helper_view*h,int look){
  b.level=helper_level(h);
  b.talking=h->state==HV_DONE&&helper_revealing(h);
  b.stop_badge=helper_stop_visible(h);
- b.grey=b.mood==BOT_SLEEP;b.shadow=!h->chat&&!ask_move_flies(&h->move);b.compact=h->chat;
+ b.grey=b.mood==BOT_SLEEP;b.compact=h->chat;
  const helper_kotaro*k=&h->kot;
  if(k->key_state==(unsigned char)h->state&&k->key_block==h->block&&k->key_id==(h->id[0]!=0)){  /* the poller has seen this mood */
   b.from=helper_bot_mood_of((helper_state)k->from_state,k->from_block,k->from_id);

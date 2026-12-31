@@ -6,7 +6,7 @@
  *   Sparkles = the page itself, edge to edge and at its own scale: the still water of the style it opens in
  *              (home_sparkle_still), with the live bubbles of the open sessions drawn over it by the page's own
  *              functions at the page's own places (home_render.h home_tile_bubbles). Opening it moves nothing.
- *   Ask      = Kotaro alone (bot_art.h, plain: no clothes on Home), sitting, 7 px cells, his soft ground shadow.
+ *   Ask      = Kotaro alone (bot_art.h, plain: no clothes on Home), sitting, 7 px cells.
  *   Sensor   = Home Assistant: a rounded house with a pitched roof in its light blue, a white tree of three round
  *              nodes on it. Our own drawing in the brand's spirit, not the logo.
  *   Settings = a solid slate gear, chunky rounded teeth, a clean round hole, lit from the top left.
@@ -201,7 +201,7 @@ static inline void hi_gear(uint16_t*p,int ox,const hi_ctx*k,const hi_gear_form*g
 /* t: his clock (a loading Ask tile's doze step in seconds; at rest he sits still at .6 s). */
 static inline bot_pose hi_bot_pose(int ox,int state,float t){
  bot_pose b;memset(&b,0,sizeof b);
- b.t=state==HI_LOADING?t:.6f;b.mood_t=b.t;b.shadow=true;b.grey=state==HI_OFF;
+ b.t=state==HI_LOADING?t:.6f;b.mood_t=b.t;b.grey=state==HI_OFF;
  b.mood=state==HI_OFF?BOT_SLEEP:(state==HI_LOADING?BOT_LOADING:BOT_IDLE);
  b.look=BOT_LOOK_PLAIN;b.u=HI_BOT_U;b.cx=(float)ox+HI_GX;b.cy=HI_BOT_CY;b.gaze=0;
  return b;
