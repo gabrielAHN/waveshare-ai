@@ -74,6 +74,7 @@ static inline void ss_rrect_hole(uint16_t *p, float x0, float y0, float x1, floa
     if (in >= 0) {  /* pixels whose centre is >= hf inside: full coverage */
       ia = (int)ceilf(cx - in - .5f); ib = (int)floorf(cx + in - .5f) + 1;
       if (ia < xa) ia = xa;
+      if (ia > xb) ia = xb;  /* all of it past the right edge: none of it is on this row */
       if (ib > xb) ib = xb;
       if (ib < ia) ib = ia;
     }
