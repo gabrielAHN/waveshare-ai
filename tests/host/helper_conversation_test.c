@@ -48,7 +48,63 @@ static int log_records(const helper_log *l, char role) {
   for (size_t at = 0; at < l->used;) { size_t len = strnlen(l->data + at, l->used - at); if (len > 1 && l->data[at] == role) n++; at += len + 1; }
   return n;
 }
-static void paint(home_ui *s) { s->live_now_us = t; assert(home_render(s, px, SPARKLES_PIXELS)); s->helper.scroll_max = helper_scroll_extent; }
+static void paint(home_ui *s) { s->live_now_us = t; assert(home_render(s, px, SPARKLES_PIXELS)); helper_measured(&s->helper, &s->helper, helper_scroll_extent); }
+
+/* The page is painted from a copy while the finger goes on (direct_main.c): a picture is started every `every` ms, and
+ * what it measured is known 20 ms later. */
+static home_ui screen;
+static int64_t started;
+static bool painting;
+static void painted_sample(home_ui *s, int every, bool down, int x, int y) {
+  sample(s, down, x, y);
+  if (painting && t - started >= 20000) { helper_measured(&s->helper, &screen.helper, helper_scroll_extent); painting = false; }
+  if (!painting && t - started >= every * 1000) { screen = *s; screen.live_now_us = t; assert(home_render(&screen, px, SPARKLES_PIXELS)); started = t; painting = true; }
+}
+static void painted_drag(home_ui *s, int every, int x0, int y0, int x1, int y1, int steps) {
+  for (int i = 0; i <= steps; i++) painted_sample(s, every, true, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps);
+  painted_sample(s, every, false, x1, y1);
+}
+/* How far a chat scrolls was measured on that chat and says nothing about the next one. A swipe brings a long chat in:
+ * a drag down in the middle of it reads back, however soon it comes, and never counts as the pull for a new chat. */
+static void next_chat(const char *longr) {
+  static home_ui both, s;
+  both = runnable();
+  turn(&both, "short", "short answer");
+  drag(&both, 300, 150, 120, 150); idle(&both, 1200);
+  assert(both.helper.bot == 1);
+  turn(&both, "tell me everything", longr);
+  drag(&both, 80, 150, 280, 150); idle(&both, 1200);
+  assert(both.helper.bot == 0);
+  int tries = 0;
+  for (int every = 30; every <= 100; every += 35)
+    for (int wait = 0; wait <= 600; wait += 20)
+      for (int quick = 6; quick <= 24; quick += 9) {
+        s = both; painting = false; started = 0;
+        s.bots.data.received_us = t;
+        for (int i = 0; i < 40; i++) painted_sample(&s, every, false, 0, 0);
+        assert(s.helper.scroll_max == 0);                        /* the short one: nothing to scroll */
+        painted_drag(&s, every, 300, 150, 120, 150, 8);          /* to the long one ... */
+        for (int i = 0; i < wait / 10; i++) painted_sample(&s, every, false, 0, 0);
+        painted_drag(&s, every, 184, 150, 184, 340, quick);      /* ... and at once down, in the middle of it */
+        for (int i = 0; i < 120; i++) painted_sample(&s, every, false, 0, 0);
+        if (!(s.helper.bot == 1 && s.helper.chat && s.helper.cont && !strcmp(s.helper.reply, longr))) fprintf(stderr, "every=%d wait=%d quick=%d: bot=%d chat=%d cont=%d note=%s\n", every, wait, quick, s.helper.bot, s.helper.chat, s.helper.cont, s.helper.note);
+        assert(s.helper.bot == 1 && s.helper.chat && s.helper.cont && !strcmp(s.helper.reply, longr));
+        assert(s.helper.scroll_max > 400);
+        tries++;
+      }
+  /* The other way round, from the long one to the short one: once that is on the page, the pull works anywhere in it. */
+  s = both; painting = false; started = 0; s.bots.data.received_us = t;
+  painted_drag(&s, 30, 300, 150, 120, 150, 8);
+  for (int i = 0; i < 120; i++) painted_sample(&s, 30, false, 0, 0);
+  assert(s.helper.bot == 1 && s.helper.scroll_max > 400);
+  painted_drag(&s, 30, 80, 150, 280, 150, 8);
+  for (int i = 0; i < 120; i++) painted_sample(&s, 30, false, 0, 0);
+  assert(s.helper.bot == 0 && s.helper.scroll_max == 0);
+  painted_drag(&s, 30, 184, 150, 184, 340, 15);
+  for (int i = 0; i < 120; i++) painted_sample(&s, 30, false, 0, 0);
+  assert(s.helper.bot == 0 && !s.helper.chat && !s.helper.cont && !strcmp(s.helper.memo[1].reply, longr));
+  printf("a long chat brought in by a swipe: kept in all %d drags right after it\n", tries);
+}
 
 int main(void) {
   home_ui s = runnable();
@@ -161,6 +217,7 @@ int main(void) {
   assert(s.helper.log.used <= HELPER_LOG_MAX && s.helper.log.used > HELPER_LOG_MAX - 400);
   assert(strstr(s.helper.log.data + s.helper.log.used - 200, "x"));
   paint(&s);
+  next_chat(longr);
   puts("conversation: continue on hold, history, scroll full reply, pull-down new chat, per-bot + Home keep: PASS");
   return 0;
 }

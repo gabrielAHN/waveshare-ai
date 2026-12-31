@@ -308,21 +308,45 @@ static const struct { trace_case t; helper_state state; int shown_ms, done_ms, l
 
 /* ---- one spoken message ---- */
 static unsigned char pcm[VOICE_RATE * 2 * 2];
+#define GAVE_UP (*gave_up_on(bots_id(&ui.bots, ui.helper.bot)))
+static bool as_it_is;   /* what was given up on stands as it is, instead of `older` */
 static double speak(bool cont) {
   queued = connects = commands = messages = session_news = frames = cancels = 0; pcm_bytes = 0; order[0] = 0;
-  ui.helper.cont = cont; ui.helper.state = HV_TRANSCRIBING; ui.helper.want_stop = ui.helper.want_record = false;
+  ui.helper.cont = cont; ui.helper.id[0] = 0; ui.helper.state = HV_TRANSCRIBING;   /* helper_press, helper_begin_send */
+  ui.helper.want_stop = ui.helper.want_record = false;
   memset(ui.helper.reply, 0, sizeof ui.helper.reply);
   wrong_shown = 0; first_shown = -1; sent_at = drop_at = 0;
-  gave_up[0] = (uint8_t)older;
+  if (!as_it_is) GAVE_UP = (uint8_t)older;
   int64_t t0 = now_us;
   send_command_gateway(VOICE_RATE * 2, "test");
   look();
-  if (messages && ui.helper.state == HV_DONE && turn_mode != TRACE) assert(!gave_up[0]);
+  if (messages && ui.helper.state == HV_DONE && turn_mode != TRACE) assert(!GAVE_UP);
   assert(!lock_depth && !links_alive && !ui.helper.net_busy && !saw_global);
   return (double)(now_us - t0) / 1e6;
 }
+/* The bridge's list comes in another order: what was given up on stays with its bot, not with its place. */
+static bool another_order(void) {
+  static const char *const lists[2][2] = {{"bot-a", "bot-b"}, {"bot-b", "bot-a"}};
+  bots_data d[2]; memset(d, 0, sizeof d);
+  for (int l = 0; l < 2; l++) {
+    d[l].valid = true; d[l].count = 2;
+    for (int i = 0; i < 2; i++) { snprintf(d[l].b[i].id, BOTS_TEXT, "%s", lists[l][i]); d[l].b[i].available = true; }
+  }
+  const trace_case *lost = NULL, *busy = NULL;
+  for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) { if (cases[i].t.f == c_dropped && !cases[i].t.older) lost = &cases[i].t; if (cases[i].t.f == c_older_part) busy = &cases[i].t; }
+  assert(lost && busy);
+  memset(&ui, 0, sizeof ui); scenario = OK; turn_mode = TRACE; older = 0;
+  assert(home_bots_take(&ui, &d[0])); home_bots_sync(&ui, now_us);
+  assert(helper_select(&ui.helper, 1)); turn_mode = NOW; speak(true); turn_mode = TRACE; const int b = GAVE_UP;   /* bot-b answers, */
+  assert(helper_select(&ui.helper, 0)); trace = lost; speak(true); const int a = GAVE_UP;                        /* bot-a's line drops */
+  assert(home_bots_take(&ui, &d[1]) && ui.helper.bot == 1); home_bots_sync(&ui, now_us);
+  as_it_is = true; trace = busy; speak(true); as_it_is = false;                                                   /* it is still at the first message */
+  const bool ok = b == 0 && a == 1 && messages == 1 && !wrong_shown && !strcmp(ui.helper.reply, "Sunny");
+  printf("%slist (another order): given up a=%d b=%d, wrong=%d reply=\"%s\"\n", ok ? "" : "LOST ", a, b, wrong_shown, ui.helper.reply);
+  return ok;
+}
 int main(void) {
-  for (int i = 0; i < BOTS_MAX; i++) assert(gave_up[i] == 1);   /* just started */
+  for (int i = 0; i < BOTS_MAX; i++) assert(*gave_up_on(bots_default_id[i]) == 1);   /* just started */
   state = &ui; lock = &lock_word; audio = pcm; now_us = 60000000;
   int bad = 0;
   for (scenario = 0; scenario < SCENARIOS; scenario++) for (int cont = 0; cont < 2; cont++) {
@@ -386,11 +410,11 @@ int main(void) {
     double shown = first_shown / 1e3, over = (now_us - sent_at) / 1e3;
     bool never = trace->f == c_never_ours;
     bool ok = messages == 1 && (never ? !strcmp(ui.helper.reply, "Old answer") && shown > 30000 : !wrong_shown && !strcmp(ui.helper.reply, trace->want)) &&
-              ui.helper.state == cases[i].state && cancels == cases[i].cancels && over < cases[i].done_ms && gave_up[0] == cases[i].left &&
+              ui.helper.state == cases[i].state && cancels == cases[i].cancels && over < cases[i].done_ms && GAVE_UP == cases[i].left &&
               (cases[i].shown_ms ? first_shown >= 0 && shown < cases[i].shown_ms : first_shown < 0);
     if (!ok) { bad++; printf("LOST "); }
     printf("case (%s): state=%d wrong=%d reply=\"%s\" note=\"%s\" shown after %.0f ms, over after %.0f ms, given up %d, cancels %d\n", trace->name,
-           (int)ui.helper.state, wrong_shown, ui.helper.reply, ui.helper.note, shown, over, gave_up[0], cancels);
+           (int)ui.helper.state, wrong_shown, ui.helper.reply, ui.helper.note, shown, over, GAVE_UP, cancels);
   }
   /* The recordings of a real gateway, with and without a setting that made the board reconnect first. */
   for (unsigned i = 0; i < sizeof traces / sizeof *traces; i++) for (int k = 0; k < 2; k++) {
@@ -405,5 +429,6 @@ int main(void) {
     printf("recorded (%s%s): state=%d wrong=%d transcript=\"%s\" reply=\"%s\" %.1f s\n", trace->name, k ? ", after a reconnect" : "", (int)ui.helper.state,
            wrong_shown, ui.helper.transcript, ui.helper.reply, s);
   }
+  if (!another_order()) bad++;
   return bad != 0;
 }

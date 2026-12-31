@@ -269,8 +269,17 @@ static bool gw_open(gw_link *l, const char *host, const char *path, const char *
   return gw_handshake(l->ws, id, why);
 }
 
-/* Per bot: messages handed over whose end was not seen (ask_turn.h, `pending`). After a restart the board cannot know: one. */
-static uint8_t gave_up[BOTS_MAX] = {[0 ... BOTS_MAX - 1] = 1};
+/* Per bot: messages handed over whose end was not seen (ask_turn.h, `pending`). By id: the bridge's list can change its order.
+ * After a restart, and for a bot not spoken to since, the board cannot know: one. */
+static struct { char bot[BOTS_TEXT]; uint8_t n; } gave_up[BOTS_MAX + 1];
+static uint8_t *gave_up_on(const char *bot) {
+  static unsigned next;
+  for (int i = 0; i <= BOTS_MAX; i++) if (!strcmp(gave_up[i].bot, bot)) return &gave_up[i].n;
+  const unsigned i = next++ % (BOTS_MAX + 1);
+  snprintf(gave_up[i].bot, sizeof gave_up[i].bot, "%s", bot);
+  gave_up[i].n = 1;
+  return &gave_up[i].n;
+}
 
 static void send_command_gateway(size_t samples, const char *source) {
   static pair_record record;
@@ -405,7 +414,7 @@ static void send_command_gateway(size_t samples, const char *source) {
   xSemaphoreTake(lock, portMAX_DELAY);
   helper_sent(&state->helper);  /* sent: the next hold continues this Hermes session */
   xSemaphoreGive(lock);
-  ask_turn answer = {.pending = gave_up[bi]};
+  ask_turn answer = {.pending = *gave_up_on(bot)};
   if (resent && !answer.pending) answer.pending = 1;  /* the unanswered setting may still say something */
   bool got_reply = false, held_reply = false;  /* a whole reply, not only a part of one */
   bool finished = false, refused = false, prompted = false;
@@ -519,7 +528,7 @@ static void send_command_gateway(size_t samples, const char *source) {
              (unsigned)strlen(command.transcript), (unsigned)strlen(command.text), answer.started, !answer.shown && answer.held);
     break;
   }
-  gave_up[bi] = (uint8_t)(refused ? answer.pending : ask_turn_left(&answer, finished));
+  *gave_up_on(bot) = (uint8_t)(refused ? answer.pending : ask_turn_left(&answer, finished));
   if (!why && !finished && esp_timer_get_time() - start >= COMMAND_DEADLINE_US) why = "Timed out";
 done:
   provision_wipe(bearer, sizeof bearer);

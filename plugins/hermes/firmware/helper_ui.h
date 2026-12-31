@@ -18,8 +18,8 @@ typedef enum { HV_IDLE, HV_LISTENING, HV_TRANSCRIBING, HV_RUNNING, HV_STOPPING, 
  * the chat layout. Geometry in
  * units of the big drawing (1 unit = 1 px at scale 1), around the body centre:
  *   body BOT_BODY_W x BOT_BODY_H; ears, stop badge and the working orbit stay within +-BOT_HALF_W;
- *   the antenna emblem (and its glow) reaches BOT_TOP above; the soft shadow / listening pulse
- *   BOT_BOTTOM below (BOT_BOTTOM_COMPACT in the chat layout, which draws no shadow). */
+ *   his ears reach BOT_TOP above; his paws and their pale edge BOT_BOTTOM below (BOT_BOTTOM_COMPACT in the
+ *   chat layout). */
 #define BOT_BODY_W 124
 #define BOT_BODY_H 108
 #define BOT_BODY_R 42
@@ -185,7 +185,7 @@ typedef struct {
   helper_memo memo[HELPER_BOTS];
   /* Conversation: cont = the next command continues this bot's Hermes session (false = "new": at
    * boot and after a pull down); log = earlier turns; scroll = px scrolled back from the newest message;
-   * scroll_max = the renderer's last measured limit (owner writes it back after a paint). */
+   * scroll_max = how far this chat scrolls, as last painted (helper_measured); -1 = not painted yet. */
   bool cont, scrolling;
   helper_log log;
   int scroll, scroll0, scroll_max;
@@ -391,6 +391,7 @@ static inline void helper_memo_load(helper_view *h) {
   h->cont = m->cont;
   h->log = m->log;
   h->scroll = 0;
+  h->scroll_max = -1;
   h->scrolling = false;
   h->note_s = 0;
   memcpy(h->transcript, m->transcript, sizeof h->transcript);
@@ -401,6 +402,11 @@ static inline void helper_memo_load(helper_view *h) {
   h->user_in = h->transcript[0] ? 1.f : 0;
   h->bot_in = h->reply[0] || (h->state == HV_ERROR && h->transcript[0]) ? 1.f : 0;
   h->level_milli = 0;
+}
+/* A picture of `painted` is done: its chat scrolls `extent` px. It counts for that chat only: while the picture was
+ * drawn, another bot's may have come. */
+static inline void helper_measured(helper_view *h, const helper_view *painted, int extent) {
+  if (h->bot == painted->bot && !strcmp(h->pref[h->bot].bot, painted->pref[painted->bot].bot)) h->scroll_max = extent;
 }
 /* Select bot `index` (clamped), at once. */
 static inline bool helper_select(helper_view *h, int index) {
@@ -420,6 +426,57 @@ static inline void helper_leave_hidden(helper_view *h) {
   int to = helper_next_bot(h, -1);
   if (to < 0) to = helper_next_bot(h, 1);
   if (to >= 0) helper_select(h, to);
+}
+/* ---- the bridge's list ------------------------------------------------------------------------------
+ * It can change its order or its length while the board is on. What is kept for a bot (its chat, its Thinking / Model
+ * choice, what its Hermes chat was told) stands at the bot's place in the list, and goes with it: pref[i].bot says whose it
+ * is. The places behind the list keep what belongs to bots that are not on it now, for when they are back. */
+static inline void helper_swap(void *a, void *b, size_t n) { for (unsigned char *x = a, *y = b; n--; x++, y++) { unsigned char v = *x; *x = *y; *y = v; } }
+static inline void helper_swap_places(helper_view *h, int a, int b) {
+  if (a == b) return;
+  helper_swap(&h->memo[a], &h->memo[b], sizeof h->memo[a]);
+  helper_swap(&h->pref[a], &h->pref[b], sizeof h->pref[a]);
+  helper_swap(&h->sess[a], &h->sess[b], sizeof h->sess[a]);
+  if (h->bot == a || h->bot == b) h->bot = a + b - h->bot;
+}
+static inline int helper_place_of(const helper_view *h, const char *id) {
+  for (int k = 0; k < HELPER_BOTS; k++) if (!strcmp(h->pref[k].bot, id)) return k;
+  return -1;
+}
+static inline bool helper_listed(const bots_data *d, const char *id) {
+  for (int i = 0; i < d->count; i++) if (!strcmp(d->b[i].id, id)) return true;
+  return false;
+}
+/* The list as it is now, taken between two commands (helper_can_switch). The open bot stays open wherever it went; when it
+ * is not on the list any more, the one that stands in its place opens. true = something moved: save the choices. */
+static inline bool helper_take_bots(helper_view *h, const bots_data *d) {
+  bool same = h->bot < d->count;
+  for (int i = 0; i < d->count; i++) same = same && !strcmp(h->pref[i].bot, d->b[i].id);
+  if (!d->valid || !d->count || same) return false;
+  helper_leave(h);                                   /* a swipe on its way arrives first: it was meant for the old list */
+  helper_memo_save(h);
+  const int was = h->bot;
+  const bool gone = h->pref[was].bot[0] && !helper_listed(d, h->pref[was].bot);
+  for (int i = 0; i < d->count; i++) {
+    int k = helper_place_of(h, d->b[i].id);
+    if (k < 0) {                                     /* new: a place nobody has, or that of a bot that is not on the list */
+      for (int j = HELPER_BOTS - 1; j >= i; j--) if (!helper_listed(d, h->pref[j].bot) && (k < 0 || !h->pref[j].bot[0])) k = j;
+      if (k < 0) return true;                        /* (never: the list has as many bots as there are places) */
+      if (h->pref[k].bot[0]) {
+        memset(&h->memo[k], 0, sizeof h->memo[k]);
+        memset(&h->pref[k], 0, sizeof h->pref[k]);
+        memset(&h->sess[k], 0, sizeof h->sess[k]);
+      }
+      snprintf(h->pref[k].bot, sizeof h->pref[k].bot, "%s", d->b[i].id);
+    }
+    helper_swap_places(h, i, k);
+  }
+  if (gone || h->bot >= d->count) {
+    h->bot = was < d->count ? was : d->count - 1;
+    helper_memo_load(h);
+  }
+  if (gone || h->bot != was) { h->bot_save = true; orbs_tint(&h->orbs, h->bot); }
+  return true;
 }
 /* Restore at boot (NVS): no animation, nothing to persist. */
 static inline void helper_restore_bot(helper_view *h, int index) {
@@ -487,10 +544,10 @@ static inline int helper_header_bot(const helper_view *h) {
   return to < 0 ? h->bot : to;
 }
 /* A drag down pulls a new chat when it can mean nothing else: from the top of the page, or anywhere on a page with
- * nothing to scroll. In a longer chat it reads back, so one flick too many there never costs the chat. Never from
- * the control row (from there it goes Home). */
+ * nothing to scroll. In a longer chat it reads back, so one flick too many there never costs the chat; nor in one that
+ * only just came in with a swipe and was not on the page yet. Never from the control row (from there it goes Home). */
 static inline bool helper_can_pull(const helper_view *h) {
-  return helper_can_switch(h) && h->ty0 < ASK_SIDE_Y && (h->ty0 < HELPER_TOP_BAND || !h->chat || h->scroll_max <= 0);
+  return helper_can_switch(h) && h->ty0 < ASK_SIDE_Y && (h->ty0 < HELPER_TOP_BAND || !h->chat || h->scroll_max == 0);
 }
 
 /* The voice over the room, 0..1. A reading (voice_wire.h) is loudness in dB, so a quiet room has one too, and

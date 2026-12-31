@@ -306,7 +306,7 @@ static void bots_service(bool connected,int64_t opened_us){
  xSemaphoreTake(state_lock,portMAX_DELAY);
  state->bots_busy=false;
  state->bots.http=d.valid?200:(status==200?0:status);state->bots.attempts++;state->bots.attempt_us=esp_timer_get_time();
- if(d.valid){state->bots.data=d;state->bots.fails=0;} /* keep the last good reading on any failure */
+ if(d.valid){home_bots_take(state,&d);state->bots.fails=0;} /* keep the last good reading on any failure */
  else if(state->bots.fails<250)state->bots.fails++;
  home_bots_sync(state,esp_timer_get_time());
  unsigned sel=(unsigned)state->helper.bot,block=state->helper.block;

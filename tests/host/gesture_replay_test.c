@@ -10,7 +10,7 @@ static int64_t t = 1000000;
 static uint16_t px[SPARKLES_PIXELS];
 static void replay(home_ui *ui, unsigned g) { int64_t c = t; gesture_replay(ui, g, &c); t = c + 10000; }
 static void idle(home_ui *s, int ms) { for (int i = 0; i < ms / 10; i++) { t += 10000; home_sample(s, t, false, 0, 0); } }
-static void paint(home_ui *s) { s->live_now_us = t; assert(home_render(s, px, SPARKLES_PIXELS)); s->helper.scroll_max = helper_scroll_extent; }
+static void paint(home_ui *s) { s->live_now_us = t; assert(home_render(s, px, SPARKLES_PIXELS)); helper_measured(&s->helper, &s->helper, helper_scroll_extent); }
 
 int main(void) {
   home_ui s = (home_ui){.connected=true,.saved=true,.pair={.state=PAIR_ENROLLED_UNPAIRED},.phone={.st={.valid=true,.state=PH_AUTHORIZED,.flags=PHONE_FLAG_REQUIRED}}}; s.page = HELPER; s.tile = 1;  /* Ask ON: Wi-Fi, linked host, signed in */

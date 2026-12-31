@@ -130,8 +130,9 @@ at least **24 px** at **0.5 px/ms**, commits Home; a partial flick reaches diago
 Tile OPEN keeps its existing slide. The presenter, outgoing snapshot and Home cache retain single-owner safety.
 
 NVS `home_wifi` stores Wi-Fi copy-on-write slots (`station`, `station2`, `wifi_slot`), `hotspot`,
-`device_id`, session/completion preferences, `theme` and selected `bot`. Theme stores Light/Dark
-and one of Orange, Blue, Green, Pink or Purple. Battery sleep turns off panel/touch/audio/Wi-Fi and, if it lasts, powers the board off;
+`device_id`, session/completion preferences, `theme` and selected `bot`; and, by bot id, each bot's
+Thinking and Model choice (`ask_pref`) and the hidden bots (`bots_hidden`), so both stay with their bot
+when the bridge's list changes. Theme stores Light/Dark and one of Orange, Blue, Green, Pink or Purple. Battery sleep turns off panel/touch/audio/Wi-Fi and, if it lasts, powers the board off;
 wake restores the page and reconnects USB after light sleep. PWR press sleeps/wakes, hold 5 s
 powers off; BOOT press sleeps/wakes. [Power behavior](../devices/waveshare-esp32-s3-touch-amoled-1-8-v2/README.md#controls-and-power).
 

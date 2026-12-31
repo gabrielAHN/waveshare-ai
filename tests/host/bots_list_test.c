@@ -1,0 +1,137 @@
+/* The bridge's list of bots changes while the board is on: another order, a bot less, a new one. Whatever belongs to a bot
+ * goes with it (its chat, its Thinking / Model choice, its Settings page) and never turns up under another one. */
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "home_render.h"
+#include "settings_states.h"
+
+static int64_t t = 1;
+static home_ui s;
+static void idle(int ms) { for (int i = 0; i < ms / 10; i++) home_sample(&s, t += 10000, false, 0, 0); }
+static bots_data list(const char *ids) {   /* "abc": three bots, bot-a, bot-b, bot-c */
+  bots_data d;
+  memset(&d, 0, sizeof d);
+  d.valid = true; d.received_us = t;
+  for (; ids[d.count]; d.count++) {
+    bots_entry *e = &d.b[d.count];
+    snprintf(e->id, sizeof e->id, "bot-%c", ids[d.count]); snprintf(e->name, sizeof e->name, "Bot %c", ids[d.count]); e->available = true;
+  }
+  return d;
+}
+/* What the poll does with a good answer (home_live.c bots_service). */
+static bool answer(const char *ids) { const bots_data d = list(ids); const bool took = home_bots_take(&s, &d); home_bots_sync(&s, t); return took; }
+static char open_bot(void) { return bots_id(&s.bots, s.helper.bot)[4]; }
+static void show(char bot) { for (int i = 0; i < s.helper.nbots; i++) if (bots_id(&s.bots, i)[4] == bot && i != s.helper.bot) assert(helper_select(&s.helper, i)); assert(open_bot() == bot); }
+/* Say something to the open bot, and have its answer. */
+static void talk(const char *word) {
+  helper_view *h = &s.helper;
+  snprintf(h->transcript, sizeof h->transcript, "%c hears %s", open_bot(), word); snprintf(h->reply, sizeof h->reply, "%c answers %s", open_bot(), word);
+  h->state = HV_DONE; h->chat = h->cont = true; h->reveal = (float)strlen(h->reply); h->user_in = h->bot_in = 1;
+}
+static void choose(int think, const char *model) { ask_pref *p = &s.helper.pref[s.helper.bot]; p->think = (uint8_t)think; snprintf(p->model, sizeof p->model, "%s", model); ask_sess_fresh(&s.helper.sess[s.helper.bot]); }
+static void begin(const char *ids) {
+  settings_state(12, &s);
+  t = s.input.stamp_us + 1000000;
+  memset(&s.bots, 0, sizeof s.bots); memset(&s.helper, 0, sizeof s.helper);
+  s.page = HELPER; assert(answer(ids)); idle(100);
+}
+static bool says(const char *text) { return !strcmp(s.helper.transcript, text); }
+
+/* Another order: the page does not even notice, and the others have their chat where they are now. */
+static void order(void) {
+  begin("abc");
+  show('a'); talk("one"); choose(1, "model-a"); show('b'); talk("two"); choose(2, "model-b"); show('c'); talk("three"); choose(3, "model-c");
+  s.helper.pref_save = s.helper.bot_save = false;
+  assert(answer("cab") && open_bot() == 'c' && says("c hears three") && s.helper.cont && s.helper.chat);
+  assert(s.helper.pref_save && s.helper.bot_save && s.helper.bot == 0);
+  assert(s.helper.pref[0].think == 3 && !strcmp(s.helper.pref[0].model, "model-c") && s.helper.pref[1].think == 1 && !strcmp(s.helper.pref[2].model, "model-b"));
+  show('a'); assert(says("a hears one") && !strcmp(s.helper.reply, "a answers one")); show('b'); assert(says("b hears two")); show('c'); assert(says("c hears three"));
+  s.helper.pref_save = false; assert(answer("cab") && !s.helper.pref_save);   /* the same list again: nothing to do, nothing to write */
+}
+
+/* The open bot is taken off the list: another one comes, with its own chat. Back on the list, it has its chat again. */
+static void one_less(void) {
+  begin("abc");
+  show('b'); talk("two"); choose(2, "model-b"); show('c'); talk("three"); choose(3, "model-c");
+  assert(answer("ab") && open_bot() == 'b' && says("b hears two") && s.helper.pref[1].think == 2);
+  assert(answer("a") && open_bot() == 'a' && says("") && !s.helper.chat && !s.helper.cont && !s.helper.pref[0].think);
+  assert(answer("abc")); show('c'); assert(says("c hears three") && s.helper.pref[2].think == 3); show('b'); assert(says("b hears two") && s.helper.pref[1].think == 2);
+  /* The first of three goes: the others move up, each with what is its own. */
+  show('a'); talk("one"); show('c'); assert(answer("bc") && open_bot() == 'c' && says("c hears three")); show('b'); assert(says("b hears two"));
+}
+
+/* A new bot in the place of another begins with nothing. */
+static void a_new_one(void) {
+  begin("abc");
+  show('a'); talk("one"); choose(1, "model-a"); show('b'); talk("two"); choose(2, "model-b"); show('c'); talk("three"); choose(3, "model-c");
+  assert(answer("adc") && open_bot() == 'c' && says("c hears three"));
+  show('d'); assert(says("") && !s.helper.chat && !s.helper.cont && !s.helper.pref[1].think && !s.helper.pref[1].model[0]);
+  show('a'); assert(says("a hears one") && s.helper.pref[0].think == 1);
+  show('a'); assert(answer("dce") && open_bot() == 'd' && says("") && s.helper.state == HV_IDLE);   /* the open one is gone, and so is its place */
+}
+
+/* While he listens, or a command is under way, the message stays with the bot it is for: the new list waits. */
+static void meanwhile(void) {
+  begin("abc"); show('b'); talk("two");
+  s.helper.state = HV_LISTENING; s.helper.holding = true; s.bots.refresh = false;
+  assert(!answer("cab") && open_bot() == 'b' && s.helper.bot == 1 && s.bots.refresh && says("b hears two"));
+  assert(answer("abc"));                                      /* the same bots: how they are doing is news at any time */
+  s.helper.state = HV_RUNNING; s.helper.holding = false; assert(!answer("a") && open_bot() == 'b' && s.bots.data.count == 3);
+  s.helper.state = HV_DONE; assert(answer("cab") && open_bot() == 'b' && s.helper.bot == 2 && says("b hears two"));
+  /* A swipe on its way arrives first. */
+  begin("abc"); show('a'); talk("one"); show('b'); talk("two"); show('a');
+  assert(helper_swipe(&s.helper, HELPER_SWIPE_NEXT, 0) && s.helper.move.phase == ASK_LEAVE);
+  assert(answer("cab") && open_bot() == 'b' && says("b hears two") && s.helper.move.phase == ASK_STILL);
+  /* No list at all (the bridge starts up): nothing is lost. */
+  assert(answer("") && s.helper.bot == 2 && says("b hears two")); assert(answer("abc") && open_bot() == 'b' && says("b hears two"));
+}
+
+/* The Settings page of a bot stays that bot's; a bot that is gone has none. */
+static void its_page(void) {
+  begin("abc"); show('b'); choose(2, "");
+  s.page = SETTINGS; s.settings_tab = SETTINGS_BOT1; idle(50); assert(s.settings_tab == SETTINGS_BOT1);
+  s.bot_pick = ASK_PICK_THINK;
+  assert(answer("bca") && s.settings_tab == SETTINGS_BOT0 && s.bot_pick == ASK_PICK_THINK);
+  assert(home_bot_pick(&s, 4) && s.helper.pref[0].think == 4 && !strcmp(s.helper.pref[0].bot, "bot-b"));
+  s.bot_pick = ASK_PICK_THINK; assert(answer("ca")); idle(20); assert(s.settings_tab == SETTINGS_MENU && !s.bot_pick);
+}
+
+/* Saved with the bots' ids. A choice saved before there were ids belongs to whoever has its place in the first list. */
+static void saved(void) {
+  begin("abc"); show('b'); choose(2, "model-b"); show('c'); choose(3, "");
+  unsigned char blob[ASK_STORE_SIZE]; ask_store_encode(s.helper.pref, blob);
+  begin(""); assert(ask_store_decode(s.helper.pref, blob, sizeof blob)); helper_restore_bot(&s.helper, 2);
+  assert(answer("cb") && open_bot() == 'c' && s.helper.pref[0].think == 3 && !strcmp(s.helper.pref[1].model, "model-b"));
+
+  unsigned char old[ASK_STORE_V1] = {1}; old[1 + 1] = 4; strcpy((char *)old + 1 + BOTS_MAX + 1 * ASK_ARG, "model-b");
+  uint32_t crc = provision_crc(old, sizeof old - 4); for (int i = 0; i < 4; i++) old[sizeof old - 4 + i] = (unsigned char)(crc >> (8 * i));
+  begin(""); assert(ask_store_decode(s.helper.pref, old, sizeof old)); s.helper.pref_save = false;
+  assert(answer("abc") && s.helper.pref_save && s.helper.pref[1].think == 4 && !strcmp(s.helper.pref[1].bot, "bot-b"));
+  assert(answer("ba") && s.helper.pref[0].think == 4 && !s.helper.pref[1].think);
+}
+
+/* Any list after any other, with talking and hiding in between: what a bot shows was said to it, what it is set to was set for it. */
+static void any(void) {
+  srand(7); begin("abc");
+  for (int k = 0; k < 20000; k++) {
+    char ids[4] = ""; const int n = 1 + rand() % 3; for (int i = 0; i < n;) { const char c = (char)('a' + rand() % 5); if (!strchr(ids, c)) { ids[i++] = c; ids[i] = 0; } }
+    if (rand() % 3 == 0) assert(answer(ids));
+    if (rand() % 6 == 0) { memset(&s.bots_off, 0, sizeof s.bots_off); if (rand() % 2) bots_show(&s.bots_off, &s.bots, rand() % s.bots.data.count, false); home_bots_sync(&s, t); }
+    if (rand() % 2 == 0) helper_swipe(&s.helper, 1 + (unsigned)rand() % 2, 0);
+    idle(10 * (rand() % 40));
+    if (rand() % 3 == 0) { helper_settle(&s.helper); talk("it"); choose(1 + rand() % 4, ""); s.helper.pref[s.helper.bot].model[0] = open_bot(); s.helper.pref[s.helper.bot].model[1] = 0; }
+    helper_settle(&s.helper); helper_memo_save(&s.helper);
+    assert(s.helper.bot < s.bots.data.count && s.helper.nbots == s.bots.data.count);
+    for (int i = 0; i < s.bots.data.count; i++) {
+      const char id = s.bots.data.b[i].id[4]; const helper_memo *m = &s.helper.memo[i]; const ask_pref *p = &s.helper.pref[i];
+      assert(!m->transcript[0] || m->transcript[0] == id); assert(!m->reply[0] || m->reply[0] == id); assert(!p->model[0] || p->model[0] == id); assert(p->bot[4] == id);
+    }
+  }
+}
+
+int main(void) {
+  order(); one_less(); a_new_one(); meanwhile(); its_page(); saved(); any();
+  puts("the list of bots changes: every chat, choice and page stays with its bot: PASS");
+  return 0;
+}

@@ -27,6 +27,7 @@ class VoiceSettings(unittest.TestCase):
             self.assertEqual(sum(line.startswith("stop ") for line in run.stdout.splitlines()), 5, run.stdout)
             self.assertEqual(sum(": sent=1 state=" in line for line in run.stdout.splitlines()), 22, run.stdout)
             self.assertEqual(sum(line.startswith("case (") for line in run.stdout.splitlines()), 47, run.stdout)
+            self.assertEqual(sum(line.startswith("list (") for line in run.stdout.splitlines()), 1, run.stdout)
             recorded = (ROOT / "tests/host/gateway_traces.h").read_text().count("sizeof *trace_")
             self.assertGreater(recorded, 20)
             self.assertEqual(sum(line.startswith("recorded (") for line in run.stdout.splitlines()), 2 * recorded, run.stdout)

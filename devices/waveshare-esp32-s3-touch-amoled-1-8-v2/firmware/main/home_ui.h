@@ -372,9 +372,26 @@ static inline bots_reason home_bots_signed(const home_ui*s,int64_t now){
  if(!e->available&&now-v->data.received_us<=BOTS_EVIDENCE_US)return BR_UPSTREAM;
  return BR_NONE;
 }
+/* A good answer to /v1/bots. When the list itself is another one, what is kept for each bot goes with it (helper_take_bots), and
+ * so does its Settings page. Between commands only: a message that is being spoken or answered stays with the list it began
+ * with (false), and the bridge is asked again. */
+static inline bool home_bots_take(home_ui*s,const bots_data*d){
+ bool same=s->bots.data.valid&&s->bots.data.count==d->count;
+ for(int i=0;same&&i<d->count;i++)same=!strcmp(s->bots.data.b[i].id,d->b[i].id);
+ if(!same&&!helper_can_switch(&s->helper)){s->bots.refresh=true;return false;}
+ char page[BOTS_TEXT]="";const int tab=home_bot_tab(s->settings_tab)?(int)s->settings_tab-SETTINGS_BOT0:-1;
+ if(!same&&tab>=0&&tab<s->bots.data.count)snprintf(page,sizeof page,"%s",s->bots.data.b[tab].id);
+ s->bots.data=*d;
+ if(same)return true;
+ if(helper_take_bots(&s->helper,d))s->helper.pref_save=true;
+ if(page[0]&&d->count){
+  int to=0;while(to<d->count&&strcmp(d->b[to].id,page))to++;
+  s->settings_tab=to<d->count?SETTINGS_BOT0+to:SETTINGS_MENU;
+ }
+ return true;
+}
 static inline void home_bots_sync(home_ui*s,int64_t now){
  s->helper.nbots=bots_count(&s->bots);
- if(s->helper.bot>=s->helper.nbots)s->helper.bot=s->helper.nbots-1;
  s->helper.shown=(unsigned char)bots_shown_mask(&s->bots_off,&s->bots);
  helper_leave_hidden(&s->helper);
  bots_reason r;

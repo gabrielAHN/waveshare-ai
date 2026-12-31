@@ -36,7 +36,8 @@
 #define ASK_MODELS_BOT (BOTS_TEXT + 4 + ASK_MODELS_MAX * ASK_MODELS_ENTRY)
 #define ASK_MODELS_FRAME_SIZE (8 + BOTS_MAX * ASK_MODELS_BOT + 4)
 #define ASK_MODELS_RETRY_US (5LL * 60 * 1000 * 1000)   /* ask the bridge again after this long */
-#define ASK_STORE_SIZE (1 + BOTS_MAX + BOTS_MAX * ASK_ARG + 4)
+#define ASK_STORE_V1 (1 + BOTS_MAX + BOTS_MAX * ASK_ARG + 4)       /* the first form: no ids */
+#define ASK_STORE_SIZE (ASK_STORE_V1 + BOTS_MAX * BOTS_TEXT)
 #define ASK_NVS_KEY "ask_pref"
 
 static const char *const ask_think_label[ASK_THINK_N] = {"Default", "Medium", "High", "Ultra", "Max"};
@@ -156,7 +157,8 @@ static inline void ask_models_result(ask_models_poll *p, ask_models *list, const
 }
 
 /* ---- the choice, per bot ------------------------------------------------------------------- */
-typedef struct { uint8_t think; char model[ASK_ARG]; } ask_pref;   /* model "" = Default */
+/* model "" = Default; bot = whose it is, by id ("" = not known yet): the bridge's list can change order or length. */
+typedef struct { uint8_t think; char model[ASK_ARG], bot[BOTS_TEXT]; } ask_pref;
 /* What this bot's CURRENT Hermes chat has been told (RAM only; reset by a new chat). `*_known` false
  * = the choice must be sent before the next message; `*_ok` false = Hermes did not take it (note). */
 typedef struct {
@@ -339,13 +341,16 @@ static inline void ask_steps_push(ask_steps *t, const char *phrase) {
   snprintf(t->s[t->n++], ASK_STEP_LEN, "%s", clean);
 }
 
-/* ---- NVS: the three choices in one checked blob --------------------------------------------- */
+/* ---- NVS: the three choices in one checked blob ---------------------------------------------
+ * u8 version(2), BOTS_MAX x u8 think, BOTS_MAX x model[ASK_ARG], BOTS_MAX x bot[BOTS_TEXT], u32 crc32. Version 1 had no bots: its
+ * choices go to whoever has their place in the first list (helper_take_bots). */
 static inline void ask_store_encode(const ask_pref p[BOTS_MAX], unsigned char out[ASK_STORE_SIZE]) {
   memset(out, 0, ASK_STORE_SIZE);
-  out[0] = 1;
+  out[0] = 2;
   for (int i = 0; i < BOTS_MAX; i++) {
     out[1 + i] = p[i].think;
     memcpy(out + 1 + BOTS_MAX + i * ASK_ARG, p[i].model, ASK_ARG - 1);
+    memcpy(out + ASK_STORE_V1 - 4 + i * BOTS_TEXT, p[i].bot, BOTS_TEXT - 1);
   }
   uint32_t crc = provision_crc(out, ASK_STORE_SIZE - 4);
   for (int i = 0; i < 4; i++) out[ASK_STORE_SIZE - 4 + i] = (unsigned char)(crc >> (8 * i));
@@ -353,7 +358,7 @@ static inline void ask_store_encode(const ask_pref p[BOTS_MAX], unsigned char ou
 /* Anything wrong -> false and `out` all Default. */
 static inline bool ask_store_decode(ask_pref out[BOTS_MAX], const unsigned char *f, size_t n) {
   memset(out, 0, sizeof(ask_pref) * BOTS_MAX);
-  if (!f || n != ASK_STORE_SIZE || f[0] != 1 || wire_u32(f + n - 4) != provision_crc(f, n - 4)) return false;
+  if (!f || !((n == ASK_STORE_SIZE && f[0] == 2) || (n == ASK_STORE_V1 && f[0] == 1)) || wire_u32(f + n - 4) != provision_crc(f, n - 4)) return false;
   ask_pref d[BOTS_MAX];
   memset(d, 0, sizeof d);
   for (int i = 0; i < BOTS_MAX; i++) {
@@ -362,6 +367,10 @@ static inline bool ask_store_decode(ask_pref out[BOTS_MAX], const unsigned char 
     d[i].think = f[1 + i];
     memcpy(d[i].model, m, ASK_ARG - 1);
     if (d[i].model[0] && !ask_arg_ok(d[i].model)) return false;
+    const unsigned char *b = f + ASK_STORE_V1 - 4 + i * BOTS_TEXT;
+    if (f[0] == 1 || !b[0]) continue;
+    if (!wire_text(d[i].bot, b, BOTS_TEXT) || !bots_id_ok(d[i].bot)) return false;
+    for (int k = 0; k < i; k++) if (!strcmp(d[k].bot, d[i].bot)) return false;
   }
   memcpy(out, d, sizeof d);
   return true;

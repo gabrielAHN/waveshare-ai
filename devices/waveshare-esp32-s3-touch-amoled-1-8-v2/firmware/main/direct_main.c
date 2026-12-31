@@ -336,7 +336,7 @@ static void owner(void *arg){
   const uint16_t*handoff=shadow;xQueueSend(present_queue,&handoff,portMAX_DELAY);back^=1;
   last_frame=shadow;last_page=home_layer_rest(&screen)&&!screen.power.countdown?(int)screen.page:-1;
   int64_t stamp=esp_timer_get_time(),transfer_us=__atomic_load_n(&present_last_us,__ATOMIC_RELAXED);++presents;painted=screen;has_painted=true;
-  if(screen.page==HELPER){xSemaphoreTake(input_lock,portMAX_DELAY);ui.helper.scroll_max=helper_scroll_extent;xSemaphoreGive(input_lock);}
+  if(screen.page==HELPER){xSemaphoreTake(input_lock,portMAX_DELAY);helper_measured(&ui.helper,&screen.helper,helper_scroll_extent);xSemaphoreGive(input_lock);}
   render_sum+=render_end-start;transfer_sum+=transfer_us;
   xSemaphoreTake(input_lock,portMAX_DELAY);direct_input latest=ui.input;xSemaphoreGive(input_lock);
   /* Home tile link states (tile_plugins.h), logged on change: state names and fixed status text only. */
