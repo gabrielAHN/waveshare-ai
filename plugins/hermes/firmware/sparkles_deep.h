@@ -32,9 +32,10 @@
 #define SP_DEEP_SUN_Y 112.f
 #define SP_DEEP_POP .35f        /* seconds a closed session's bubble takes to pop */
 /* gone: seconds since closed, <0 = open; out: when it last left the cloud; form: which outline it has; want: works
- * (1) or idle (0); kick: when it last started to work; swell: 0..1, larger for a finger or a start; sx,sy,sr: where
- * the page last drew it and how large, sr 0 = nowhere. */
-typedef struct {uint32_t key;float x,y,work,gone,born,out;uint32_t form;float want,kick,swell,sx,sy,sr;} sp_deep_bubble;
+ * (1) or idle (0); kick: when it last started to work; swell: 0..1, larger for a finger or a start; sway: how far it
+ * is in its sway, 0..2 pi (kept, not worked out of the time: its pace follows the work); sx,sy,sr: where the page last
+ * drew it and how large, sr 0 = nowhere. */
+typedef struct {uint32_t key;float x,y,work,gone,born,out;uint32_t form;float want,kick,swell,sway,sx,sy,sr;} sp_deep_bubble;
 static sp_deep_bubble *sp_deep_b;
 static unsigned sp_deep_n;
 static float sp_deep_time=-1;
@@ -418,6 +419,7 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
   float big=p&&(down||now-p->born<1.1f)?1.f:(now-b.kick<.8f?.4f:0.f);
   b.swell+=big>b.swell?fminf((big-b.swell)*4.f,.9f)*dt:(big-b.swell)*(1-expf(-dt*1.7f));   /* as slowly as one of the finger's own */
   if(big==0&&b.swell<.004f)b.swell=0;
+  b.sway+=(.55f+.5f*b.work)*dt;if(b.sway>6.2831853f)b.sway-=6.2831853f;
   if(!s)b.sr=0;
   float r=sp_deep_size(&b,now,crowd);bool off=false;                   /* off: more than half over the edge, and leaving */
   if(down){   /* with the finger: it grows where it is and slowly comes to stand above the fingertip */
@@ -664,7 +666,7 @@ static inline void sp_deep_owns(float now){
  * right edge, as it does in the footage; idle ones stay whole. */
 static inline void sp_deep_place(const sp_deep_bubble*b,float now,float r,float*x,float*y,float*alpha){
  float ph=sp_random(b->key+7)*6.2831853f,edge=r*1.36f+3;                /* a flat one reaches this far sideways */
- *x=sp_clamp(b->x+sinf(now*(.55f+.5f*b->work)+ph)*4.f,edge,SPARKLES_W-edge+(edge+60.f)*sp_deep_going(b));
+ *x=sp_clamp(b->x+sinf(b->sway+ph)*4.f,edge,SPARKLES_W-edge+(edge+60.f)*sp_deep_going(b));
  *y=b->y+sinf(now*.8f+ph*1.7f)*4.f*(1-b->work);
  *alpha=(.74f+.26f*b->work)*sp_smooth((now-b->out)*(1.f/.7f)+.1f);
 }

@@ -424,6 +424,28 @@ static void unlike(void) {
   sp_deep_time = -1; sp_deep_n = 0;
 }
 
+/* A session that starts or stops working glides from one to the other, however long the board has been awake: its
+ * bubble sways slower or faster from there on, and never trembles. */
+static void steady(void) {
+  const float back = t0, awake[] = {10, 600, 3600, 4 * 3600, 24 * 3600.f}; float first = 0;
+  for (unsigned k = 0; k < sizeof awake / sizeof *awake; k++) {
+    t0 = awake[k]; fresh_deep(); sessions(0, 1); for (int i = 0; i < 60; i++) frame(.0625f);
+    float x = 0, y = 0, dx = 0, step = 0; int turns = 0;
+    for (int i = 0; i < 16 * 14; i++) {
+      if (i == 16 * 2) sessions(1, 0);
+      if (i == 16 * 6) sessions(0, 1);
+      if (i == 16 * 9) sessions(1, 0);
+      frame(.0625f);
+      const sp_deep_bubble *b = bubble(s.live.ids[0]); assert(b);
+      if (i) { const float mx = b->sx - x, my = b->sy - y; step = fmaxf(step, hypotf(mx, my)); turns += fabsf(mx) > .8f && fabsf(dx) > .8f && mx * dx < 0; dx = mx; }
+      x = b->sx; y = b->sy;
+    }
+    if (!k) first = step;
+    printf("a session starts and stops working after %5.1f h awake: its bubble moves %.1f px a frame at most, %d jolts\n", awake[k] / 3600, step, turns);
+    assert(turns == 0 && step < first + 1);
+  }
+  t0 = back; fresh_deep();
+}
 /* However many share the water, and whatever they switch to, no session is away for long. */
 static void crowded(void) {
   static uint64_t ids[SP_DEEP_MAX]; static uint8_t idle[SP_DEEP_MAX]; static int away[SP_DEEP_MAX]; static float was[SP_DEEP_MAX], y0[SP_DEEP_MAX];
@@ -485,7 +507,7 @@ int main(void) {
     assert(deep_row(a, 4, a, 4, w, SP_DEEP_PAL, 0, out, 3) == 1 && out[0] == 7);
     assert(deep_row(a, 4, a, 4, w, 4, 0, out, 4) == 1 && out[0] == 7); }
   plain_reference(); alone(); flow(); apart();
-  tap(); hold(); drag(); grab(); aside(); grid(); cloud(); days(); later(); unlike(); crowded();
+  tap(); hold(); drag(); grab(); aside(); grid(); cloud(); days(); later(); unlike(); crowded(); steady();
   /* Crossfades to and from the other styles draw. */
   for (int k = 0; k < SP_STYLES + 1; k++) { home_sparkle_style(&s, 1); run(.8f); }
   puts("sparkle_deep: one bubble per open session, new ones enter, closed ones pop, idle ones hover, no session = empty water: PASS");
