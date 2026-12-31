@@ -105,9 +105,10 @@ static void working_is_larger(void) {
   }
 }
 
-/* Its shape. Out of focus a round glow; in focus a small round point in the middle of that glow, with four fine rays. The
- * glow stays whole between the rays: cut away there it would be a diamond, a drawn star or a crystal. It only ever fades
- * from the middle out, and it has no edge: from a pixel to the next there is never a jump. */
+/* Its shape. Out of focus a round glow; in focus a small round point in the middle of that glow, with four fine rays. What
+ * is bright is round, and the rays are only seen in the faint light outside it: with a bright middle drawn out along them it
+ * would be a diamond, a drawn star or a crystal. It only ever fades from the middle out, and it has no edge: from a pixel to
+ * the next there is never a jump. */
 static void only_light(void) {
   static uint16_t flat[SPARKLES_PIXELS], one[SPARKLES_PIXELS]; static float lit[SPARKLES_PIXELS];
   for (int k = 0; k < 48; k++) {
@@ -126,22 +127,24 @@ static void only_light(void) {
       const float v = lit[y * SPARKLES_W + x]; if (hypotf(x + .5f - cx, y + .5f - cy) > R + 1) assert(v == 0);
       jump = fmaxf(jump, fmaxf(fabsf(v - lit[y * SPARKLES_W + x - 1]), fabsf(v - lit[(y - 1) * SPARKLES_W + x])));
     }
-    for (int a = 0; a < 90; a++) for (int e = 0; e < 2; e++) {       /* how far out it is still at 60 % (80 % in focus: the point) and at 8 %; whole pixels: never lighter again by more than one step */
+    for (int a = 0; a < 90; a++) for (int e = 0; e < 2; e++) {       /* how far out it is still at 60 % and at 8 %; whole pixels: never lighter again by more than one step */
       const float ca = cosf(a * SP_SEA_TAU / 90), sa = sinf(a * SP_SEA_TAU / 90); float r = 0, last = mid;
-      for (; r < R; r += .5f) { const float v = lit[(int)(cy + r * sa) * SPARKLES_W + (int)(cx + r * ca)]; assert(v <= last + jump); last = fminf(last, v); if (v < mid * (e ? .08f : sharp > .9f ? .80f : .60f)) break; }
+      for (; r < R; r += .5f) { const float v = lit[(int)(cy + r * sa) * SPARKLES_W + (int)(cx + r * ca)]; assert(v <= last + jump); last = fminf(last, v); if (v < mid * (e ? .08f : .60f)) break; }
       shortest[e] = fminf(shortest[e], r); longest[e] = fmaxf(longest[e], r);
     }
     assert(mid > 70 && jump < (14 + 12 * sharp) * (R > 30 ? 1 : 1.6f));
-    assert(shortest[0] > longest[0] * (sharp > .9f ? .42f : .55f));
+    assert(shortest[0] > longest[0] * (sharp > .9f ? .50f : .55f));   /* round, in focus too */
     if (sharp == 0) assert(shortest[1] > longest[1] * .62f);
-    if (sharp == 1) {                                                /* half way out: light all the way round, and rays that are fine */
-      float v[180], lo = 999, hi = 0; int wide = 0;
+    if (sharp == 1) {                                                /* half way out: light all the way round, and four rays that are seen, faint and fine */
+      float v[180], sorted[180], hi = 0; int wide = 0;
       for (int a = 0; a < 180; a++) {
         const float x = cx - .5f + .5f * R * cosf(a * SP_SEA_TAU / 180), y = cy - .5f + .5f * R * sinf(a * SP_SEA_TAU / 180), fx = x - (int)x, fy = y - (int)y; const float *q = lit + (int)y * SPARKLES_W + (int)x;
-        v[a] = (q[0] * (1 - fx) + q[1] * fx) * (1 - fy) + (q[SPARKLES_W] * (1 - fx) + q[SPARKLES_W + 1] * fx) * fy; lo = fminf(lo, v[a]); hi = fmaxf(hi, v[a]);
+        v[a] = (q[0] * (1 - fx) + q[1] * fx) * (1 - fy) + (q[SPARKLES_W] * (1 - fx) + q[SPARKLES_W + 1] * fx) * fy; hi = fmaxf(hi, v[a]);
       }
-      for (int a = 0; a < 180; a++) wide += v[a] > (lo + hi) / 2;
-      assert(lo > 3 && hi > 3 * lo && hi < mid * .6f && wide < 180 / 4);
+      for (int a = 0; a < 180; a++) { int j = a; for (; j && sorted[j - 1] > v[a]; j--) sorted[j] = sorted[j - 1]; sorted[j] = v[a]; }
+      const float between = sorted[90];                              /* most of the circle lies between the rays */
+      for (int a = 0; a < 180; a++) wide += v[a] > (between + hi) / 2;
+      assert(sorted[0] > 3 && between > mid * .15f && hi > between * 1.6f && hi < mid * .6f && wide < 180 / 6);
     }
   }
 }
@@ -234,6 +237,10 @@ static void finger_on_one(void) {
     assert(fabsf(star(i)->sx - tx) < 16 && star(i)->sy < ty && open_stars() == 8);                 /* above the fingertip, where it can be seen */
     for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == star(i)->key) assert(shine(&sp_sea->spark[k]) > SP_SEA_HELD * .9f);   /* and it shines there */
     run(6); assert(!star(i)->grip || star(i)->swell < .02f); assert(fabsf(star(i)->ox) < 3 && fabsf(star(i)->oy) < 3 && star(i)->x == home_x && star(i)->y == home_y);
+    /* two quick taps between two pictures: both are for it, neither makes a sparkle of the finger's own */
+    const int qx = (int)star(i)->sx, qy = (int)star(i)->sy; const unsigned before = s.input.scene.press_n;
+    for (int k = 0; k < 4; k++) home_sample(&s, now += 10000, k % 2 == 0, qx, qy);
+    frame(false, 0, 0); assert(s.input.scene.press_n == before + 2 && star(i)->grip == before + 2 && sp_own_n == 0); run(6);
   }
 }
 
@@ -272,6 +279,46 @@ static void finger_on_water(void) {
   }
 }
 
+/* Along every edge what a finger makes stays whole: no light is cut off by the side of the screen. */
+static void finger_along_the_edge(void) {
+  for (int side = 0; side < 3; side++) {
+    open_page(); sessions(0, 0); run(1); int seen = 0;
+    for (int k = 0; k < 150; k++) {
+      const int along = 40 + (k < 60 ? k : 60) * 5, x = side == 0 ? along : side == 1 ? 1 : 366, y = side == 0 ? 1 : along;
+      frame(k < 60, x, y);
+      for (int i = 0; i < sp_sea_spark_n; i++) {
+        const sp_sea_spark *o = &sp_sea->spark[i]; seen++;
+        assert(o->x - o->size > -.5f && o->x + o->size < SPARKLES_W + .5f && o->y - o->size > -.5f && o->y + o->size < SPARKLES_H + .5f);
+      }
+    }
+    assert(seen > 200);
+  }
+  /* The same for a session's light that is pulled there: into every corner and against every side. */
+  for (int to = 0; to < 8; to++) {
+    static const short at[8][2] = {{0, 0}, {184, 0}, {367, 0}, {367, 224}, {367, 447}, {184, 447}, {0, 447}, {0, 224}};
+    open_page(); sessions(3, 2); run(2);
+    const float fx = star(0)->sx, fy = star(0)->sy; float out = 0;
+    for (int k = 0; k < 90; k++) {
+      const float t = k < 30 ? k / 30.f : 1;
+      frame(true, (int)(fx + (at[to][0] - fx) * t), (int)(fy + (at[to][1] - fy) * t));
+      const sp_sea_star *b = star(0);
+      if (b->grip) out = fmaxf(out, fmaxf(fmaxf(b->sr - b->sx, b->sx + b->sr - SPARKLES_W), fmaxf(b->sr - b->sy, b->sy + b->sr - SPARKLES_H)));
+    }
+    if (out > .5f) fprintf(stderr, "pulled to %d,%d: %.1f px of it off the screen\n", at[to][0], at[to][1], out);
+    assert(star(0)->grip && star(0)->swell > .9f && out <= .5f);
+  }
+}
+
+/* All places taken, and in the same moment one session closes and another opens: the new one has its light from the next
+ * picture on, and the others stay as they are. */
+static void full_and_one_changes(void) {
+  open_page(); sessions(LIVE_MAX, 0); run(3); assert(open_stars() == LIVE_MAX);
+  float x[LIVE_MAX]; for (int i = 0; i < LIVE_MAX; i++) x[i] = star(i)->x;
+  s.live.ids[40] = id_of(LIVE_MAX + 5); frame(false, 0, 0); frame(false, 0, 0);
+  assert(open_stars() == LIVE_MAX && star(LIVE_MAX + 5) && !star(40));
+  for (int i = 0; i < LIVE_MAX; i++) if (i != 40) assert(star(i)->x == x[i]);
+}
+
 /* A full roster, whatever its ids look like, and presses at every edge: never a pixel outside the frame, every one told apart. */
 static void bounds(void) {
   uint16_t *room = calloc(SPARKLES_PIXELS + 2 * SPARKLES_W, sizeof *room); assert(room); uint16_t *out = room + SPARKLES_W;
@@ -305,7 +352,7 @@ static void mixing(void) {
 }
 
 int main(void) {
-  water(); one_per_session(); working_is_larger(); only_light(); rides_the_wave(); glitters(); changes(); finger_on_one(); finger_on_water(); bounds(); mixing();
+  water(); one_per_session(); working_is_larger(); only_light(); rides_the_wave(); glitters(); changes(); finger_on_one(); finger_on_water(); finger_along_the_edge(); full_and_one_changes(); bounds(); mixing();
   assert(sizeof *sp_sea <= 32 * 1024);
   printf("Sea: %u bytes; powder blue water, one light per session that flashes, turns and swells with the waves, finger, bounds: PASS\n", (unsigned)sizeof *sp_sea);
   return 0;
