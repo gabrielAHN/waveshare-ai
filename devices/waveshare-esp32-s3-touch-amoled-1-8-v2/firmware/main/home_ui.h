@@ -777,7 +777,7 @@ static inline void home_sparkle_swipe(home_ui*s,int dir){home_sparkle_style(s,s-
  * the USB page select (home_wifi.c) calls it as it switches the page, so even the first frame is Deep. */
 static inline void home_sparkle_entry(home_ui*s){
  bool open=s->page==SPARKLES;
- if(open&&!s->sparkle_open){sparkles_state*c=&s->input.scene;c->style=c->style_from=SP_STYLE_OPEN;c->style_at=0;}
+ if(open&&!s->sparkle_open){sparkles_state*c=&s->input.scene;sparkles_rewind(c);c->style=c->style_from=SP_STYLE_OPEN;c->style_at=0;}
  s->sparkle_open=open;
 }
 /* A closed tile opens its provider's Settings tab: that provider's QR at once when signed out there,
@@ -1168,7 +1168,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
  int64_t since=now-s->input.stamp_us;
  if(!home_page_enabled(s->page)){s->page=HOME;s->consumed=s->down;}  /* page of a plugin not in this build */
  if(s->tile>=HOME_TILES)s->tile=HOME_TILES-1;
- home_sparkle_entry(s);  /* a page switch outside this poller (USB) into Sparkles: Sea */
+ home_sparkle_entry(s);  /* a page switch outside this poller (USB) into Sparkles */
  home_settings_tick(s);
  home_page entry=s->page;
  home_slide_tick(s,now);
@@ -1244,6 +1244,6 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
  if(entry==HOME&&s->page!=HOME){s->page_y=448;s->slide_page=s->page;s->motion_id++;home_slide_begin(s,HOME_MOTION_OPEN,now,HOME_OPEN_MS,-3.f*448);}
  if(s->page!=HOME){s->drag_offset=0;s->home_slide_from=0;}
  home_pop_tick(s,now,since,down);
- home_sparkle_entry(s);  /* opened in this sample (its tile): Sea before the page is first drawn */
+ home_sparkle_entry(s);  /* opened in this sample (its tile): Deep before the page is first drawn */
  s->down=down;
 }

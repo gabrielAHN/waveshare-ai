@@ -34,10 +34,24 @@ static inline float sp_clamp(float x,float a,float b){return x<a?a:(x>b?b:x);}
 static inline float sp_smooth(float x){x=sp_clamp(x,0,1);return x*x*(3-2*x);}
 static inline uint32_t sp_hash(uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;return x^(x>>16);}
 static inline float sp_random(uint32_t x){return (sp_hash(x)&65535)*(1.f/65535.f);}
+/* The clock is a float, and that gets coarse: 8 ms steps after a day, a whole second after half a year. So it goes back to
+ * its first minute whenever nobody can see it (the page opens: home_ui.h; the device slept), and else once a day. What
+ * draws takes a clock that went back as a page that just opened. By whole rounds of the Sea: its water stays where it was. */
+#define SP_CLOCK_DAY 86400.f
+#define SP_CLOCK_ROUND 48.f   /* the Sea's water repeats (sparkles_sea.h) */
+static inline void sparkles_rewind(sparkles_state*s){
+ const float back=floorf(s->time*(1.f/SP_CLOCK_ROUND))*SP_CLOCK_ROUND;
+ if(back<3600)return;
+ s->time-=back;s->style_at-=back;
+ for(int i=0;i<SP_PRESSES;i++){sp_press*p=&s->press[i];p->born-=back;if(p->up>=0)p->up=fmaxf(p->up-back,0);}
+}
 static inline void sparkles_advance(sparkles_state*s,float dt,float x,float y,int down){
- /* A float clock loses 10 ms steps after three days awake (2^18 s) and would stand still: what a step does not add
-  * waits in time_rest, so the scene keeps its pace, in coarser steps. */
- dt=fmaxf(0,dt);s->time_rest+=dt;float before=s->time;s->time+=s->time_rest;s->time_rest-=s->time-before;
+ dt=fmaxf(0,dt);
+ s->strength=down?1:s->strength*expf(-dt*2.8f);
+ if(dt>60){sparkles_rewind(s);dt=2.5f;}   /* it slept: nothing was drawn, and nothing moved on */
+ else if(s->time>SP_CLOCK_DAY-60)sparkles_rewind(s);
+ /* What a step does not add to a float waits in time_rest, so the scene keeps its pace. */
+ s->time_rest+=dt;float before=s->time;s->time+=s->time_rest;s->time_rest-=s->time-before;
  if(down){
   s->touch_x=sp_clamp(x,-1,1);s->touch_y=sp_clamp(y,-1,1);
   float px=(s->touch_x+1)*.5f*(SPARKLES_W-1),py=(s->touch_y+1)*.5f*(SPARKLES_H-1);
@@ -45,7 +59,6 @@ static inline void sparkles_advance(sparkles_state*s,float dt,float x,float y,in
   else{sp_press*p=&s->press[(s->press_n-1)%SP_PRESSES];float f=1-expf(-dt*14.f);p->x+=(px-p->x)*f;p->y+=(py-p->y)*f;}   /* follows, a little behind */
  }else if(s->pressed&&s->press_n)s->press[(s->press_n-1)%SP_PRESSES].up=s->time;
  s->pressed=down!=0;
- s->strength=down?1:s->strength*expf(-dt*2.8f);
 }
 #ifdef ESP_PLATFORM
 static int64_t sp_stages[4];

@@ -58,13 +58,18 @@ static int repaints(home_ui*s,int n){
   if(!home_visual_equal(s,&b)){r++;assert(home_render(s,p,SPARKLES_PIXELS));}}
  return r;
 }
-/* The scene keeps its pace for weeks: a minute of 10 ms steps is a minute, and time never runs back. */
+/* The scene keeps its pace whatever its clock reads: a minute of 10 ms steps is a minute. The clock goes back once at most,
+ * after a day, and by whole rounds of the Sea (sparkles_clock_test.c). */
 static void clock_keeps_pace(void){
- const float from[]={0,1000,131072,262144,345600,1048576,2097152};
+ const float from[]={0,1000,86300,86370,131072,262144,345600,1048576,2097152};
  for(unsigned i=0;i<sizeof from/sizeof*from;i++){
-  sparkles_state s={.time=from[i]};float last=s.time;
-  for(int k=0;k<6000;k++){sparkles_advance(&s,.01f,0,0,0);assert(s.time>=last);last=s.time;}
-  assert(fabsf(s.time-from[i]-60)<.3f);
+  sparkles_state s={.time=from[i]};float last=s.time,passed=0;int back=0;
+  for(int k=0;k<6000;k++){
+   sparkles_advance(&s,.01f,0,0,0);float d=s.time-last;last=s.time;
+   if(d<0&&d<-SP_CLOCK_ROUND/2){back++;d+=roundf(-d/SP_CLOCK_ROUND)*SP_CLOCK_ROUND;}
+   assert(d>(back?-.3f:-.0001f)&&d<.3f);passed+=d;
+  }
+  assert(fabsf(passed-60)<.3f&&back==(from[i]>SP_CLOCK_DAY-120)&&s.time<SP_CLOCK_DAY);
  }
 }
 /* The tiles are whole pages: a resting finger or a landing swipe changes nothing on them and asks for no repaint. */
