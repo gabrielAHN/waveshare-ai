@@ -42,54 +42,55 @@ static void finger(int ms, bool down, int x, int y) {   /* polled every 10 ms, d
   assert(home_render(&f, px, SPARKLES_PIXELS));
 }
 static void fresh(void) { memset(&f, 0, sizeof f); f.page = SPARKLES; home_sparkle_entry(&f); f.input.stamp_us = 1000000; f.live.valid = true; finger(500, false, 0, 0); }
-/* ---- what a finger makes on open water (sparkles_finger.h) ---- */
+/* ---- what a finger makes on open water (sparkles_finger.h), through the page as the board draws it; the numbers in
+ * sparkle_finger_test.c ---- */
 static int owns(void) { return (int)sp_own_n; }
-static int holds(void) { int n = 0; for (unsigned i = 0; i < sp_own_n; i++) n += sp_own_large(&sp_owns[i]); return n; }   /* without the small ones on a finger's way */
-static const sp_own *mine(void) { const sp_own *o = NULL; for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].loose < 0) { assert(!o); o = &sp_owns[i]; } return o; }   /* at the finger: never two */
+static int holds(void) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 8.5f) return 1; return 0; }   /* 1: the finger makes its own, not only the few small ones of a press on a session */
+static int seen_at(float x, float y, float near) { int n = 0; for (unsigned i = 0; i < sp_own_n; i++) n += sp_owns[i].age > .6f && hypotf(sp_owns[i].x - x, sp_owns[i].y - y) < near + sp_owns[i].r; return n; }
 static void tap(void) {
-  /* A tap that starts and ends between two frames makes one small bubble. It grows on its way up, no faster than a
-   * session's goes, and nothing stays. */
+  /* A tap that starts and ends between two frames makes 3 to 6 bubbles round the fingertip. Each grows in and rises, and
+   * nothing stays. */
   for (int at = 0; at < 12; at++) { fresh(); assert(mask_sum() == 0 && !owns()); const int gx = 40 + at * 26, gy = 420 - at * 25;
-    finger(30, true, gx, gy); finger(90, false, 0, 0); assert(owns() == 1 && !mine() && sp_owns[0].r < 8 && hypotf(sp_owns[0].x - (float)gx, sp_owns[0].y - (float)gy) < 16);
-    float y = sp_owns[0].y, r = sp_owns[0].r, from = y; int n = 0;
-    while (finger(60, false, 0, 0), owns()) { const sp_own *o = &sp_owns[0]; n++; assert(owns() == 1 && o->y <= y && (y - o->y) / .06f < 46 && o->r >= r && o->r - r < 1.5f); y = o->y; r = o->r; if (n == 12) assert(r > 9 && mask_sum() > 500); }
-    assert(r > 12 && r < 19 && y < from - 40 && fabsf((float)n * .06f - SP_OWN_LIFE) < .2f && mask_sum() == 0); }
+    finger(30, true, gx, gy); finger(90, false, 0, 0); for (int k = 0; k < 5; k++) finger(60, false, 0, 0);
+    assert(owns() >= 3 && owns() <= 6); float lo = 99, hi = 0, y[6], r[6]; uint32_t k[6]; const int n = owns();
+    for (int i = 0; i < n; i++) { const sp_own *o = &sp_owns[i]; k[i] = o->k; y[i] = o->y; r[i] = o->r; lo = fminf(lo, o->full); hi = fmaxf(hi, o->full);
+      assert(hypotf(o->x - (float)gx, o->y - (float)gy) < o->full + 70 && o->r < o->full); }
+    assert(hi >= 2.5f * lo);
+    for (int q = 0; q < 10; q++) finger(60, false, 0, 0);
+    for (int i = 0; i < n; i++) for (unsigned j = 0; j < sp_own_n; j++) if (sp_owns[j].k == k[i]) assert(sp_owns[j].y < y[i] - 3 && sp_owns[j].r > r[i]);   /* up, and grown */
+    assert(mask_sum() > 500);
+    for (int q = 0; q < 70 && owns(); q++) finger(60, false, 0, 0);
+    assert(!owns() && mask_sum() == 0); }
 }
 static void hold(void) {
-  /* It swells out of the fingertip: slowly, never by a jump, clear of the finger; full-grown it goes and the next one
-   * starts. A finger that stays where it is makes no small ones. */
-  fresh(); float r = 0, most = 0; int next = 0; const sp_own *o;
-  for (int k = 1; k <= 300; k++) { finger(40, true, 184, 300); o = mine(); assert(o && owns() <= 3);
-    if (o->r < r) { next++; assert(r == SP_OWN_BIG && o->r < 8); } else most = fmaxf(most, o->r - r);
-    r = o->r; for (unsigned i = 0; i < sp_own_n; i++) assert(sp_owns[i].loose < 0 || sp_owns[i].r == SP_OWN_BIG);
-    if (k == 12) assert(r > 12 && r < 17);
-    if (k == 25) assert(r > 22 && r < 28);
-    if (k == 50) assert(r > 40 && r < 46);
-    if (o->age > .8f) assert(o->y + o->r * .6f < 300 - 25 && fabsf(o->x - 184) < 3); }
-  printf("hold: %d let go in 12 s, grows at most %.2f px in 40 ms\n", next, most); assert(next >= 2 && next <= 3 && most < 5);
-  /* along with the finger; let go, up and away */
+  /* A finger that stays sends a stream of them up: a new one every 0.12 to 0.25 s, none of them on the fingertip, none
+   * larger than a large one now and then; moved, it sends them along its way; let go, they are gone a few seconds later. */
+  fresh(); static uint32_t known[400]; int n = 0, on_tip = 0; float most = 0;
+  for (int k = 1; k <= 300; k++) { finger(40, true, 184, 300); on_tip += seen_at(184, 300, 6);
+    for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; most = fmaxf(most, o->full); int j = 0; while (j < n && known[j] != o->k) j++; if (j == n && n < 400) known[n++] = o->k; } }
+  printf("hold: %d in 12 s, the largest %.0f px\n", n, most); assert(n >= 12 / .25f && n <= 12 / .12f + 6 && most <= 34.01f && most > 26 && on_tip == 0);
   for (int k = 0; k < 40; k++) finger(20, true, 184 - 2 * k, 300 - k);
-  for (int k = 0; k < 6; k++) finger(60, true, 106, 261);
-  o = mine(); assert(fabsf(o->x - 106) < 4 && fabsf(o->y - (261 - SP_OWN_ABOVE - o->r)) < 4);
   finger(4800, false, 0, 0); for (int k = 0; k < 80; k++) finger(60, false, 0, 0); assert(!owns() && mask_sum() == 0);
-  /* wherever the finger is: in the picture, and above or beside it */
-  for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); for (int k = 0; k < 38; k++) finger(90, true, gx, gy);
-    o = mine(); assert(o->r > SP_OWN_BIG - 1 && o->x > o->r && o->x < SPARKLES_W - o->r && o->y > o->r * .85f && o->y < SPARKLES_H && hypotf(o->x - (float)gx, o->y - (float)gy) > 60); }
+  /* wherever the finger is: in the picture, and off the fingertip */
+  for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); on_tip = 0;
+    for (int k = 0; k < 38; k++) { finger(90, true, gx, gy); on_tip += seen_at((float)gx, (float)gy, -4);   /* (passing by its side near an edge is all right) */ }
+    assert(owns() >= (gy < 20 ? 1 : 4) && on_tip == 0);                       /* (at the top they are soon over it) */
+    for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x >= o->r && o->x <= SPARKLES_W - o->r && o->y < SPARKLES_H); } }
 }
 static float way_x(float t) { return 184 + 130 * cosf(t); }
 static float way_y(float t) { return 250 + 110 * sinf(t * 1.3f); }
 static void drag(void) {
-  /* A moving finger leaves small ones behind: where it was, one after the other, each growing in its place. */
-  static uint32_t known[4000]; static float was[4000]; int made[3] = {0}; float at_end[3];
+  /* A moving finger leaves a trail of mixed sizes, as many whether the page draws every 40, 60 or 100 ms; each grows in
+   * and fades out without a jump. */
+  static uint32_t known[4000]; static float was[4000]; int made[3] = {0}, small = 0, large = 0;
   for (int way = 0; way < 3; way++) { const int ms = (int[]){40, 60, 100}[way]; int n = 0; fresh();
     for (int k = 0; k * ms < 6000; k++) { const float t = (float)(k * ms) * .0011f, x = way_x(t), y = way_y(t); finger(ms, true, (int)x, (int)y);
       for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; int j = 0; while (j < n && known[j] != o->k) j++;
-        if (j == n) { known[n++] = o->k; if (o->loose >= 0) { made[way]++; assert(o->r < 3 && o->full < 12 && hypotf(o->x - x, o->y - y) < 16); } }
-        else assert(o->r >= was[j] && (o->loose < 0 || o->r - was[j] < .02f * (float)ms));
-        was[j] = o->r; } }
-    at_end[way] = mine()->r; }
-  printf("drag: %d, %d and %d small ones in 6 s, drawn every 40, 60 and 100 ms\n", made[0], made[1], made[2]);
-  assert(made[0] >= 12 && made[0] <= 30 && abs(made[0] - made[1]) <= 4 && abs(made[0] - made[2]) <= 6 && fabsf(at_end[0] - at_end[1]) < 3 && fabsf(at_end[0] - at_end[2]) < 4);
+        if (j == n) { known[n++] = o->k; made[way]++; small += o->full < 9; large += o->full >= 17; assert(o->r < .75f * o->full + 1); }
+        else assert(fabsf(o->r - was[j]) < 2.2f * o->full * (float)ms / 1000 + .5f);
+        was[j] = o->r; } } }
+  printf("drag: %d, %d and %d in 6 s, drawn every 40, 60 and 100 ms (%d small, %d large)\n", made[0], made[1], made[2], small, large);
+  assert(made[0] >= 40 && abs(made[0] - made[1]) * 5 <= made[0] && abs(made[0] - made[2]) * 4 <= made[0] && small * 6 > made[0] && large * 6 > made[0]);
   /* Room for each other, and for the sessions: hardly any two clearly visible ones cross rims. */
   for (int with = 0; with < 2; with++) { int pairs = 0, crossed = 0; fresh();
     if (with) { f.live.count = 6; f.live.level = 2; for (int i = 0; i < 6; i++) f.live.ids[i] = (uint64_t)(i + 1) * 0x1234567ull + 77; }
@@ -101,11 +102,11 @@ static void drag(void) {
   /* Whatever a finger does for minutes: no more of them than there is place for, all of them in the picture. */
   fresh(); uint32_t h = 7; int full = 0;
   for (int k = 0; k < 6000; k++) { h = sp_hash(h + 1); finger(30, (h & 15) != 0, (int)(h >> 4 & 0xffff) % SPARKLES_W, (int)(h >> 16) % SPARKLES_H); full = owns() > full ? owns() : full;
-    for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x > o->r && o->x < SPARKLES_W - o->r && o->y > -90 && o->y < SPARKLES_H + 20 && o->r > 0 && o->r <= SP_OWN_BIG); } }
+    for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x > o->r && o->x < SPARKLES_W - o->r && o->y > -90 && o->y < SPARKLES_H + 20 && o->r > 0 && o->r <= 34.01f); } }
   printf("a wild finger: at most %d at once\n", full); assert(full <= SP_OWN_MAX && full > 20);
   for (int k = 0; k < 90; k++) finger(60, false, 0, 0);
   assert(!owns() && mask_sum() == 0);
-  /* Small ones are smaller than any session's bubble. */
+  /* Small ones of the finger's own are smaller than any session's bubble. */
   for (uint32_t k = 1; k < 4000; k++) assert(sp_deep_radius(sp_hash(k), 0, 1) > 11.5f);
 }
 /* The outlines of the footage, each sampled over time: caps wider than high, arched on top, flat or hollow below; never

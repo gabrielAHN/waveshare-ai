@@ -8,8 +8,9 @@
  *   session starts to work = its sparkle flashes, grows and turns warm
  * Nothing else sparkles: every one is a session, or was made by a finger.
  *   finger on a session's sparkle = that one slowly grows and goes with the finger; let go, it returns to its place
- *   finger on open water          = sparkles of its own, as slow as the rest (sparkles_finger.h); the sessions' near a
- *                                   large one move aside
+ *   finger on open water          = sparkles of its own (sparkles_finger.h), several at once, each of its own size and
+ *                                   look: a plain glow, or 4, 6 or 8 soft rays, even or along one long axis; they ride
+ *                                   the waves, turn and twinkle; the sessions' near a large one move aside
  * The water is out of focus, not real and not drawn: broad swells that roll toward us, small and close together far off at
  * the top, wide in front, and slow clouds of light and shade over them. It is an 8-bit light grid as in Deep (93x113), made
  * anew for every frame, smooth down to the single pixel and mapped through one palette with a fine, even grain. The light
@@ -24,6 +25,10 @@
 #define SP_SEA_HELD .6f             /* how brightly one shines in the hand, of a full flash */
 #define SP_SEA_TAU 6.2831853f
 #define SP_SEA_TURN SP_TURN         /* whole multiples of this times the seconds: the loop has no seam */
+/* px^2: what the finger's own may take of the water together (the sum of size^2), what the worst case drew when a hold was
+ * one sparkle: one full grown in the hand and 39 small ones */
+#define SP_SEA_OWN ((16+.38f*54)*(16+.38f*54)+39*(16+.38f*11.5f)*(16+.38f*11.5f))
+#define SP_SEA_RAYED 1.8f           /* a finger's sparkle costs up to this much more a pixel than those did (host, -O2) */
 /* x,y: its place on the water; ox,oy: how far from there a finger has it; work: 1 working .. 0 idle; gone: seconds since
  * closed, <0 = open; kick: when it last started to work; swell: 0..1, larger at a finger; grip: the press that has it, its
  * number + 1, 0 = none; sx,sy,sr: where the page last drew it and how large. */
@@ -31,8 +36,9 @@ typedef struct {uint32_t key;float x,y,ox,oy,work,want,gone,born,kick,swell,sx,s
 /* What the wave at a place does: h 1 on its crest .. -1 in the hollow; slope 1 .. -1 on the way there; turn: one whole
  * turn for every wave that passes; deep: how near to us, 0 .. 1. */
 typedef struct {float h,slope,turn,deep;} sp_sea_ride;
-/* One sparkle to draw: centre and size in px (its light reaches that far), its colour, light, and the wave. */
-typedef struct {uint32_t key;float x,y,size,work,amp,flash;sp_sea_ride w;} sp_sea_spark;
+/* One sparkle to draw: centre and size in px (its light reaches that far), its colour, light, and the wave; own: the
+ * finger's. */
+typedef struct {uint32_t key;float x,y,size,work,amp,flash;sp_sea_ride w;bool own;} sp_sea_spark;
 #define SP_SEA_SPARKS (SP_SEA_MAX+SP_OWN_MAX)
 static struct sp_sea_block {uint8_t grid[SP_DEEP_CELLS];sp_sea_star star[SP_SEA_MAX];sp_sea_spark spark[SP_SEA_SPARKS];} *sp_sea;
 static unsigned sp_sea_n;
@@ -82,6 +88,7 @@ static uint16_t sp_sea_pal[8][256]; /* grain step, light -> LCD-order RGB565 */
 static uint32_t sp_sea_ink[2][4][SP_SEA_INKS];   /* idle, working; hue; faint .. full light, 0xRRGGBB */
 #define SP_SEA_RAYS 64
 static uint8_t sp_sea_ray[SP_SEA_RAYS];
+static int16_t sp_sea_reach[128];   /* distance from the middle by its square (sp_sea_light's d / 8), in its units */
 static int8_t sp_sea_swell[256],sp_sea_sine[256];   /* the light over one wave: from its crest down the side we see, the hollow, up again */
 static inline void sp_sea_init(void){
  if(sp_sea)return;
@@ -95,6 +102,7 @@ static inline void sp_sea_init(void){
   for(int q=0;q<8;q++){for(int n=0;n<3;n++)c[n]=(unsigned)sp_clamp(ink[k][n]+(ink[k+1][n]-ink[k][n])*f+SP_SEA_STEP_OF(q)+(n==1?2:4),0,255);sp_sea_pal[q][l]=sp_pack_lcd(c[0],c[1],c[2]);}
  }
  for(int i=0;i<256;i++){const float a=i*(SP_SEA_TAU/256);sp_sea_swell[i]=(int8_t)lrintf(127*sp_clamp((cosf(a)+.24f*cosf(2*a-.5f)-.05f)*(1.f/1.18f),-1,1));sp_sea_sine[i]=(int8_t)lrintf(127*sinf(a));}
+ for(int i=0;i<128;i++)sp_sea_reach[i]=(int16_t)lrintf(32*sqrtf(i*8.f+4));
  for(int i=0;i<SP_SEA_RAYS;i++)sp_sea_ray[i]=(uint8_t)(255*(1.f/(1+i*.125f)-1.f/(1+SP_SEA_RAYS*.125f))/(1-1.f/(1+SP_SEA_RAYS*.125f))+.5f);
  static const float hue[2][4][3]={{{218,242,255},{224,234,255},{214,246,252},{230,240,255}},{{255,240,216},{255,226,234},{238,226,255},{255,232,224}}};
  for(int w=0;w<2;w++)for(int h=0;h<4;h++)for(int i=0;i<SP_SEA_INKS;i++){
@@ -172,20 +180,26 @@ static inline __attribute__((always_inline)) void sp_sea_mix(uint16_t*p,int q,ui
  r+=((((int)(ink>>16)-r)*a+128)>>8)+s+4;g+=((((int)((ink>>8&255)+(ink>>14&3))-g)*a+128)>>8)+s+2;b+=((((int)(ink&255)-b)*a+128)>>8)+s+4;
  *p=sp_pack_lcd((unsigned)(r>255?255:r<0?0:r),(unsigned)(g>255?255:g<0?0:g),(unsigned)(b>255?255:b<0?0:b));
 }
+/* How a light looks: rays 0 (a plain glow), 4, 6 or 8; wide: its width across `turn` against along it (a long axis when
+ * small); reach: how far out its rays go, of R; fine: how thin they are; core: how small its bright point; sharp: how
+ * clearly its rays show when it does not flash; spin: whole turns a loop. A session's is sp_sea_plain. */
+typedef struct {int rays;float wide,reach,fine,core,sharp;int spin;} sp_sea_look;
+static const sp_sea_look sp_sea_plain={4,.88f,1,1,1,0,0};
 /* One light round (cx,cy) that ends R px away. Out of focus (sharp 0) it is a soft, round glow. As it flashes (.. 1) it comes
- * into focus: a small, round, white point in the middle of that glow, and four fine, faint rays, the two along `turn` a
- * little longer than the two across, bent by `lean`. Never a diamond: what is bright is round, and a ray only starts
- * outside it, where the light is faint (d: the square of the distance; uv: 0 along a ray). `glow`, `point`: how bright the
- * wide and the small light are. */
-static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,float R,float turn,float lean,float glow,float point,float sharp,const uint32_t*ink){
+ * into focus: a small, round, white point in the middle of that glow, and fine, faint rays (a session's: four, the two along
+ * `turn` a little longer than the two across), bent by `lean`. Never a diamond: what is bright is round, and a ray only
+ * starts outside it, where the light is faint (d: the square of the distance; uv: about the distance to the nearest ray
+ * times that from the middle, 0 along a ray). `glow`, `point`: how bright the wide and the small light are. */
+static inline void sp_sea_light_as(uint16_t*out,unsigned stride,float cx,float cy,float R,float turn,float lean,float glow,float point,float sharp,const uint32_t*ink,const sp_sea_look*look){
  if(!(R>1.2f)||!(glow+point>.01f))return;
- uint8_t spot[128];const float bell=1/(.30f-.10f*sharp),wide=.88f;
+ uint8_t spot[128];const float bell=look->core/(.30f-.10f*sharp),wide=look->wide;
  for(int i=0;i<128;i++){
   const float d=i*(1.f/128),a=1-d,b=fmaxf(1-d*bell,0);
   spot[i]=(uint8_t)(255*(1-(1-glow*a*a*a)*(1-point*b*b*b*(.6f+.4f*b))));
  }
  const float in=1024/R,ca=cosf(turn)*in/wide,sa=sinf(turn)*in/wide,cb=cosf(turn+lean)*in,sb=sinf(turn+lean)*in;
- const int S=(int)(sharp*sharp*.50f*256),thin=(int)(8*1024/fmaxf(.013f*1024,.55f*in)),du=(int)(cb*64),dv=(int)(-sa*64);
+ const int S=look->rays?(int)(sharp*sharp*.50f*256):0,thin=(int)(8*1024/fmaxf(.013f*1024,.55f*in)*look->fine),du=(int)(cb*64),dv=(int)(-sa*64);
+ const int end=(int)(look->reach*look->reach*1024),fall=(int)(256*1024/end),rays=look->rays;
  const int y0=cy-R<0?0:(int)(cy-R),y1=cy+R>SPARKLES_H-1?SPARKLES_H-1:(int)(cy+R);
  for(int y=y0;y<=y1;y++){
   const float dy=y+.5f-cy,w=R*R-dy*dy;if(w<=0)continue;
@@ -193,11 +207,35 @@ static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,f
   const float dx=x0+.5f-cx;int u=(int)((dx*cb+dy*sb)*64),v=(int)((dy*ca-dx*sa)*64);uint16_t*o=out+(size_t)y*stride;const uint8_t*q=sp_sea_grain[y%SP_SEA_GRAIN];
   for(int x=x0;x<=x1;x++,u+=du,v+=dv){
    const int U=u>>6,V=v>>6,d=(U*U+V*V)>>10;if(d>=1024)continue;
-   const int uv=U*V>>10,far=d+(uv*uv>>9);int a=far<1024?spot[far>>3]:0;
-   if(S){const int z=(uv<0?-uv:uv)*thin>>10;if(z<SP_SEA_RAYS){const int m=(1024-d)>>2,k=d<154?d*427>>8:256;a+=(256-a)*((((sp_sea_ray[z]*m>>8)*m>>8)*k>>8)*S>>8)>>8;}}
+   int uv=U*V>>10;
+   if(rays!=4){                                                        /* the nearest of 3 or 4 lines through the middle */
+    const int au=U<0?-U:U,av=V<0?-V:V;int near=av;
+    if(rays==6){const int s=av*512-au*887,m=(s<0?-s:s)>>10;near=near<m?near:m;}                   /* at 0, 60 and 120 degrees */
+    else if(rays==8){const int m=(au>av?au-av:av-au)*724>>10;near=near<au?near:au;near=near<m?near:m;}   /* 0, 45, 90, 135 */
+    uv=rays?sp_sea_reach[d>>3]*near>>10:0;
+   }
+   const int far=d+(uv*uv>>9);int a=far<1024?spot[far>>3]:0;
+   if(S&&d<end){const int z=(uv<0?-uv:uv)*thin>>10;if(z<SP_SEA_RAYS){const int m=((end-d)*fall)>>10,k=d<154?d*427>>8:256;a+=(256-a)*((((sp_sea_ray[z]*m>>8)*m>>8)*k>>8)*S>>8)>>8;}}
    if(a>1)sp_sea_mix(o+x,q[x%SP_SEA_GRAIN],ink[a>>3],a);
   }
  }
+}
+static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,float R,float turn,float lean,float glow,float point,float sharp,const uint32_t*ink){
+ sp_sea_light_as(out,stride,cx,cy,R,turn,lean,glow,point,sharp,ink,&sp_sea_plain);
+}
+/* The finger's own, each of its form (sparkles_finger.h) and its own hash. */
+static inline sp_sea_look sp_sea_look_of(uint32_t k){
+ static const sp_sea_look form[SP_OWN_FORMS]={
+  {0,1,1,1,1.3f,0,1},             /* a plain round glow, soft */
+  {4,.58f,1,1,1,.90f,2},          /* four rays along one long axis */
+  {6,.92f,.86f,1,1,.95f,3},       /* six even rays */
+  {8,.94f,.66f,1.25f,1,1,2},      /* eight short fine ones */
+  {4,1,1,.75f,1,.85f,4},          /* a soft even cross */
+  {0,1,.6f,1,.45f,0,1},           /* a glow with a large bright point */
+  {6,.66f,1,1.25f,1,.90f,3}};     /* six along one long axis */
+ sp_sea_look l=form[(k&7)%SP_OWN_FORMS];
+ l.reach*=.9f+.1f*sp_random(k+60);l.fine*=.85f+.3f*sp_random(k+61);l.spin*=k&16?1:-1;
+ return l;
 }
 /* 0..1 and back, `slow` times a loop or up to `more` times more often. */
 static inline float sp_sea_blink(uint32_t k,float turn,int slow,int more){return .5f+.5f*sinf(turn*(slow+(int)(more*sp_random(k)))+SP_SEA_TAU*sp_random(k+1));}
@@ -219,7 +257,9 @@ static inline void sp_sea_sparkle(const sp_sea_spark*o,float time,uint16_t*out,u
   ink=own;
  }
  const float glow=.40f+.10f*o->work+.10f*o->w.h,point=.30f+.16f*o->work+.12f*o->w.h;
- sp_sea_light(out,stride,o->x,o->y,size,round,lean,(glow-.16f*flash)*o->amp,(point+(1-point)*flash)*o->amp,flash,ink);
+ if(!o->own){sp_sea_light(out,stride,o->x,o->y,size,round,lean,(glow-.16f*flash)*o->amp,(point+(1-point)*flash)*o->amp,flash,ink);return;}
+ const sp_sea_look l=sp_sea_look_of(k);                                 /* the finger's: its own look, and it turns on its own */
+ sp_sea_light_as(out,stride,o->x,o->y,size,round+l.spin*turn,lean,(glow-.16f*flash)*o->amp,(point+(1-point)*flash)*o->amp,fmaxf(flash,l.sharp),ink,&l);
 }
 /* The light a sparkle throws on the water round it, on the grid: it lies along the waves and catches on their crests; just
  * outside it the water is a little deeper, so it stands out. */
@@ -258,10 +298,12 @@ static inline float sp_sea_heave(float h,float work){return 1+(h>0?(.15f+.21f*wo
  * are two presses, and `grip` only knows the newest. */
 static unsigned sp_sea_caught[SP_PRESSES];
 static inline bool sp_sea_taken(unsigned press){return sp_sea_caught[press%SP_PRESSES]==press+1;}
-/* What a finger made, let go: it stays on the water and comes slowly toward us with it. */
+/* What a finger made: it stays on the water, glides on the way it came and sways from side to side. */
 static inline void sp_sea_drift(sp_own*o,float now,float dt){
- const float go=sp_smooth(o->loose*(1.f/.9f)),ph=sp_random(o->k+3)*SP_SEA_TAU;
- o->x+=cosf(now*(.8f+.6f*sp_random(o->k+5))+ph)*7.f*go*dt;o->y+=(4.f+4.f*sp_random(o->k+6))*go*dt;
+ const float a0=sp_random(o->k+7)*SP_SEA_TAU,wx=o->vx+.01f*cosf(a0),wy=o->vy+.01f*sinf(a0),v=sqrtf(wx*wx+wy*wy),ux=wx/v,uy=wy/v;   /* (its own way when it came still) */
+ const float ph=sp_random(o->k+3)*SP_SEA_TAU;(void)now;
+ const float glide=(9.f+5.f*sp_random(o->k+6))*dt,sway=cosf(o->age*(.8f+.6f*sp_random(o->k+5))+ph)*10.f*dt;   /* sways across its way */
+ o->x+=ux*glide-uy*sway;o->y+=uy*glide+ux*sway;
 }
 /* The clock was set back by this much (sp_follow). */
 static inline void sp_sea_back(float by){
@@ -335,7 +377,7 @@ static inline void sp_sea_whole(sp_sea_spark*o){o->x=sp_clamp(o->x,o->size,SPARK
 /* Every sparkle of the frame, noted down for sp_sea_lights; the light round them on the water. */
 static inline void sp_sea_sparkles(const sparkles_state*s,float now){
  sp_sea_spark_n=0;
- sp_sea_sessions(s,now);sp_own_step(s,now,sp_sea_taken,sp_sea_drift);
+ sp_sea_sessions(s,now);sp_own_step(s,now,0,sp_sea_taken,sp_sea_drift);
  for(unsigned i=0;i<sp_sea_n;i++){
   sp_sea_star*b=&sp_sea->star[i];const float still=1-b->swell,k=(now-b->kick-.35f)*(1.f/.35f);
   sp_sea_spark o={.key=b->key,.x=b->x+b->ox,.y=b->y+b->oy,.work=b->work,.amp=sp_smooth((now-b->born)*(1.f/.9f)),.flash=fmaxf(expf(-k*k),SP_SEA_HELD*b->swell)};
@@ -346,15 +388,16 @@ static inline void sp_sea_sparkles(const sparkles_state*s,float now){
   if(b->gone>=0){const float u=b->gone*(1.f/SP_SEA_GONE);o.size*=1+.45f*u;o.amp*=(1-u)*(1-u);o.flash=fmaxf(o.flash,1-u);}
   sp_sea_put(&o);
  }
- for(unsigned i=0;i<sp_own_n;i++){
-  const sp_own*o=&sp_owns[i];const float go=sp_smooth(o->loose);
-  /* (never smaller than an idle session's: a speck is no light. A large one's place is a bubble's, so it hangs a little lower) */
-  sp_sea_spark p={.key=o->k,.x=o->x,.y=o->y,.work=.5f,.amp=sp_own_alpha(o),.flash=SP_SEA_HELD*(1-go)*sp_smooth(o->age*.8f)};
-  const float size=16+.38f*o->r;p.y+=fmaxf(o->r-.9f*size,0);
-  p.w=sp_sea_ride_at(p.x,p.y,now);p.size=size*(1+(sp_sea_heave(p.w.h,.5f)-1)*go);
+ for(unsigned i=0;i<sp_own_n;i++){                                      /* the finger's: a glint as each comes */
+  const sp_own*o=&sp_owns[i];const float go=sp_smooth(o->age);
+  sp_sea_spark p={.key=o->k,.x=o->x,.y=o->y,.work=.5f,.amp=sp_own_alpha(o),.flash=.8f*sp_smooth(o->age*5.f)*expf(-3.f*o->age),.own=true};
+  p.w=sp_sea_ride_at(p.x,p.y,now);p.size=(10+1.25f*o->r)*(1+(sp_sea_heave(p.w.h,.5f)-1)*go);   /* never a speck */
   sp_sea_bob(&p.x,&p.y,&p.w,now,go);sp_sea_whole(&p);
   sp_sea_put(&p);
  }
+ float area=0;                                                          /* what they cost */
+ for(int i=0;i<sp_sea_spark_n;i++)if(sp_sea->spark[i].own)area+=sp_sea->spark[i].size*sp_sea->spark[i].size*SP_SEA_RAYED;
+ if(area>SP_SEA_OWN){const float f=sqrtf(SP_SEA_OWN/area);for(int i=0;i<sp_sea_spark_n;i++)if(sp_sea->spark[i].own)sp_sea->spark[i].size*=f;}
  for(int i=0;i<sp_sea_spark_n;i++)sp_sea_lay(&sp_sea->spark[i],SP_SEA_TURN*fmodf(now,SP_SEA_LOOP));
 }
 /* The sparkles on the picture. mix as in sp_sea_compose. */
