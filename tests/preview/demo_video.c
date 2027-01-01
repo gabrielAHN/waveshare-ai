@@ -468,11 +468,11 @@ static void storyboard(void) {
   /* 2. Sparkles: 4 open sessions (2 working). Deep: a bubble each, a finger stirs up more. A flick: Sea, a
    * light each, a finger draws light on the water. Go Home. */
   section(CAP_SPARKLES);
-  gif_in();
   open_tile(SPARKLES); note("tap: Sparkles opens in Deep (4 sessions, 2 working)");
   need(ui.input.scene.style == SP_DEEP, "Sparkles opens in Deep");
-  wait_s(2.0f);
-  gif_out();
+  wait_s(1.2f);
+  gif_in();
+  wait_s(.8f);
   note("a finger through the water");
   touch_down(96, 170); advance(30);
   for (int k = 1; k <= 220; k++) {
@@ -480,21 +480,18 @@ static void storyboard(void) {
     finger.x = 184 + 112 * sinf(1.9f * t - 1.4f + .1f * t * t);
     finger.y = 236 + 100 * sinf(1.27f * t - .63f);
     advance(10);
+    if (k == 180) gif_out();                                          /* (the README shows what the finger makes) */
   }
   touch_up(); wait_s(1.2f);
   need(ui.page == SPARKLES && ui.input.scene.style == SP_DEEP, "a finger in the water stays in Deep");
   swipe(259, 220, 109, 220, 80); wait_s(.1f); note("flick: Sea");
   need(ui.input.scene.style == SP_SEA, "a flick brings Sea");
-  wait_s(1.0f);
-  gif_in();
-  wait_s(1.8f);
-  gif_out();
-  wait_s(1.4f);
+  wait_s(4.2f);
   note("a finger draws light on the water");
   touch_down(92, 300); advance(30);
-  for (int k = 1; k <= 200; k++) { float t = k / 200.f; finger.x = 92 + 176 * t; finger.y = 300 - 90 * sinf(t * 3.1f); advance(10); }
+  for (int k = 1; k <= 200; k++) { float t = k / 200.f; finger.x = 92 + 176 * t; finger.y = 300 - 90 * sinf(t * 3.1f); advance(10); if (k == 20) gif_in(); }
   advance(500);
-  touch_up(); wait_s(1.6f);
+  touch_up(); gif_out(); wait_s(1.6f);
   need(ui.page == SPARKLES && ui.input.scene.style == SP_SEA, "a finger on the water stays in Sea");
   demo_go_home(); wait_s(.5f);
 
