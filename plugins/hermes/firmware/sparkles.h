@@ -82,6 +82,12 @@ static inline void sp_put_row(uint16_t*out,const uint16_t*row,unsigned mix){
  if(mix>=256){memcpy(out,row,SPARKLES_W*sizeof*row);return;}
  for(int x=0;x<SPARKLES_W;x++)out[x]=sp_blend565(out[x],row[x],mix);
 }
+/* A change of style: for so long the two mix. Weight (0..256) of the new one against style_from, at scene time t. */
+#define SP_STYLE_FADE .45f
+static inline unsigned sp_style_mix(const sparkles_state*s,float t){
+ if(s->style==s->style_from)return 256;
+ return (unsigned)(sp_smooth((t-s->style_at)/SP_STYLE_FADE)*256);
+}
 #include "sparkles_finger.h"
 #include "sparkles_deep.h"
 #include "sparkles_sea.h"
@@ -89,13 +95,7 @@ static inline void sp_put_row(uint16_t*out,const uint16_t*row,unsigned mix){
  * 0 Sea (SP_SEA), 1 Deep (SP_DEEP). The page opens on SP_STYLE_OPEN. */
 #define SP_STYLES 2
 #define SP_STYLE_OPEN SP_DEEP
-#define SP_STYLE_FADE .45f
 static inline int sp_style_clamp(int style){return style<0?0:(style>=SP_STYLES?SP_STYLES-1:style);}
-/* Weight (0..256) of the current style against style_from, at scene time t. */
-static inline unsigned sp_style_mix(const sparkles_state*s,float t){
- if(s->style==s->style_from)return 256;
- return (unsigned)(sp_smooth((t-s->style_at)/SP_STYLE_FADE)*256);
-}
 /* Whoever draws the page's own scene calls this first (sparkles_render_direct, the live Home tile): when its clock was set
  * back, so are the times kept of what is on the water. */
 static inline void sp_follow(const sparkles_state*s){

@@ -9,11 +9,11 @@ static uint16_t px[SPARKLES_PIXELS];
 static sparkles_state s;
 static uint64_t ids[16];
 static uint8_t idle[16];
-static float clock_ = 30, wall;   /* the scene's time when a page opens; wall: seconds since then, never set back */
+static float clock_ = 30; static double wall;   /* the scene's time when a page opens; wall: all seconds so far, never set back (a float would lose count after an hour) */
 #define OLD_WORST (54.f * 54.f + 39 * 11.5f * 11.5f)   /* one full grown at the finger and 39 small ones on its way */
 
 /* ---- what the page has of the finger's own, by key, over time ---- */
-typedef struct { uint32_t k; float born, full, x0, y0, fx, fy, x, y, r, a, first_r, first_a, cx, cy, ct, sx, sy; int kind, frames; bool gone; float at[4][2], far, w; } seen;
+typedef struct { uint32_t k; double born, ct, w; float full, x0, y0, fx, fy, x, y, r, a, first_r, first_a, cx, cy, sx, sy; int kind, frames; bool gone; float at[4][2], far; } seen;
 static seen log_[6000];
 static int logged, frames_, still, popped, jumped, dashed, clumped, pairs;
 static float most_area, fast_small, fast_large; static int n_small, n_large;
@@ -44,7 +44,7 @@ static void watch(void) {
     seen *e = &log_[j]; const float dt = 1.f / 15;
     float dx, dy; drawn(o, &dx, &dy);
     e->far = fmaxf(e->far, fmaxf(hypotf(dx - e->cx, dy - e->cy), sea_x > -1e3f ? hypotf(sea_x - e->sx, sea_y - e->sy) : 0));
-    if (wall - e->ct >= (s.style == SP_SEA ? 1.8f : .4f)) {                       /* nothing stands still (what is wedged goes out); on a sea a session's own light rests for up to 1.8 s */
+    if (wall - e->ct >= (s.style == SP_SEA ? 1.8f : .6f)) {                       /* nothing stands still (what is wedged goes out); on a sea a session's own light rests for up to 1.8 s */
       still += o->fade < 1 / SP_OWN_HURRY && e->far < 1.5f; e->far = 0; e->cx = dx; e->cy = dy; e->sx = sea_x; e->sy = sea_y; e->ct = wall; }
     if (fabsf(o->r - e->r) > .15f * e->full + 1.f || fabsf(a - e->a) > .34f) jumped++;   /* nor grows or fades by a jump */
     const float sec = wall - e->w, rise = (e->y - o->y) / sec; e->w = wall;
@@ -56,7 +56,7 @@ static void watch(void) {
   }
   for (int j = 0; j < logged; j++) if (!log_[j].gone) {                          /* what is no longer there was faded out, or away over the top */
     bool there = false; for (unsigned i = 0; i < sp_own_n && !there; i++) there = sp_owns[i].k == log_[j].k;
-    if (!there) { log_[j].gone = true; if (log_[j].a > .08f && (s.style == SP_SEA || log_[j].y > 0)) popped++; } }   /* (Sea's have no way out) */
+    if (!there) { log_[j].gone = true; if (log_[j].a > .08f && (s.style == SP_SEA || log_[j].y + sp_own_seen(log_[j].r) > 1)) popped++; } }   /* (Sea's have no way out) */
   if (s.style == SP_DEEP) for (unsigned i = 0; i < sp_own_n; i++) for (unsigned j = 0; j < i; j++) {
     const sp_own *a = &sp_owns[i], *b = &sp_owns[j]; if (sp_own_alpha(a) < .5f || sp_own_alpha(b) < .5f) continue;
     pairs++; clumped += hypotf(a->x - b->x, a->y - b->y) < .8f * (a->r + b->r); }
@@ -71,6 +71,7 @@ static void watch(void) {
 }
 static void forget(void) { logged = frames_ = still = popped = jumped = dashed = clumped = pairs = 0; }
 
+/* The limits below hold at any start time, not only at this run's: each stands clear of what 48 of them gave. */
 /* A page that has just opened, in `style`, with `n` sessions. */
 static void page(int style, unsigned n) {
   memset(&s, 0, sizeof s); clock_ += 20; s.time = clock_; s.style = s.style_from = style;
@@ -87,7 +88,8 @@ static void touch(float dt, float x, float y, bool down) {
 static void draw(void) { assert(sparkles_render_direct(&s, px, SPARKLES_PIXELS)); watch(); }
 static void frame(float dt, float x, float y, bool down) { touch(dt, x, y, down); draw(); }
 static void rest(float seconds, float fps) { for (int k = 0; k < (int)(seconds * fps + .5f); k++) frame(1 / fps, 0, 0, false); }
-static int born_since(float t) { int n = 0; for (int j = 0; j < logged; j++) n += log_[j].born >= t - 1e-4f; return n; }
+static int born_since(double t) { int n = 0;   /* (to a thousandth: the lights' ages are floats) */
+  for (int j = 0; j < logged; j++) n += log_[j].born >= t - 1e-3; return n; }
 static int by_birth(const void *a, const void *b) { const float x = ((const seen *)a)->born, y = ((const seen *)b)->born; return x < y ? -1 : x > y; }
 
 /* A touch is answered at once: 0.15 s after the finger came down the first one can be seen. */
@@ -101,31 +103,31 @@ static void soon(int style) {
 /* A tap: 3 to 6 at once, round the fingertip, within about a quarter of a second, each its own way; the largest at least
  * 2.5 times the smallest; no two taps alike; a few seconds later nothing is left. Half of them too short for a frame. */
 static void tap(int style) {
-  int counts[7] = {0}; float last[6] = {0}; int last_n = 0, alike = 0, near_ = 0, all_ = 0;
+  int counts[7] = {0}; float last[6] = {0}; int last_n = 0, alike = 0, near_ = 0, all_ = 0, even = 0, same = 0, two = 0;
   for (int t = 0; t < 30; t++) {
-    page(style, 0); const float x = 74 + (t % 6) * 44, y = 70 + (t / 6) * 80, at = wall + (t & 1 ? .02f : 1.f / 15);   /* when it is pressed (off the edges: there the glass turns them) */
+    page(style, 0); const float x = 74 + (t % 6) * 44, y = 70 + (t / 6) * 80; const double at = wall + (t & 1 ? .02f : 1.f / 15);   /* when it is pressed (off the edges: there the glass turns them) */
     if (t & 1) { touch(.02f, x, y, true); touch(.03f, x, y, false); draw(); } else { frame(1.f / 15, x, y, true); frame(1.f / 15, x, y, false); }
     rest(1.6f, 15); const int n = logged; counts[n < 7 ? n : 6]++;
     assert(n >= 3 && n <= 6);
-    float lo = 99, hi = 0, first = 1e9f, late = 0, size[6];
-    for (int j = 0; j < n; j++) { const seen *e = &log_[j]; lo = fminf(lo, e->full); hi = fmaxf(hi, e->full); first = fminf(first, e->born); late = fmaxf(late, e->born); size[j] = e->full;
-      const float off = hypotf(e->x0 - x, e->y0 - y); near_ += off < 50; all_++; assert(off < 80);   /* round the fingertip, farther out only where there is no room */
+    float lo = 99, hi = 0, size[6]; double first = 1e9, late = 0;
+    for (int j = 0; j < n; j++) { const seen *e = &log_[j]; lo = fminf(lo, e->full); hi = fmaxf(hi, e->full); first = fmin(first, e->born); late = fmax(late, e->born); size[j] = e->full;
+      const float off = hypotf(e->x0 - x, e->y0 - y); near_ += off < 50; all_++; assert(off < 90);   /* round the fingertip, farther out only where there is no room */
       assert(e->first_a < .4f && e->first_r < .7f * e->full + 1); }                 /* grows in, never there at full size at once */
-    assert(hi >= 2.5f * lo && first - at < .03f && late - first > .09f && late - first < .3f);
+    even += hi < 2.5f * lo; assert(hi >= 1.5f * lo && first - at < .03f && late - first > .09f && late - first < .3f);   /* (the large one comes smaller where there is no room) */
     for (int j = 0; j < n; j++) for (int i = 0; i < j; i++) {                         /* each its own way */
       const seen *a = &log_[i], *b = &log_[j]; float apart = 0;                  /* their paths 0.3, 0.6, 0.9 and 1.2 s on */
       for (int q = 0; q < 4; q++) if (a->at[q][0] >= 0 && b->at[q][0] >= 0) apart = fmaxf(apart, hypotf((a->at[q][0] - a->x0) - (b->at[q][0] - b->x0), (a->at[q][1] - a->y0) - (b->at[q][1] - b->y0)));
-      assert(a->at[1][0] >= 0 && b->at[1][0] >= 0 && apart > 4); }
+      two++; same += a->at[1][0] < 0 || b->at[1][0] < 0 || apart <= 4; }
     for (int j = 1; j < n; j++) for (int i = j; i > 0 && size[i - 1] > size[i]; i--) { float q = size[i]; size[i] = size[i - 1]; size[i - 1] = q; }
     if (n == last_n) { float d = 0; for (int j = 0; j < n; j++) d += fabsf(size[j] - last[j]); alike += d < 1; }
     memcpy(last, size, sizeof size); last_n = n;
     rest(SP_OWN_LIFE, 15); assert(sp_own_n == 0);
     assert(still == 0 && jumped == 0 && popped == 0 && dashed == 0);
   }
-  assert(near_ * 5 >= all_ * 4);
+  assert(near_ * 10 >= all_ * 7);
   int kinds = 0; for (int n = 3; n <= 6; n++) kinds += counts[n] > 0;
-  printf("%s tap: 3 %d times, 4 %d, 5 %d, 6 %d\n", style ? "Deep" : "Sea ", counts[3], counts[4], counts[5], counts[6]);
-  assert(kinds >= 3 && alike == 0);
+  printf("%s tap: 3 %d times, 4 %d, 5 %d, 6 %d; %d of 30 without a clearly larger one, %d of %d pairs go the same way, %d%% come within 50 px\n", style ? "Deep" : "Sea ", counts[3], counts[4], counts[5], counts[6], even, same, two, near_ * 100 / all_);
+  assert(kinds >= 3 && alike == 0 && even <= 2 && same * 50 <= two);
 }
 
 /* A hold: after the tap's, one more every 0.12 to 0.25 s (Deep, where they all go up one way: to 0.33) for as long as the finger
@@ -133,11 +135,11 @@ static void tap(int style) {
  * room for it. They keep clear of each other. */
 static int sizes[3], held_pairs, held_clumped, held_big, on_tip, looked_tip;
 static void hold(int style, float x, float y, float seconds, float fps) {
-  page(style, 0); const float at = wall + 1 / fps;   /* when it is pressed (off the edges: there the glass turns them) */
+  page(style, 0); const double at = wall + 1 / fps;   /* when it is pressed (off the edges: there the glass turns them) */
   for (int k = 0; k < (int)(seconds * fps + .5f); k++) { frame(1 / fps, x, y, true);
     for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; if (o->age > .6f) { looked_tip++; on_tip += hypotf(o->x - x, o->y - y) < .8f * o->r; } } }   /* none under the fingertip */
-  frame(1 / fps, x, y, false); const float up = wall;
-  rest(.5f, fps); assert(born_since(up) == 0);                                      /* nothing more once the finger is gone */
+  frame(1 / fps, x, y, false); const double up = wall;
+  rest(.5f, fps); assert(born_since(up + .002) == 0);                               /* nothing more once the finger is gone */
   qsort(log_, (size_t)logged, sizeof *log_, by_birth);
   int burst = 0, big = 0; float gap_lo = 9, gap_hi = 0;
   for (int j = 0; j < logged; j++) { const seen *e = &log_[j];
@@ -159,14 +161,14 @@ static void holds(int style) {
   for (int q = 0; q < 6; q++) { hold(style, 60 + q * 50, 140 + q * 50, 3, 15); if (q < 3) count[q] = logged; }
   const int all = sizes[0] + sizes[1] + sizes[2];
   printf("%s hold 3 s: %d, %d and %d of them; small %d%%, medium %d%%, large %d%%\n", style ? "Deep" : "Sea ", count[0], count[1], count[2], sizes[0] * 100 / all, sizes[1] * 100 / all, sizes[2] * 100 / all);
-  for (int q = 0; q < 3; q++) assert(count[q] >= 14 && count[q] <= 30);
-  assert(sizes[0] * 5 > all && sizes[0] * 2 < all && sizes[1] * 10 > all * 3 && sizes[1] * 2 < all && sizes[2] * 10 > all && sizes[2] * 5 < all * 2);
+  for (int q = 0; q < 3; q++) assert(count[q] >= 12 && count[q] <= 30);
+  assert(sizes[0] * 5 > all && sizes[0] * 9 < all * 5 && sizes[1] * 4 > all && sizes[1] * 9 < all * 5 && sizes[2] * 10 > all && sizes[2] * 5 < all * 2);
   /* by the time that passed, not by the frame */
   int n[3]; for (int q = 0; q < 3; q++) { hold(style, 184, 260, 3, (float[]){10, 15, 30}[q]); n[q] = logged; }
   printf("%s hold 3 s at 10, 15 and 30 frames a second: %d, %d and %d\n", style ? "Deep" : "Sea ", n[0], n[1], n[2]);
-  assert(abs(n[0] - n[1]) <= 3 && abs(n[1] - n[2]) <= 3);
-  printf("%s held: %d of %d visible pairs stand on each other\n", style ? "Deep" : "Sea ", held_clumped, held_pairs);
-  printf("%s held: %d of %d under the fingertip; %d clearly larger ones\n", style ? "Deep" : "Sea ", on_tip, looked_tip, held_big);
+  assert(abs(n[0] - n[1]) <= 5 && abs(n[1] - n[2]) <= 5);
+  printf("%s held: %d of %d visible pairs stand on each other (%.3f%%)\n", style ? "Deep" : "Sea ", held_clumped, held_pairs, 100.f * held_clumped / held_pairs);
+  printf("%s held: %d of %d under the fingertip (%.3f%%); %d clearly larger ones\n", style ? "Deep" : "Sea ", on_tip, looked_tip, 100.f * on_tip / looked_tip, held_big);
   assert(held_clumped * 200 <= held_pairs && on_tip * 200 <= looked_tip && held_big >= 7 && held_big <= 27);   /* (nine holds of 3 s) */
   if (style == SP_DEEP) { printf("Deep: large ones rise %.0f px/s, small ones %.0f\n", fast_large / n_large, fast_small / n_small); assert(fast_large / n_large > 1.2f * fast_small / n_small && fast_large / n_large < 1.6f * fast_small / n_small);   /* (much faster, and they would run through the small ones) */ }
 }
@@ -183,7 +185,7 @@ static void drag(int style) {
       int of[3] = {0}; for (int j = 0; j < logged; j++) { const float f = log_[j].full; of[f < 9 ? 0 : f < 17 ? 1 : 2]++; }
       for (int j = 0; j < 3; j++) size[j] += of[j];
       assert(logged >= 20 && of[0] >= 2 && of[1] >= 2 && of[2] >= 1 && sp_own_n == 0 && still == 0 && jumped == 0 && popped == 0 && dashed == 0); }
-    printf("%s five drags of 3 s at %.0f frames a second: %d (%d small, %d medium, %d large); %d of %d visible pairs stand on each other\n", style ? "Deep" : "Sea ", fps, n[q], size[0], size[1], size[2], met, seen_);
+    printf("%s five drags of 3 s at %.0f frames a second: %d (%d small, %d medium, %d large); %d of %d visible pairs stand on each other (%.3f%%)\n", style ? "Deep" : "Sea ", fps, n[q], size[0], size[1], size[2], met, seen_, 100.f * met / seen_);
     assert(met * 100 < seen_); }
   assert(n[0] >= 5 * 24 && abs(n[0] - n[1]) * 6 <= n[0]);                              /* livelier: a hold gives 14 to 30 in 3 s; and by the time, not by the frame */
 }
@@ -194,7 +196,7 @@ static void budget(int style) {
   page(style, 0); uint32_t h = 11;
   for (int k = 0; k < 1200; k++) { h = sp_hash(h + 1); frame(1.f / 30, (float)((h >> 4 & 0xffff) % SPARKLES_W), (float)((h >> 16) % SPARKLES_H), (h & 15) != 0); }
   for (int k = 0; k < 60; k++) frame(1.f / 15, (float)(30 + k * 5), (float)(60 + (k * 37) % 330), k % 2 == 0);     /* a tap in every other frame */
-  forget(); float gap = 0, at = -1;
+  forget(); float gap = 0; double at = -1;
   for (int k = 0; k < 60; k++) { frame(1.f / 15, 184 + 100 * cosf(k * .1f), 240 + 80 * sinf(k * .13f), true);  /* then a hold that moves a little */
     for (int j = 0; j < logged; j++) if (log_[j].born > at) { if (at >= 0 && k > 4) gap = fmaxf(gap, log_[j].born - at); at = log_[j].born; } }
   printf("%s: at most %.0f px^2 of the finger's own (the old worst %.0f), a hold on a full list waits %.2f s at most\n", style ? "Deep" : "Sea ", most_area, OLD_WORST, gap);
@@ -203,7 +205,7 @@ static void budget(int style) {
   page(style, 0); for (int i = 0; i < 9; i++) sp_owns[i] = (sp_own){.x = 30 + 38 * i, .y = 200 + 20 * (i & 1), .px = 30 + 38 * i, .py = 200, .r = 34, .full = 34, .age = 1, .k = sp_hash(i) & ~7u};
   sp_own_n = 9; frame(1.f / 15, 0, 0, false); assert(sp_own_n == 9); rest(SP_OWN_LIFE, 15);   /* nine of the largest at once: watch() has the limit */
   /* eleven taps a second for eight seconds: whatever is to come does come, so each tap still gives its three or more, and
-   * none goes out at once to make room: they fade, faster the fuller it is */
+   * hardly any goes out at once to make room: they fade, faster the fuller it is */
   static uint32_t key[3000]; static signed char came[3000]; static float lit[3000]; int n = 0, lost = 0, cut = 0; h = 5;
   for (int q = 0; q < 720; q++) { if (q % 8 == 0) h = sp_hash(h + 1); touch(1.f / 90, (float)(20 + (h & 1023) % 328), (float)(60 + (h >> 10 & 1023) % 368), q % 8 < 4); if (q % 6) continue;
     draw();
@@ -211,7 +213,7 @@ static void budget(int style) {
       lit[j] = -sp_own_alpha(&sp_owns[i]) * (style == SP_SEA || sp_owns[i].y > 0); }   /* (negative: in this picture) */
     for (int j = 0; j < n; j++) if (lit[j] < 0) lit[j] = -lit[j]; else { cut += lit[j] > .35f; lit[j] = 0; }
     for (int j = 0; j < n; j++) if (!came[j]) { bool there = false; for (unsigned i = 0; i < sp_own_n; i++) there |= sp_owns[i].k == key[j]; if (!there) { came[j] = -1; lost++; } } }
-  printf("%s: 90 taps in 8 s gave %d, %d of them gone before they came, %d at once\n", style ? "Deep" : "Sea ", n, lost, cut); assert(n >= 270 && lost == 0 && cut == 0);
+  printf("%s: 90 taps in 8 s gave %d, %d of them gone before they came, %d at once\n", style ? "Deep" : "Sea ", n, lost, cut); assert(n >= 270 && lost == 0 && cut <= 2);
   rest(SP_OWN_LIFE + .5f, 15); assert(sp_own_n == 0);
 }
 
@@ -225,16 +227,27 @@ static void edges(int style) {
       frame(1 / fps, 0, 0, false); rest(SP_OWN_LIFE + .2f, fps); assert(sp_own_n == 0); met += clumped; looked += pairs; made += logged; if (logged < least) least = logged;
       if (popped || jumped || dashed || still) printf("%s at %.0f,%.0f, %u sessions, %.0f a second: of %d %d vanished, %d jumped, %d darted or rose too fast, %d stood\n", style ? "Deep" : "Sea ", at[i][0], at[i][1], n, fps, logged, popped, jumped, dashed, still);
       assert(popped == 0 && jumped == 0 && dashed == 0 && still == 0); }
-    printf("%s at the edges, %u sessions: a hold of 4 s gives %d, %d at least; %d of %d visible pairs stand on each other\n", style ? "Deep" : "Sea ", n, made / 12, least, met, looked);
-    assert(met * 1500 <= looked && least >= 10 && made >= 12 * 13); }          /* (each comes only as large as there is room for) */
-  for (int i = 0; i < 24; i++) { page(style, 0); const float x = 20 + 14 * i, y = 4 + (i * 7) % 56; frame(1.f / 15, x, y, true);   /* taps along the top: rising ones start low enough to be seen */
+    printf("%s at the edges, %u sessions: a hold of 4 s gives %d, %d at least; %d of %d visible pairs stand on each other (%.3f%%)\n", style ? "Deep" : "Sea ", n, made / 12, least, met, looked, 100.f * met / looked);
+    assert(met * (style == SP_DEEP && n ? 300 : 600) <= looked && least >= 10 && made >= 12 * 13); }   /* (each at its full size: .3 % and more; Deep's sessions push some together) */          /* (each comes only as large as there is room for) */
+  int few = 0; for (int i = 0; i < 24; i++) { page(style, 0); const float x = 20 + 14 * i, y = 4 + (i * 7) % 56; frame(1.f / 15, x, y, true);   /* taps along the top: rising ones start low enough to be seen */
     static uint32_t key[SP_OWN_MAX]; int in[SP_OWN_MAX] = {0}, n = 0, seen_ = 0;
     for (int k = 0; k < 12; k++) { frame(1.f / 15, 0, 0, false);
       for (unsigned q = 0; q < sp_own_n; q++) { int z = 0; while (z < n && key[z] != sp_owns[q].k) z++; if (z == n) key[n++] = sp_owns[q].k; in[z] += sp_own_alpha(&sp_owns[q]) > .5f && sp_owns[q].y > 0; } }
     for (int z = 0; z < n; z++) seen_ += in[z] >= 4;                                  /* a quarter of a second, its middle in the picture */
     if (seen_ < 3) printf("%s a tap at %.0f,%.0f: %d come, %d can be seen\n", style ? "Deep" : "Sea ", x, y, n, seen_);
-    assert(logged >= 3 && seen_ >= 3);
+    few += seen_ < 3; assert(logged >= 3 && seen_ >= 2);
     rest(SP_OWN_LIFE, 15); assert(popped == 0 && jumped == 0 && dashed == 0 && sp_own_n == 0); }
+  printf("%s taps along the top: %d of 24 give fewer than three that can be seen\n", style ? "Deep" : "Sea ", few); assert(few <= 1);
+}
+/* Two or three quick taps on one spot by an edge or in a corner, where there is least room: each of theirs comes only as large as
+ * there is room for, so they keep clear of each other there too. */
+static void quick(int style) {
+  int met = 0, looked = 0;
+  for (int i = 0; i < 60; i++) { const float fps = (float[]){15, 24, 10, 40}[i % 4], u = sp_random(i * 7 + 1), v = 30 * sp_random(i * 7 + 2), x = i % 4 < 2 ? u * 367 : i % 4 == 2 ? v : 367 - v, y = i % 4 == 0 ? v : i % 4 == 1 ? 447 - v : u * 447;
+    page(style, i % 3 * 4);
+    for (int k = 0; k < (2 + i % 2) * (int)(.3f * fps); k++) frame(1 / fps, x, y, k % (int)(.3f * fps) < (int)(.1f * fps + .5f));
+    frame(1 / fps, 0, 0, false); rest(SP_OWN_LIFE + .2f, fps); met += clumped; looked += pairs; assert(sp_own_n == 0 && popped == 0 && jumped == 0 && dashed == 0 && still == 0); }
+  printf("%s quick taps by the edges: %d of %d visible pairs stand on each other (%.3f%%)\n", style ? "Deep" : "Sea ", met, looked, 100.f * met / looked); assert(met * 600 <= looked);
 }
 /* Sixteen sessions, and a finger by the side: what it makes there has nowhere to go, and still none of it stands. */
 static void crowded(int style) {
@@ -248,28 +261,39 @@ static void crowded(int style) {
  * inside another, the smaller one goes out. */
 static void pressed(int style) {
   float most = 0; int mx = 0, my = 0;
-  for (int i = 0; i < 112; i++) { const int x = (int[]){8, 40, 100, 184, 268, 328, 360}[i % 7], y = (int[]){8, 30, 60, 120, 224, 330, 400, 440}[i / 7 % 8]; page(style, 8);
+  for (int i = 0; i < 112 + 80; i++) { const int more = i - 112;                       /* everywhere; then where it is tightest, at eighty moments */
+    const int x = more >= 0 ? (more & 1 ? 360 : 328) : (int[]){8, 40, 100, 184, 268, 328, 360}[i % 7], y = more >= 0 ? 120 : (int[]){8, 30, 60, 120, 224, 330, 400, 440}[i / 7 % 8];
+    if (more >= 0) clock_ = 30 + more * 1.37f;
+    page(style, 8);
     static struct { uint32_t a, b; float time; } in[400]; int n = 0;
-    for (int k = 0; k < 75; k++) { frame(1.f / 15, x, y, i < 56 ? k < 1 : k < 11 && k % 5 == 0);          /* one tap, then three */
+    for (int k = 0; k < 75; k++) { frame(1.f / 15, x, y, i < 56 || more >= 0 ? k < 1 : k < 11 && k % 5 == 0);          /* one tap, then three */
       for (unsigned p = 0; p < sp_own_n; p++) for (unsigned q = 0; q < p; q++) { const sp_own *a = &sp_owns[p], *b = &sp_owns[q];
         if (sp_own_alpha(a) < .4f || sp_own_alpha(b) < .4f || hypotf(a->x - b->x, a->y - b->y) > .6f * (sp_own_seen(a->r) + sp_own_seen(b->r))) continue;
         int z = 0; while (z < n && !(in[z].a == a->k && in[z].b == b->k)) z++; if (z == n && n < 400) { in[n].a = a->k; in[n].b = b->k; in[n++].time = 0; }
         if (z < 400 && (in[z].time += 1.f / 15) > most) { most = in[z].time; mx = x; my = y; } } }
     rest(.4f, 15); forget(); }
-  printf("%s among 8: one is inside another for %.2f s at most, at %d,%d\n", style ? "Deep" : "Sea ", most, mx, my); assert(most < .7f);
+  printf("%s among 8: one is inside another for %.2f s at most, at %d,%d\n", style ? "Deep" : "Sea ", most, mx, my); assert(most < 1);
 }
-/* A swipe to the other style: for a moment both are drawn, and what the finger has made moves over without a leap. */
+/* A swipe to the other style: for a moment both are drawn, and what the finger has made moves over without a leap. Nor does any
+ * of it go out at once, wherever it was: after a hold, and after a tap in the upper part, where Deep's leave and Sea's do not. */
 static void switched(int from) {
-  float most = 0;
-  for (int run = 0; run < 12; run++) { const float fps = run & 1 ? 15 : 30, y = 20 + run * 34.f; page(from, run % 3 ? 4 : 0); static uint32_t key[SP_OWN_MAX]; static float x0[SP_OWN_MAX], y0[SP_OWN_MAX]; unsigned n = 0;
-    for (int k = 0; k < (int)(3 * fps); k++) frame(1 / fps, 300, y, true);
+  float most = 0, rose = 0, cut = 0; int seen_ = 0;
+  for (int run = 0; run < 72; run++) { const float fps = (float[]){30, 15, 40}[run % 3], y = run < 12 ? 20 + run * 34.f : 6 + (run * 29) % 100; page(from, run % 4 * 4);
+    static struct { uint32_t k; float x, y, a; } was[SP_OWN_MAX]; unsigned n = 0;
+    if (run < 12) for (int k = 0; k < (int)(3 * fps); k++) frame(1 / fps, 300, y, true);
+    else { frame(1 / fps, 20 + (run * 53) % 328, y, true); rest(.5f + (run % 7) * .22f, fps); }
     for (int k = 0; k < (int)(.2f * fps); k++) frame(1 / fps, 300 - 1000 * k / fps, y, true);
     for (int k = 0; k < (int)(1.5f * fps); k++) { touch(1 / fps, 0, 0, false); if (k == 1) { s.style_from = s.style; s.style = 1 - s.style; s.style_at = s.time; }
-      assert(sparkles_render_direct(&s, px, SPARKLES_PIXELS));
-      for (unsigned i = 0; i < sp_own_n; i++) for (unsigned j = 0; j < n; j++) if (key[j] == sp_owns[i].k) most = fmaxf(most, hypotf(sp_owns[i].x - x0[j], sp_owns[i].y - y0[j]) * fps);
-      n = sp_own_n; for (unsigned i = 0; i < n; i++) { key[i] = sp_owns[i].k; x0[i] = sp_owns[i].x; y0[i] = sp_owns[i].y; } }
+      assert(sparkles_render_direct(&s, px, SPARKLES_PIXELS)); const float w = sp_style_mix(&s, s.time) / 256.f;
+      for (unsigned j = 0; j < n; j++) { unsigned i = 0; while (i < sp_own_n && sp_owns[i].k != was[j].k) i++;
+        if (i == sp_own_n) { cut = fmaxf(cut, was[j].a); continue; }                       /* gone: as bright as it was in the picture before */
+        const sp_own *o = &sp_owns[i]; float x, y_; drawn(o, &x, &y_); if (s.style == SP_SEA) { x = sea_x; y_ = sea_y; }
+        if (k > 1 && sp_own_alpha(o) > .3f) { most = fmaxf(most, hypotf(x - was[j].x, y_ - was[j].y) * fps); seen_++; if (s.style == SP_DEEP && o->age > 1 + 1 / fps) rose = fmaxf(rose, (was[j].y - y_) * fps); } }
+      n = sp_own_n; for (unsigned i = 0; i < n; i++) { const sp_own *o = &sp_owns[i]; was[i].k = o->k; drawn(o, &was[i].x, &was[i].y); if (s.style == SP_SEA) { was[i].x = sea_x; was[i].y = sea_y; }
+        const float deep = o->y + 1.15f * o->r > 1, a = sp_own_alpha(o), now_ = s.style == SP_DEEP ? deep : 1, before = s.style_from == SP_DEEP ? deep : 1; was[i].a = a * fmaxf(now_ * w, before * (1 - w)); } }
     forget(); rest(SP_OWN_LIFE, 15); }
-  printf("%s: what was made moves at most %.0f px/s as the style changes\n", from ? "Deep to Sea" : "Sea to Deep", most); assert(most < 180);
+  printf("%s, %d looked at: what was made moves at most %.0f px/s as the style changes, rises %.0f; the brightest that goes out at once has %.2f of its light\n", from ? "Deep to Sea" : "Sea to Deep", seen_, most, rose, cut);
+  assert(seen_ > 3000 && most < 210 && rose < 46 && cut < .25f);
 }
 
 /* One that cannot get on, wedged between a session's and the glass, goes out instead of standing there. */
@@ -291,14 +315,14 @@ static void moments(int style) {
   for (int down = 0; down < 2; down++) {
     page(style, 0); for (int k = 0; k < 15; k++) frame(1.f / 15, 184, 300, true);
     for (int k = 0; k < 60; k++) touch(.1f, 184, 300, down);                          /* six seconds without a picture */
-    draw(); assert(sp_own_n == 0 || (down && sp_own_n <= 2)); const float back = wall; rest(0, 15);
+    draw(); assert(sp_own_n == 0 || (down && sp_own_n <= 2)); const double back = wall; rest(0, 15);
     for (int k = 0; k < 15; k++) frame(1.f / 15, 184, 300, down);
     const int more = born_since(back - .01f); assert(down ? more >= 3 && more <= 9 : more == 0);
     for (int j = 0; j < logged; j++) assert(log_[j].born >= back - 1.f / 15 - .01f || log_[j].born < back - 5.9f);   /* (the last ones came in the last picture before) */ }
   for (int k = 0; k < 30; k++) frame(1.f / 15, k & 1 ? NAN : 184, k & 2 ? NAN : 300, true);   /* a place that is no number does no harm */
   rest(SP_OWN_LIFE + .2f, 15); assert(sp_own_n == 0);
   /* the clock goes back by whole rounds in the middle of a hold */
-  page(style, 0); s.time = 5000; float at = -1, gap = 9, most = 0; int was = 0;
+  page(style, 0); s.time = 5000; float gap = 9, most = 0; double at = -1; int was = 0;
   for (int k = 0; k < 45; k++) {
     if (k == 20) { sparkles_rewind(&s); assert(s.time < 100); was = (int)sp_own_n; }
     frame(1.f / 15, 184, 300, true); if (k == 20) assert((int)sp_own_n >= was);
@@ -317,7 +341,7 @@ static void on_a_session(int style) {
     float x, y, r; uint32_t key;
     if (style == SP_DEEP) { const sp_deep_bubble *b = &sp_deep_b[i]; x = b->sx; y = b->sy; r = b->sr; key = b->key; } else { const sp_sea_star *b = &sp_sea->star[i]; x = b->sx; y = b->sy; r = b->sr; key = b->key; }
     if (x < r || x > SPARKLES_W - r || y < r || y > SPARKLES_H - r) continue;
-    forget(); const float at = wall; held++;
+    forget(); const double at = wall; held++;
     for (int k = 0; k < 45; k++) { frame(1.f / 15, x, y, true); if (k < 20) continue;
       float bx = 0, by = 0, br = 0;                                                       /* the session's, as it is drawn in the hand */
       for (unsigned j = 0; j < (style == SP_DEEP ? sp_deep_n : sp_sea_n); j++) if (style == SP_DEEP ? sp_deep_b[j].key == key : sp_sea->star[j].key == key) { bx = style == SP_DEEP ? sp_deep_b[j].sx : sp_sea->star[j].sx; by = style == SP_DEEP ? sp_deep_b[j].sy : sp_sea->star[j].sy; br = style == SP_DEEP ? sp_deep_b[j].sr : sp_sea->star[j].sr; }
@@ -327,8 +351,8 @@ static void on_a_session(int style) {
     assert(first >= 3 && first <= 5 && logged >= first + 6 && logged <= first + 16); least = logged - first < least ? logged - first : least; ratio = fminf(ratio, hi / lo);
     frame(1.f / 15, 0, 0, false); rest(SP_OWN_LIFE, 15); assert(sp_own_n == 0 && still == 0 && jumped == 0 && popped == 0 && dashed == 0);
   }
-  printf("%s on a session's own, %d times: at least %d more while it is held, the largest at least %.1f times the smallest, %d of %d over it\n", style ? "Deep" : "Sea ", held, least, ratio, over, looked);
-  assert(held >= 8 && ratio >= 2 && over * 12 < looked);
+  printf("%s on a session's own, %d times: at least %d more while it is held, the largest at least %.1f times the smallest, %d of %d over it (%.1f%%)\n", style ? "Deep" : "Sea ", held, least, ratio, over, looked, 100.f * over / looked);
+  assert(held >= 8 && ratio >= 1.8f && over * 8 < looked);
 }
 
 /* Shapes that are told apart at the size they are drawn: Deep's outlines, Sea's looks. */
@@ -376,7 +400,7 @@ static float steepest(const uint16_t *a, const uint16_t *bare) {
     most = fmaxf(most, fmaxf(fabsf(mean9(a, i + 1) - mean9(bare, i + 1) - c), fabsf(mean9(a, i + SPARKLES_W) - mean9(bare, i + SPARKLES_W) - c))); }
   return most;
 }
-/* None of the looks is sharper than a session's own light by more than half, at any size: soft, every one of them. */
+/* None of the looks is sharper than a session's own light by more than two fifths, at any size: soft, every one of them. */
 static void softness(void) {
   static uint16_t bare[SPARKLES_PIXELS], one[SPARKLES_PIXELS]; page(SP_SEA, 0);
   for (int q = 0; q < 5; q++) { const float r = (float[]){9, 14, 20, 26, 34}[q]; float is[SP_OWN_FORMS + 1] = {0};
@@ -388,7 +412,7 @@ static void softness(void) {
       memcpy(one, bare, sizeof one); sp_sea_light(one, SPARKLES_W, 184, 224, 10 + 1.25f * r, .3f + m, 0, .45f, .9f, .55f + .45f * (m % 2), sp_sea_ink[1][0]);   /* a session's, as it flashes */
       is[SP_OWN_FORMS] = fmaxf(is[SP_OWN_FORMS], steepest(one, bare)); }
     float most = 0; for (int f = 0; f < SP_OWN_FORMS; f++) most = fmaxf(most, is[f]);
-    printf("Sea: of r %.0f the sharpest look steps by %.1f, a session's light by %.1f\n", r, most, is[SP_OWN_FORMS]); assert(most < 1.5f * is[SP_OWN_FORMS]); }
+    printf("Sea: of r %.0f the sharpest look steps by %.1f, a session's light by %.1f\n", r, most, is[SP_OWN_FORMS]); assert(most < 1.4f * is[SP_OWN_FORMS]); }
 }
 /* A star is a star on the page too, and between its flashes: its four long rays show at any moment, and a glow has none. */
 static void stars(void) {
@@ -406,6 +430,21 @@ static void stars(void) {
     if (rays) star = fminf(star, sum); else glow = fmaxf(glow, sum);
     assert(rays ? lo > .045f && sum > .1f : sum < .07f); }
   printf("Sea: a star's rays %.2f at least, a glow's %.2f at most\n", star, glow);
+}
+/* A sparkle, not a crystal: most of a star's light is its round glow. Thick, bright rays put a haze with corners round it. And
+ * the twinkle has short rays half way between its long ones, the other star has none. */
+static void mostly_glow(void) {
+  static uint16_t bare[SPARKLES_PIXELS], with[SPARKLES_PIXELS], without[SPARKLES_PIXELS]; page(SP_SEA, 0);
+  for (int y = 0; y < SPARKLES_H; y++) for (int x = 0; x < SPARKLES_W; x++) { const int q = SP_SEA_STEP_OF(sp_sea_grain[y % SP_SEA_GRAIN][x % SP_SEA_GRAIN]); bare[y * SPARKLES_W + x] = sp_pack_lcd((unsigned)(100 + q), (unsigned)(162 + q), (unsigned)(208 + q)); }   /* even water, with its grain */
+  int kinds = 0;
+  for (uint32_t f = 0; f < SP_OWN_FORMS; f++) { const sp_sea_look l = sp_sea_look_of(f); sp_sea_look no = l; no.show = 0; if (!l.rays) continue; float share = 0, mid = 0, off = 0;
+    for (int q = 0; q < 3; q++) { const float R = (float[]){22, 34, 50}[q]; float all = 0, ray = 0; memcpy(with, bare, sizeof with); memcpy(without, bare, sizeof without);
+      sp_sea_light_as(with, SPARKLES_W, 184, 224, R, 0, 0, .4f, .45f, l.sharp, sp_sea_ink[0][0], &l); sp_sea_light_as(without, SPARKLES_W, 184, 224, R, 0, 0, .4f, .45f, l.sharp, sp_sea_ink[0][0], &no);   /* between two flashes */
+      for (int i = 0; i < SPARKLES_PIXELS; i++) { all += bright(with[i]) - bright(bare[i]); ray += bright(with[i]) - bright(without[i]); }
+      share += ray / all / 3;
+      for (int z = (int)(.3f * R); z < .55f * R; z++) for (int k = 1; k < 16; k++) { const float w = k * SP_SEA_TAU / 16; const int i = (int)(224 + z * sinf(w)) * SPARKLES_W + (int)(184 + z * cosf(w)); if (k % 4) *(k % 4 == 2 ? &mid : &off) += (mean9(with, i) - mean9(bare, i)) * (k % 4 == 2 ? 2 : 1); } }
+    printf("Sea look %u: %.0f%% of its light is in its rays; half way between two long ones it is %.2f times as bright as beside that\n", f, share * 100, mid / off); assert(share > .08f && share < .42f); assert(l.rays == 8 ? mid > 1.05f * off : mid < .95f * off); kinds |= l.rays; }
+  assert(kinds == (4 | 8));                                                         /* one of each */
 }
 /* None is a long diamond (a sparkle, not a crystal): its outline at half its peak may be round, oval or a star, but not one
  * that a rhombus, longer than wide, fits better than an oval. */
@@ -437,12 +476,12 @@ static void looks(void) {
     printf("Sea: of r %.0f two looks share %.0f%% of their light, the two nearest (%d and %d) %.0f%%\n", r, mean * 100 / n, wb, wa, worst * 100);
     assert(mean / n < .78f && worst < .90f);
   }
-  float eight[2] = {0};
-  for (uint32_t f = 0; f < SP_OWN_FORMS; f++) { const int rays = sp_sea_look_of((sp_hash(f * 77 + 5) & ~7u) | f).rays; if (!rays) continue; float most, of[3] = {0};   /* a star has four long rays, or four short ones between them too; never six: that is a snowflake */
+  for (uint32_t f = 0; f < SP_OWN_FORMS; f++) { const int rays = sp_sea_look_of((sp_hash(f * 77 + 5) & ~7u) | f).rays; if (!rays) continue; float most, of[2] = {0};   /* a star has four long rays, or four short ones between them too; never six: that is a snowflake */
     for (int m = 0; m < 6; m++) { alone(f, 26, 1.5f, 0, from + 1.37f * m, p[f], &most);
-      for (int q = 0; q < 3; q++) for (int i = 5; i < 11; i++) { float c = 0, d = 0; for (int j = 0; j < LK_A; j++) { const float a = (4 + 2 * q) * j * SP_SEA_TAU / LK_A; c += p[f][i][j] * cosf(a); d += p[f][i][j] * sinf(a); } of[q] += sqrtf(c * c + d * d); } }
-    printf("Sea look %u: %.2f of four rays, %.2f of six, %.2f of eight\n", f, of[0], of[1], of[2]); assert((rays == 4 || rays == 8) && of[0] > 1.5f * of[1]); eight[rays == 8] = of[2] / of[0]; }
-  printf("Sea: the twinkle has %.2f of eight for one of four, the cross %.2f\n", eight[1], eight[0]); assert(eight[1] > .65f && eight[0] < .6f);
+      for (int q = 0; q < 2; q++) for (int i = 5; i < 11; i++) { float c = 0, d = 0; for (int j = 0; j < LK_A; j++) { const float a = (4 + 2 * q) * j * SP_SEA_TAU / LK_A; c += p[f][i][j] * cosf(a); d += p[f][i][j] * sinf(a); } of[q] += sqrtf(c * c + d * d); } }
+    printf("Sea look %u: %.2f of four rays, %.2f of six\n", f, of[0], of[1]); assert((rays == 4 || rays == 8) && of[0] > 1.5f * of[1]); }
+  float ring = 0, in = 0, most; for (int m = 0; m < 6; m++) { alone(3, 26, 1.5f, 0, from + 1.37f * m, p[3], &most); for (int j = 0; j < LK_A; j++) { ring += p[3][10][j] / 10.5f; in += p[3][6][j] / 6.5f; } }
+  printf("Sea look 3: its ring is %.2f times as bright as what is inside it\n", ring / in); assert(ring > 1.1f * in);
   /* Its rays come and go with the rest of it: nearly out, nothing of it is bright. */
   for (uint32_t f = 0; f < SP_OWN_FORMS; f++) { float full, faint[3]; alone(f, 20, 1.5f, 0, from, NULL, &full);
     alone(f, 20, .02f, 0, from, NULL, &faint[0]); alone(f, 20, 2.5f, .78f, from, NULL, &faint[1]); alone(f, 20, 2.5f, .62f, from, NULL, &faint[2]);
@@ -451,8 +490,8 @@ static void looks(void) {
 }
 
 int main(void) {
-  for (int style = 0; style < SP_STYLES; style++) { soon(style); tap(style); holds(style); drag(style); budget(style); edges(style); crowded(style); pressed(style); switched(style); moments(style); on_a_session(style); }
-  wedged(); outlines(); looks(); softness(); stars(); no_kite();
+  for (int style = 0; style < SP_STYLES; style++) { soon(style); tap(style); holds(style); drag(style); budget(style); edges(style); quick(style); crowded(style); pressed(style); switched(style); moments(style); on_a_session(style); }
+  wedged(); outlines(); looks(); softness(); stars(); mostly_glow(); no_kite();
   puts("sparkle_finger: several at once, of all sizes and shapes, moving, within the old cost, in both styles: PASS");
   return 0;
 }

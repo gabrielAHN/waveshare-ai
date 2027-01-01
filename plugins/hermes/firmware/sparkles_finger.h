@@ -42,6 +42,7 @@ static float sp_own_time=-1;
 static struct {float x,y,at,r,nr,next;unsigned big,press;bool few;} sp_own_way;
 static uint32_t sp_own_seed;
 static float sp_own_fall=-1;   /* which way the style's drift goes: -1 up (Deep), 0 none (Sea); pushes are turned to it */
+static float sp_own_sea;       /* 0 Deep, 1 Sea: as the page changes to Sea, the wider room a light takes comes in with it */
 /* The clock was set back by this much (sp_follow). */
 static inline void sp_own_back(float by){if(sp_own_time>=0)sp_own_time-=by;sp_own_way.at-=by;}
 static inline float sp_own_alpha(const sp_own*o){return o->age<=0?0:sp_smooth((o->age+.06f)*(1.f/.5f))*(1-sp_smooth(o->gone*1.12f));}   /* (out a little before it is gone) */
@@ -72,7 +73,7 @@ static inline bool sp_own_move(sp_own*o,float now,float t,void(*drift)(sp_own*o,
  o->gone+=o->fade*t;if(o->gone>=1)return false;
  o->r=o->full*(.3f+.7f*sp_smooth(o->age*(1.f/.8f)))*(1-.5f*sp_smooth(o->gone));
  drift(o,now,t);
- return sp_own_fall==0||o->y>=-1.6f*o->full;                                 /* rising ones leave over the top; on a sea nothing does */
+ return true;
 }
 /* A new one, `age` seconds old (<0: it comes that much later), pushed off at vx,vy. Never refused: on a full list the
  * least to be seen makes room. */
@@ -92,10 +93,10 @@ static inline sp_own*sp_own_add(float x,float y,float age,float full,float vx,fl
  return o;
 }
 /* How far one of r is seen: Deep's outline is a little wider than r, Sea's light reaches well past it (sp_sea_sparkle). */
-static inline float sp_own_seen(float r){return sp_own_fall==0?8+r:1.15f*r;}
+static inline float sp_own_seen(float r){return 1.15f*r+sp_own_sea*(8-.15f*r);}
 /* How near the glass one of r may come: Sea draws every light whole on the screen (sp_sea_whole), and a wave has to have
  * room to rock it. */
-static inline float sp_own_glass(float r){return sp_own_fall==0?15+1.25f*r:1.05f*r;}
+static inline float sp_own_glass(float r){return 1.05f*r+sp_own_sea*(15+.2f*r);}
 /* Where there is most room for one of r: six ways out in the arc `wide` round `mid`, d px from x,y and half as far again; if
  * none will do, farther out (on a sea all round); the first with enough, else the one farthest from the others and from the
  * glass. Returns the way; x,y: the place; spare: the room there, px (<0: it stands on another). */
@@ -163,11 +164,10 @@ static inline void sp_own_stream(const sparkles_state*s,float now,void(*drift)(s
  }
 }
 /* Clear of each other, as large as each is about to be: the small and the new ones make room. Rising ones never push one
- * down: the upper one goes up as fast as a session's at most, and what that leaves they go aside. Where there is no room for
- * both (a session's pushes them against the glass) the smaller one goes out. */
+ * down: the upper one goes up as fast as a session's at most, and what that leaves they go aside. */
 #define SP_OWN_RISE 44.f
 static inline void sp_own_apart(float fall,float dt){
- float R[SP_OWN_MAX],heavy[SP_OWN_MAX],lift[SP_OWN_MAX];bool in[SP_OWN_MAX]={0};
+ float R[SP_OWN_MAX],heavy[SP_OWN_MAX],lift[SP_OWN_MAX];
  for(unsigned i=0;i<sp_own_n;i++){
   const sp_own*o=&sp_owns[i];R[i]=heavy[i]=0;lift[i]=fmaxf(SP_OWN_RISE*dt-(o->py-o->y),0);if(o->age<=0)continue;
   const float soon=o->full*(.3f+.7f*sp_smooth((o->age+.3f)*(1.f/.8f)))*(1-.5f*sp_smooth(o->gone));   /* (sp_own_move) */
@@ -179,7 +179,6 @@ static inline void sp_own_apart(float fall,float dt){
   float dx=b->x-a->x,dy=b->y-a->y,d2=dx*dx+dy*dy;const float want=R[i]+R[j];
   if(d2>=want*want)continue;
   if(d2<.25f){dx=a->k&8?1.f:-1.f;dy=0;d2=1;}
-  if(pass&&d2<.4f*want*want)in[heavy[i]<heavy[j]?i:j]=true;
   const float d=sqrtf(d2),push=fminf((want-d)*ease,most),part=heavy[j]/(heavy[i]+heavy[j]),nx=dx/d,ny=dy/d;
   float side=nx*push;
   if(fall){const unsigned top=ny>0?i:j;const float all=fabsf(ny)*push,up=fminf(all,lift[top]);sp_owns[top].y-=up;lift[top]-=up;side+=(nx<0?-1.f:1.f)*(all-up);}
@@ -191,11 +190,21 @@ static inline void sp_own_apart(float fall,float dt){
   const float meet=(b->vx-a->vx)*nx+(b->vy-a->vy)*ny;                      /* two that run into each other go off apart */
   if(meet<0){a->vx+=nx*meet;a->vy+=ny*meet;b->vx-=nx*meet;b->vy-=ny*meet;}
  }
+}
+/* Where there is no room for two (a session's pushes them against the glass) the smaller one goes out: judged as they stand in
+ * the picture, after every push. */
+static inline void sp_own_inside(float dt){
+ bool in[SP_OWN_MAX]={0};
+ for(unsigned i=0;i<sp_own_n;i++)for(unsigned j=i+1;j<sp_own_n;j++){
+  const sp_own*a=&sp_owns[i],*b=&sp_owns[j];const float dx=b->x-a->x,dy=b->y-a->y,near=.6f*(sp_own_seen(a->r)+sp_own_seen(b->r));
+  if(a->age>0&&b->age>0&&dx*dx+dy*dy<near*near)in[a->r<b->r?i:j]=true;
+ }
  for(unsigned i=0;i<sp_own_n;i++){sp_own*o=&sp_owns[i];o->in=in[i]?o->in+dt:0;if(o->in>.15f)o->fade=fmaxf(o->fade,1/SP_OWN_HURRY);}
 }
 /* taken: this press has a session's own (NULL: never). */
 static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(*taken)(unsigned press),void(*drift)(sp_own*o,float now,float dt)){
- sp_own_fall=fall;
+ const bool over=!fall&&sp_own_fall!=0;                                     /* just come over from Deep */
+ sp_own_fall=fall;sp_own_sea=fall?0:sp_style_mix(s,now)*(1.f/256);
  const unsigned oldest=s->press_n>SP_PRESSES?s->press_n-SP_PRESSES:0;
  if(sp_own_time<0||now<sp_own_time||now-sp_own_time>.7f||s->press_n<sp_own_looked){   /* the page just opened: only a finger that is still down counts */
   sp_own_n=0;sp_own_looked=s->press_n;sp_own_time=now;sp_own_way.press=0;
@@ -205,7 +214,9 @@ static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(
  const float dt=sp_clamp(now-sp_own_time,0,.25f);sp_own_time=now;
  unsigned keep=0;
  for(unsigned i=0;i<sp_own_n;i++){
-  sp_own o=sp_owns[i];o.age+=dt;
+  sp_own o=sp_owns[i];if((fall||over)&&o.y<(over?-1.15f*o.r:-1.6f*o.full))continue;   /* rising ones leave over the top, once they are out of sight */
+  if(over&&o.y<1.25f*o.r+15)o.fade=fmaxf(o.fade,1/SP_OWN_HURRY);           /* a sea has no way out there: those nearly out go out */
+  o.age+=dt;
   o.px=o.x;o.py=o.y;if(o.age>0&&!sp_own_move(&o,now,fminf(o.age,dt),drift))continue;
   sp_owns[keep++]=o;
  }
@@ -234,9 +245,9 @@ static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(
  }
  for(unsigned i=0;i<sp_own_n;i++){                                         /* off an edge as off glass */
   sp_own*o=&sp_owns[i];const float lo=sp_own_glass(o->r),hi=SPARKLES_W-lo,ex=o->x<lo?lo-o->x:o->x>hi?o->x-hi:0,along=o->k&8?1.f:-1.f;
-  if(ex>0&&!fall)o->y+=along*fminf(ex,60*dt);                                          /* what is pushed against it slides along it */
+  if(ex>0&&!fall)o->y+=along*ex;                                          /* what is pushed against it slides along it */
   if(o->x<lo){o->x=lo;o->vx=fabsf(o->vx);}else if(o->x>hi){o->x=hi;o->vx=-fabsf(o->vx);}
-  if(!fall&&o->y<lo){o->x=sp_clamp(o->x+along*fminf(lo-o->y,60*dt),lo,hi);o->y=lo;o->vy=fabsf(o->vy);}   /* (rising ones leave over the top) */
+  if(!fall&&o->y<lo&&(sp_own_sea==1||o->fade<1/SP_OWN_HURRY)){o->x=sp_clamp(o->x+along*(lo-o->y),lo,hi);o->y=lo;o->vy=fabsf(o->vy);}   /* (rising ones leave over the top; those half out as the page changes go out there) */
   const float floor=SPARKLES_H-(fall?o->r:lo);if(o->y>floor){o->y=floor;o->vy=-fabsf(o->vy);}
   if(o->age<=dt)continue;
   float dx=o->x-o->px,dy=o->y-o->py;const float g=sqrtf(dx*dx+dy*dy);
@@ -247,4 +258,5 @@ static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(
   const float ax=o->x-o->hx,ay=o->y-o->hy;if(ax*ax+ay*ay>2.25f){o->hx=o->x;o->hy=o->y;o->held=0;}else o->held+=dt;
   if(o->held>.25f&&o->fade<1/SP_OWN_HURRY)o->fade=1/SP_OWN_HURRY;          /* wedged between a session's and the glass: it goes out */
  }
+ sp_own_inside(dt);
 }

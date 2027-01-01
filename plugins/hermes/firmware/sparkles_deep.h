@@ -687,7 +687,7 @@ static inline float sp_deep_softness(const sp_deep_bubble*b){return (1-b->work)*
 static inline void sp_deep_bubbles(const sparkles_state*s,float now){
  sp_deep_bubbles_init();sp_deep_sprite_n=0;
  float crowd=sp_deep_crowd(s->bubble_count);sp_deep_block own[SP_DEEP_BLOCKS-1];int owns=0;   /* one place is for a session in the hand */
- sp_deep_catch(s,now);sp_own_step(s,now,-1,sp_deep_taken,sp_deep_drift);
+ sp_deep_catch(s,now);if(s->style==SP_DEEP)sp_own_step(s,now,-1,sp_deep_taken,sp_deep_drift);   /* (on its way out it only draws them) */
  for(unsigned i=sp_own_n;i-->0&&owns<SP_DEEP_BLOCKS-1;){const sp_own*o=&sp_owns[i];if(sp_own_large(o)&&sp_own_alpha(o)>.3f)own[owns++]=(sp_deep_block){o->x,o->y,o->r*1.18f+3};}
  sp_deep_move(s->bubble_ids,s->bubble_idle,s->bubble_count,now,crowd,s,own,owns);
  const float fx=(s->touch_x+1)*.5f*(SPARKLES_W-1),fy=(s->touch_y+1)*.5f*(SPARKLES_H-1);

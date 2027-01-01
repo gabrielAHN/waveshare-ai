@@ -223,12 +223,12 @@ static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,f
 }
 /* The finger's own, each of its form (sparkles_finger.h) and its own hash. */
 static inline sp_sea_look sp_sea_look_of(uint32_t k){
- static const sp_sea_look form[SP_OWN_FORMS]={                            /* all about as soft as a session's own light, none a long diamond */
+ static const sp_sea_look form[SP_OWN_FORMS]={                            /* all about as soft as a session's own light; what rays have is faint, or the haze round them gets corners */
   {0,1,1,1,.75f,0,1,1.25f,0,0,.3f},                 /* a plain round glow */
   {0,.64f,1,1,1.6f,0,2,.50f,0,.42f,.5f},            /* an oval halo with a point in it */
-  {8,1,1,1.1f,1.7f,.95f,3,.22f,.74f,0,.2f},         /* a twinkle: four long rays, four short ones between them */
+  {8,1,.75f,1.3f,1.9f,.95f,3,.20f,.80f,0,.2f},      /* a twinkle: four fine rays, four short ones between them */
   {0,1,1,1,2.3f,0,1,.14f,0,.58f,.3f},               /* a soft ring with a point in it */
-  {4,1,1,.45f,2.0f,.95f,4,.22f,.72f,0,0},           /* an even cross */
+  {4,1,1,1.6f,1.2f,.95f,4,.50f,.60f,0,0},           /* a round glow with four faint rays */
   {0,1,1,1,2.4f,0,1,.62f,0,.34f,.3f},               /* a pale disc with a point in it */
   {0,.64f,1,1,.8f,0,2,1.05f,0,0,.5f}};              /* an oval glow */
  sp_sea_look l=form[(k&7)%SP_OWN_FORMS];
@@ -375,7 +375,7 @@ static inline void sp_sea_whole(sp_sea_spark*o){o->x=sp_clamp(o->x,o->size,SPARK
 /* Every sparkle of the frame, noted down for sp_sea_lights; the light round them on the water. */
 static inline void sp_sea_sparkles(const sparkles_state*s,float now){
  sp_sea_spark_n=0;
- sp_sea_sessions(s,now);sp_own_step(s,now,0,sp_sea_taken,sp_sea_drift);
+ sp_sea_sessions(s,now);if(s->style==SP_SEA)sp_own_step(s,now,0,sp_sea_taken,sp_sea_drift);   /* (on its way out it only draws them) */
  for(unsigned i=0;i<sp_sea_n;i++){
   sp_sea_star*b=&sp_sea->star[i];const float still=1-b->swell,k=(now-b->kick-.35f)*(1.f/.35f);
   sp_sea_spark o={.key=b->key,.x=b->x+b->ox,.y=b->y+b->oy,.work=b->work,.amp=sp_smooth((now-b->born)*(1.f/.9f)),.flash=fmaxf(expf(-k*k),SP_SEA_HELD*b->swell)};
