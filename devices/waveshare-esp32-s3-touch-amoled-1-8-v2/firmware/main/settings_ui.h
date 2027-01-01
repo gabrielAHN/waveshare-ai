@@ -30,37 +30,48 @@
 #define SET_TITLE_X 30   /* page titles start clear of the rounded corner (at y 26 the arc leaves x >= 30) and end 4 px before the low power icon (x 286) */
 #define SET_TITLE_W 252  /* = "Home Assistant" (14 characters) in the big font */
 #define SET_TITLE_Y 26
-/* The Sound page's Sparkles row: what drives them (Hermes sessions / Home Assistant / Off, sparkle_source.h); a tap
- * picks the next one and the caption says so. */
-#define SET_SPARKLE_CAPTION "Sparkles - tap to change"
-#define SETTINGS_SWIPE_PX 56
+#define SETTINGS_SWIPE_PX 56     /* a sideways swipe this long (and more across than down) goes back one level ... */
+#define SETTINGS_FLICK_PX 24      /* ... or a flick: this long ... */
+#define SETTINGS_FLICK_SPEED .35f /* ... at this speed at the end (px/ms) */
+#define SETTINGS_FOLLOW_PX 12     /* the page follows the finger from this far on */
+#define SETTINGS_SLIDE_MS 220     /* a level slides in over this long (cubic ease-out) */
 #define SETTINGS_CANCEL_PX 14
+#define SET_STRIP_H 68            /* the title strip (y 0..67, full width): a tap there goes back */
+#define SET_LT_W 26               /* the '<' before a title (18 px glyph + 8 px gap) */
 
-/* Settings opens on ONE menu (SETTINGS_MENU): grouped rows with an icon, a name and the current value (settings_menu.h);
- * a tap opens that page and each page has a Back. Swiping sideways between the pages stays as a shortcut.
- * Swipe order of the pages: the device core (Wi-Fi; Display, the colour theme (theme.h): Light / Dark and the accent;
- * Sound when a Hermes tile is built; Battery, which shows the charge and, while charging, the time to
- * full), then with Ask built one page per bot of the bridge's list (up to 3: Show on Ask, Thinking, Model; Thinking and
- * Model open a picker, one step down: Back goes up one step) or, until that list has come, the one Bots page that waits for
- * it, then one tab per provider built (plugins.h), each that provider's own phone sign-in, reachable once Wi-Fi is up. */
-/* SETTINGS_MENU comes after the page count on purpose: it is not one of the swiped pages. home_ui.h
- * resets the open page to the menu whenever Settings is not on screen. */
-typedef enum {SETTINGS_WIFI,SETTINGS_DISPLAY,SETTINGS_SOUND,SETTINGS_BATTERY,SETTINGS_BOTS,SETTINGS_BOT0,SETTINGS_BOT1,SETTINGS_BOT2,SETTINGS_HERMES,SETTINGS_HOME_ASSISTANT,SETTINGS_TABS,SETTINGS_MENU=SETTINGS_TABS} settings_page;
+/* Settings opens on a short top menu (settings_menu.h): one row per service that has a tile, never more than 4,
+ *   Device    -> a sub-menu: Wi-Fi, Display (Light / Dark and the accent, theme.h), Sound (the completion click, with Ask
+ *                built), Battery (the charge and, while charging, the time to full)
+ *   Sparkles  -> its own page: what drives them (Hermes sessions / Home Assistant / Off), with the Sparkles tile built
+ *   Ask       -> a sub-menu with one row per bot of the bridge's list (Show on Ask, Thinking, Model; Thinking and Model
+ *                open a picker), with Ask built; one bot, or the one Bots page that waits for the list: that page directly
+ *   Accounts  -> a sub-menu with each provider's own phone sign-in (Hermes, Home Assistant), once Wi-Fi is up; a shared
+ *                sign-in or one provider: that one account page directly.
+ * Every level below the top menu goes back ONE level (home_settings_back): its Back button, a tap on the title strip
+ * (where a '<' stands before the title) or a sideways swipe, left or right; the top menu ignores swipes. The level
+ * changes at the release or the tap; the page slide (home_settings_slide_*, home_compose) only shows it. */
+/* The pages come first, then the menu levels (home_settings_menu). home_ui.h resets Settings to the top menu whenever it is
+ * not on screen. */
+typedef enum {SETTINGS_WIFI,SETTINGS_DISPLAY,SETTINGS_SOUND,SETTINGS_BATTERY,SETTINGS_BOTS,SETTINGS_BOT0,SETTINGS_BOT1,SETTINGS_BOT2,
+ SETTINGS_HERMES,SETTINGS_HOME_ASSISTANT,SETTINGS_SPARKLES,SETTINGS_TABS,
+ SETTINGS_MENU=SETTINGS_TABS,SETTINGS_DEVICE,SETTINGS_ASK,SETTINGS_ACCOUNTS,SETTINGS_LEVELS} settings_page;
+static inline bool home_settings_menu(int tab){return tab>=SETTINGS_MENU&&tab<SETTINGS_LEVELS;}
 typedef enum {SS_NO_WIFI,SS_JOINING,SS_FIND,SS_CODE,SS_QR,SS_STATUS,SS_SIGNOUT,SS_MENU,
  SS_BOT,    /* a bot's page: Show on Ask, Thinking, Model */
  SS_PICK    /* Thinking or Model: the grid of choices */} settings_screen;
 typedef enum {SA_NONE,SA_SCAN,SA_PICK0,SA_PICK1,SA_CANCEL,SA_RETRY,SA_BACK,SA_SIGNIN,
- SA_SIGNOUT_ASK,SA_SIGNOUT_YES,SA_SIGNOUT_NO,SA_SOUND,SA_SPARKLE,SA_THEME,SA_ACCENT,
- SA_MENU,   /* Back: from a page to the menu */
- SA_OPEN,   /* a menu row: open its page (target.page) */
+ SA_SIGNOUT_ASK,SA_SIGNOUT_YES,SA_SIGNOUT_NO,SA_SOUND,SA_THEME,SA_ACCENT,
+ SA_MENU,   /* Back: from a page up to its menu */
+ SA_OPEN,   /* a menu row: open its sub-menu or page (target.page) */
  SA_BOT0,SA_BOT1,SA_BOT2, /* a bot's page: show or hide that bot (once the Bots page) */
  SA_BOT_THINK,SA_BOT_MODEL,   /* a bot's page: open the Thinking / Model choices */
  SA_UP,                       /* Back from a picker to the bot's page */
- SA_CELL0,SA_CELL1,SA_CELL2,SA_CELL3,SA_CELL4,SA_CELL5 /* a picker: choose that cell */} settings_action;
+ SA_CELL0,SA_CELL1,SA_CELL2,SA_CELL3,SA_CELL4,SA_CELL5, /* a picker (or the Sparkles page): choose that cell */
+ SA_TITLE   /* the title strip (home_settings_under only, never a listed target): Back */} settings_action;
 /* What a row draws in the switch slot instead of a switch (Settings > Display). */
 typedef enum {SET_SWATCH_NONE,SET_SWATCH_THEME,SET_SWATCH_ACCENT} settings_swatch;
 
-/* Up to three large targets per page screen; the menu lists up to SETTINGS_MAX_BUTTONS rows that fit the screen. */
+/* Up to three large targets per page screen (a picker: its cells); a menu has up to 4 rows. */
 #define SETTINGS_MAX_BUTTONS 8
 #define SET_LABEL_LEN 36
 #define SET_VALUE_LEN 44
@@ -83,7 +94,8 @@ static inline bool set_safe_px(int x,int y){
  int cy=y<SET_PANEL_R?SET_PANEL_R:(y>=448-SET_PANEL_R?448-SET_PANEL_R-1:y);
  int dx=x-cx,dy=y-cy,r=SET_PANEL_R-SET_EDGE;return dx*dx+dy*dy<=r*r;
 }
-/* Tab names; a provider tab's name is also its X-Provider header value on the bridge's sign-in routes. */
+/* Level names; a provider page's name is also its X-Provider header value on the bridge's sign-in routes. */
 static inline const char*settings_tab_name(int p){
- static const char*n[]={"wifi","display","sound","battery","bots","bot0","bot1","bot2","hermes","home_assistant"};return p>=SETTINGS_WIFI&&p<SETTINGS_TABS?n[p]:(p==SETTINGS_MENU?"menu":"?");
+ static const char*n[]={"wifi","display","sound","battery","bots","bot0","bot1","bot2","hermes","home_assistant","sparkles","menu","device","ask","accounts"};
+ return p>=SETTINGS_WIFI&&p<SETTINGS_LEVELS?n[p]:"?";
 }
