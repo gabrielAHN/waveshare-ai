@@ -87,6 +87,11 @@ static inline sp_own*sp_own_add(float x,float y,float age,float full,float vx,fl
  sp_own_room();
  return o;
 }
+/* How far one of r is seen: Deep's outline is a little wider than r, Sea's light reaches well past it (sp_sea_sparkle). */
+static inline float sp_own_seen(float r){return sp_own_fall==0?8+r:1.15f*r;}
+/* How near the glass one of r may come: Sea draws every light whole on the screen (sp_sea_whole), and a wave has to have
+ * room to rock it. */
+static inline float sp_own_glass(float r){return sp_own_fall==0?15+1.25f*r:1.05f*r;}
 /* Where there is most room for one of r: six ways out in the arc `wide` round `mid`, d px from x,y and half as far again;
  * the first with enough, else the one farthest from the others and from the glass. Returns the way, x,y the place. */
 static inline float sp_own_spot(float*x,float*y,float d,float r,float mid,float wide,uint32_t h){
@@ -94,8 +99,9 @@ static inline float sp_own_spot(float*x,float*y,float d,float r,float mid,float 
  for(unsigned q=0;q<12&&best<5;q++){
   float a=mid+wide*((q%6+sp_random(h+q))*(1.f/6)-.5f);const float e=q<6?d:fminf(1.5f*d+6,r+24);
   if(sp_own_fall&&(cosf(a)>0?SPARKLES_W-*x:*x)<2*r+14)a=3.1415927f-a;      /* rising, it would not get past the finger on that side */
-  const float px=*x+cosf(a)*e,py=fmaxf(*y+sinf(a)*e,.6f*r);float room=fminf(fminf(px,SPARKLES_W-px)-r,5);
-  for(unsigned i=0;i<sp_own_n;i++){const sp_own*o=&sp_owns[i];const float dx=o->x-px,dy=o->y-py;room=fminf(room,sqrtf(dx*dx+dy*dy)-r-o->full*(1-o->gone));}
+  const float px=*x+cosf(a)*e,py=fmaxf(*y+sinf(a)*e,.6f*r);const float in=fminf(fminf(px,SPARKLES_W-px),sp_own_fall?SPARKLES_W:fminf(py,SPARKLES_H-py))-sp_own_glass(r);
+  float room=fminf(in<0?3*in:in,5);                                       /* the glass would send it back to the finger: another way is better */
+  for(unsigned i=0;i<sp_own_n;i++){const sp_own*o=&sp_owns[i];const float dx=o->x-px,dy=o->y-py;room=fminf(room,sqrtf(dx*dx+dy*dy)-sp_own_seen(r)-sp_own_seen(o->full)*(1-o->gone));}
   if(room>best){best=room;way=a;bx=px;by=py;}
  }
  *x=bx;*y=by;return way;
@@ -154,7 +160,7 @@ static inline void sp_own_apart(float fall,float dt){
  for(unsigned i=0;i<sp_own_n;i++){
   const sp_own*o=&sp_owns[i];R[i]=heavy[i]=0;lift[i]=fmaxf(SP_OWN_RISE*dt-(o->py-o->y),0);if(o->age<=0)continue;
   const float soon=o->full*(.3f+.7f*sp_smooth((o->age+.3f)*(1.f/.8f)))*(1-.5f*sp_smooth(o->gone));   /* (sp_own_move) */
-  R[i]=soon*(fall?1.15f:.95f)+1;heavy[i]=o->r*o->r*fminf(o->age*2,1)+.01f;
+  R[i]=sp_own_seen(soon)+1;heavy[i]=o->r*o->r*fminf(o->age*2,1)+.01f;
  }
  const float ease=sp_clamp(dt*7.f,0,1),most=(fall?80:60)*dt;
  for(int pass=0;pass<2;pass++)for(unsigned i=0;i<sp_own_n;i++)for(unsigned j=i+1;j<sp_own_n;j++){
@@ -166,7 +172,7 @@ static inline void sp_own_apart(float fall,float dt){
   float side=nx*push;
   if(fall){const unsigned top=ny>0?i:j;const float all=fabsf(ny)*push,up=fminf(all,lift[top]);sp_owns[top].y-=up;lift[top]-=up;side+=(nx<0?-1.f:1.f)*(all-up);}
   else{a->y-=ny*push*part;b->y+=ny*push*(1-part);}
-  const float all=fabsf(side),way=side<0?-1.f:1.f,la=a->r*1.05f,lb=b->r*1.05f;   /* one at the glass cannot go aside: then the other goes all the way */
+  const float all=fabsf(side),way=side<0?-1.f:1.f,la=sp_own_glass(a->r),lb=sp_own_glass(b->r);   /* one at the glass cannot go aside: then the other goes all the way */
   const float ra=fmaxf(way>0?a->x-la:SPARKLES_W-la-a->x,0),rb=fmaxf(way>0?SPARKLES_W-lb-b->x:b->x-lb,0),mb=fminf(all-fminf(all*part,ra),rb);
   a->x-=way*fminf(all-mb,ra);b->x+=way*mb;
   if(pass)continue;
@@ -209,16 +215,16 @@ static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(
     if(dx>0?p->x+want>SPARKLES_W-o->r:p->x-want<o->r){dx=0;dy=fall;}}          /* no room aside: on its way */
    else if(d2<.25f)dy=-1.f;
    const float d=sqrtf(dx*dx+dy*dy),push=fminf(want-sqrtf(d2),90*dt)/d;o->x+=dx*push;o->y+=dy*push;
-   const float lo=o->r*1.05f,hi=SPARKLES_W-lo,ex=o->x<lo?lo-o->x:o->x>hi?hi-o->x:0;   /* what the glass keeps from it goes up or down */
+   const float lo=sp_own_glass(o->r),hi=SPARKLES_W-lo,ex=o->x<lo?lo-o->x:o->x>hi?hi-o->x:0;   /* what the glass keeps from it goes up or down */
    if(ex!=0){o->x+=ex;o->y+=(o->y<p->y||(o->y==p->y&&fall<=0)?-1.f:1.f)*fabsf(ex);}
   }
  }
  for(unsigned i=0;i<sp_own_n;i++){                                         /* off an edge as off glass */
-  sp_own*o=&sp_owns[i];const float lo=o->r*1.05f,hi=SPARKLES_W-lo,ex=o->x<lo?lo-o->x:o->x>hi?o->x-hi:0,along=o->k&8?1.f:-1.f;
+  sp_own*o=&sp_owns[i];const float lo=sp_own_glass(o->r),hi=SPARKLES_W-lo,ex=o->x<lo?lo-o->x:o->x>hi?o->x-hi:0,along=o->k&8?1.f:-1.f;
   if(ex>0&&!fall)o->y+=along*ex;                                          /* what is pushed against it slides along it */
   if(o->x<lo){o->x=lo;o->vx=fabsf(o->vx);}else if(o->x>hi){o->x=hi;o->vx=-fabsf(o->vx);}
   if(!fall&&o->y<lo){o->x=sp_clamp(o->x+along*(lo-o->y),lo,hi);o->y=lo;o->vy=fabsf(o->vy);}   /* (rising ones leave over the top) */
-  if(o->y>SPARKLES_H-o->r){o->y=SPARKLES_H-o->r;o->vy=-fabsf(o->vy);}
+  const float floor=SPARKLES_H-(fall?o->r:lo);if(o->y>floor){o->y=floor;o->vy=-fabsf(o->vy);}
   const float dx=o->x-o->px,dy=o->y-o->py;o->held=fall&&o->age>.3f&&dx*dx+dy*dy<16*dt*dt?o->held+dt:0;
   if(o->held>.2f&&o->fade<1/SP_OWN_HURRY)o->fade=1/SP_OWN_HURRY;          /* wedged between a session's and the glass: it goes out */
  }

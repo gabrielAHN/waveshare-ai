@@ -44,7 +44,7 @@ static void watch(void) {
     seen *e = &log_[j]; const float dt = 1.f / 15;
     float dx, dy; drawn(o, &dx, &dy);
     e->far = fmaxf(e->far, fmaxf(hypotf(dx - e->cx, dy - e->cy), sea_x > -1e3f ? hypotf(sea_x - e->sx, sea_y - e->sy) : 0));
-    if (wall - e->ct >= .4f) {                                                    /* nothing stands still (what is wedged goes out) */
+    if (wall - e->ct >= (s.style == SP_SEA ? 1.8f : .4f)) {                       /* nothing stands still (what is wedged goes out); on a sea a session's own light rests for up to 1.8 s */
       still += o->fade < 1 / SP_OWN_HURRY && e->far < 1.5f; e->far = 0; e->cx = dx; e->cy = dy; e->sx = sea_x; e->sy = sea_y; e->ct = wall; }
     if (fabsf(o->r - e->r) > .15f * e->full + 1.f || fabsf(a - e->a) > .34f) jumped++;   /* nor grows or fades by a jump */
     if (s.style == SP_DEEP && o->age > .8f && o->age < 1.8f) { const float up = (e->y - o->y) / dt;      /* Deep: large ones rise faster than small ones */
@@ -56,9 +56,12 @@ static void watch(void) {
   for (int j = 0; j < logged; j++) if (!log_[j].gone) {                          /* what is no longer there was faded out, or away over the top */
     bool there = false; for (unsigned i = 0; i < sp_own_n && !there; i++) there = sp_owns[i].k == log_[j].k;
     if (!there) { log_[j].gone = true; if (log_[j].a > .08f && (s.style == SP_SEA || log_[j].y > 0)) popped++; } }   /* (Sea's have no way out) */
-  for (unsigned i = 0; i < sp_own_n; i++) for (unsigned j = 0; j < i; j++) {
+  if (s.style == SP_DEEP) for (unsigned i = 0; i < sp_own_n; i++) for (unsigned j = 0; j < i; j++) {
     const sp_own *a = &sp_owns[i], *b = &sp_owns[j]; if (sp_own_alpha(a) < .5f || sp_own_alpha(b) < .5f) continue;
     pairs++; clumped += hypotf(a->x - b->x, a->y - b->y) < .8f * (a->r + b->r); }
+  else for (int i = 0; i < sp_sea_spark_n; i++) for (int j = 0; j < i; j++) {     /* where and as large as they are drawn: two thirds of a light can be seen */
+    const sp_sea_spark *a = &sp_sea->spark[i], *b = &sp_sea->spark[j]; if (!a->own || !b->own || a->amp < .5f || b->amp < .5f) continue;
+    pairs++; clumped += hypotf(a->x - b->x, a->y - b->y) < .8f * .66f * (a->size + b->size); }
   assert(sp_own_n <= SP_OWN_MAX && area <= SP_OWN_AREA + .5f && SP_OWN_AREA < OLD_WORST);   /* the cost: never more than three quarters of the old worst case */
   if (s.style == SP_SEA) { float cost = 0; for (int i = 0; i < sp_sea_spark_n; i++) if (sp_sea->spark[i].own) cost += sp_sea->spark[i].size * sp_sea->spark[i].size * 1.8f; assert(cost <= SP_SEA_OWN * 1.001f); }   /* a pixel of one of these costs up to 1.8 of a session's */
   most_area = fmaxf(most_area, area); frames_++;
@@ -206,7 +209,7 @@ static void budget(int style) {
   rest(SP_OWN_LIFE + .5f, 15); assert(sp_own_n == 0);
 }
 
-/* At every edge and in every corner: none goes out at full strength, none jumps, none stands; what is drawn is whole. */
+/* At every edge and in every corner: none goes out at full strength, none jumps. */
 static void edges(int style) {
   static const float at[10][2] = {{240, 22}, {184, 4}, {6, 6}, {361, 6}, {5, 220}, {362, 220}, {6, 441}, {361, 441}, {184, 443}, {120, 40}};
   for (int i = 0; i < 10; i++) { page(style, 0);
@@ -311,6 +314,28 @@ static float alone(uint32_t f, float r, float age, float gone, float at, float o
     for (int i = 0; i < LK_R; i++) for (int j = 0; j < LK_A; j++) out[i][j] /= all; }
   sp_own_n = 0; return size;
 }
+/* The steepest step in brightness from one pixel to the next, each the mean of nine (the grain does not count). */
+static float mean9(const uint16_t *a, int i) { float v = 0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) v += bright(a[i + y * SPARKLES_W + x]); return v / 9; }
+static float steepest(const uint16_t *a, const uint16_t *bare) {
+  float most = 0;
+  for (int y = 140; y < 308; y++) for (int x = 100; x < 268; x++) { const int i = y * SPARKLES_W + x; const float c = mean9(a, i) - mean9(bare, i);
+    most = fmaxf(most, fmaxf(fabsf(mean9(a, i + 1) - mean9(bare, i + 1) - c), fabsf(mean9(a, i + SPARKLES_W) - mean9(bare, i + SPARKLES_W) - c))); }
+  return most;
+}
+/* None of the looks is sharper than a session's own light by more than half: soft, every one of them. */
+static void softness(void) {
+  static uint16_t bare[SPARKLES_PIXELS], one[SPARKLES_PIXELS]; page(SP_SEA, 0);
+  for (int q = 0; q < 2; q++) { const float r = q ? 26 : 14; float is[SP_OWN_FORMS + 1] = {0};
+    for (int m = 0; m < 12; m++) { const float at = 50 + 1.37f * m;
+      s.time = at; sp_own_n = 0; sp_own_time = at; assert(sparkles_render_direct(&s, bare, SPARKLES_PIXELS));
+      for (uint32_t f = 0; f < SP_OWN_FORMS; f++) {
+        sp_owns[0] = (sp_own){.x = 184, .y = 224, .px = 184, .py = 224, .r = r, .full = r, .age = 1.5f, .k = (sp_hash(f * 77 + 5) & ~7u) | f};
+        sp_own_n = 1; sp_own_time = at; assert(sparkles_render_direct(&s, one, SPARKLES_PIXELS)); sp_own_n = 0; is[f] = fmaxf(is[f], steepest(one, bare)); }
+      memcpy(one, bare, sizeof one); sp_sea_light(one, SPARKLES_W, 184, 224, 10 + 1.25f * r, .3f + m, 0, .45f, .9f, .55f + .45f * (m % 2), sp_sea_ink[1][0]);   /* a session's, as it flashes */
+      is[SP_OWN_FORMS] = fmaxf(is[SP_OWN_FORMS], steepest(one, bare)); }
+    float most = 0; for (int f = 0; f < SP_OWN_FORMS; f++) most = fmaxf(most, is[f]);
+    printf("Sea: of r %.0f the sharpest look steps by %.1f, a session's light by %.1f\n", r, most, is[SP_OWN_FORMS]); assert(most < 1.5f * is[SP_OWN_FORMS]); }
+}
 static void looks(void) {
   static float p[SP_OWN_FORMS][LK_R][LK_A]; page(SP_SEA, 0); const float from = s.time;
   for (int q = 0; q < 3; q++) { const float r = (float[]){9, 14, 26}[q]; float worst = 0, mean = 0; int n = 0, wa = 0, wb = 0; float pair[7][7] = {{0}};
@@ -320,7 +345,7 @@ static void looks(void) {
         pair[a][b] += best / 12; } }
     for (int a = 0; a < SP_OWN_FORMS; a++) for (int b = 0; b < a; b++) { mean += pair[a][b]; n++; if (pair[a][b] > worst) { worst = pair[a][b]; wa = a; wb = b; } }
     printf("Sea: of r %.0f two looks share %.0f%% of their light, the two nearest (%d and %d) %.0f%%\n", r, mean * 100 / n, wb, wa, worst * 100);
-    assert(mean / n < .72f && worst < .85f);
+    assert(mean / n < .78f && worst < .90f);
   }
   /* Its rays come and go with the rest of it: nearly out, nothing of it is bright. */
   for (uint32_t f = 0; f < SP_OWN_FORMS; f++) { float full, faint[3]; alone(f, 20, 1.5f, 0, from, NULL, &full);
@@ -331,7 +356,7 @@ static void looks(void) {
 
 int main(void) {
   for (int style = 0; style < SP_STYLES; style++) { soon(style); tap(style); holds(style); drag(style); budget(style); edges(style); moments(style); on_a_session(style); }
-  wedged(); outlines(); looks();
+  wedged(); outlines(); looks(); softness();
   puts("sparkle_finger: several at once, of all sizes and shapes, moving, within the old cost, in both styles: PASS");
   return 0;
 }

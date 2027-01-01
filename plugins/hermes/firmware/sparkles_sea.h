@@ -9,8 +9,8 @@
  * Nothing else sparkles: every one is a session, or was made by a finger.
  *   finger on a session's sparkle = that one slowly grows and goes with the finger; let go, it returns to its place
  *   finger on open water          = sparkles of its own (sparkles_finger.h), several at once, each of its own size and
- *                                   look: a plain glow, or 4, 6 or 8 soft rays, even or along one long axis; they ride
- *                                   the waves, turn and twinkle; the sessions' near a large one move aside
+ *                                   look (sp_sea_look_of), all as soft as a session's; they ride the waves, turn and
+ *                                   twinkle; the sessions' near a large one move aside
  * The water is out of focus, not real and not drawn: broad swells that roll toward us, small and close together far off at
  * the top, wide in front, and slow clouds of light and shade over them. It is an 8-bit light grid as in Deep (93x113), made
  * anew for every frame, smooth down to the single pixel and mapped through one palette with a fine, even grain. The light
@@ -180,7 +180,7 @@ static inline __attribute__((always_inline)) void sp_sea_mix(uint16_t*p,int q,ui
  r+=((((int)(ink>>16)-r)*a+128)>>8)+s+4;g+=((((int)((ink>>8&255)+(ink>>14&3))-g)*a+128)>>8)+s+2;b+=((((int)(ink&255)-b)*a+128)>>8)+s+4;
  *p=sp_pack_lcd((unsigned)(r>255?255:r<0?0:r),(unsigned)(g>255?255:g<0?0:g),(unsigned)(b>255?255:b<0?0:b));
 }
-/* How a light looks: rays 0 (a plain glow), 4, 6 or 8; wide: its width across `turn` against along it (a long axis when
+/* How a light looks: rays 0 (a plain glow), 2 (one streak), 4 or 6; wide: its width across `turn` against along it (a long axis when
  * small); reach: how far out its rays go, of R; fine: how thin they are; core: how small its bright point; sharp: how
  * clearly its rays show when it does not flash; spin: whole turns a loop; soft: how much of the wide glow it has; show: how
  * bright its rays are (1: full); halo: how bright a soft ring round its point; lean: how much the wave bends it. A session's is
@@ -211,10 +211,9 @@ static inline void sp_sea_light_as(uint16_t*out,unsigned stride,float cx,float c
   for(int x=x0;x<=x1;x++,u+=du,v+=dv){
    const int U=u>>6,V=v>>6,d=(U*U+V*V)>>10;if(d>=1024)continue;
    int uv=U*V>>10;
-   if(rays!=4){                                                        /* the nearest of 3 or 4 lines through the middle */
+   if(rays!=4){                                                        /* 2: the line through the middle; 6: the nearest of three */
     const int au=U<0?-U:U,av=V<0?-V:V;int near=av;
     if(rays==6){const int s=av*512-au*887,m=(s<0?-s:s)>>10;near=near<m?near:m;}                   /* at 0, 60 and 120 degrees */
-    else if(rays==8){const int m=(au>av?au-av:av-au)*724>>10;near=near<au?near:au;near=near<m?near:m;}   /* 0, 45, 90, 135 */
     uv=rays?sp_sea_reach[d>>3]*near>>10:0;
    }
    const int far=d+(uv*uv>>9);int a=far<1024?spot[far>>3]:0;
@@ -228,14 +227,14 @@ static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,f
 }
 /* The finger's own, each of its form (sparkles_finger.h) and its own hash. */
 static inline sp_sea_look sp_sea_look_of(uint32_t k){
- static const sp_sea_look form[SP_OWN_FORMS]={
-  {0,1,1,1,.75f,0,1,1.25f,0,0,.3f},                 /* a plain round glow, soft */
-  {4,.30f,1,.80f,1.6f,1,2,.30f,1,0,.4f},            /* a needle of light: one long axis, a short one across */
-  {6,1,1,.70f,2.6f,1,3,.08f,1,0,.2f},               /* six even rays, long and thin */
-  {8,1,.58f,.55f,2.4f,1,2,.05f,1,.65f,.2f},         /* a small burst of eight inside a faint ring */
-  {4,1,1,.75f,2.6f,1,4,.05f,1,0,0},                 /* a soft even cross */
-  {0,1,1,1,2.6f,0,1,.2f,0,1.1f,.3f},                /* a point with a halo round it */
-  {0,.40f,1,1,1,0,2,1.2f,0,0,.5f}};                 /* a long soft leaf */
+ static const sp_sea_look form[SP_OWN_FORMS]={                            /* all as soft as a session's own light */
+  {0,1,1,1,.75f,0,1,1.25f,0,0,.3f},                 /* a plain round glow */
+  {4,.40f,1,.50f,1.2f,.95f,2,.45f,.65f,0,.4f},      /* a slim star: four rays, one way longer */
+  {6,1,1,.55f,2.0f,.95f,3,.22f,.75f,0,.2f},         /* six even rays */
+  {2,1,1,.38f,1.3f,.95f,3,.35f,.80f,0,.2f},         /* a glow with one streak of light through it */
+  {4,1,1,.45f,2.0f,.95f,4,.22f,.75f,0,0},           /* an even cross */
+  {0,1,1,1,2.2f,0,1,.40f,0,.60f,.3f},               /* a pale disc with a point in it */
+  {0,.40f,1,1,1,0,2,1.2f,0,0,.5f}};                 /* a long leaf */
  sp_sea_look l=form[(k&7)%SP_OWN_FORMS];
  l.reach*=.9f+.1f*sp_random(k+60);l.fine*=.85f+.3f*sp_random(k+61);l.spin*=k&16?1:-1;
  return l;

@@ -22,7 +22,7 @@ large on a plain page, with no name and no frame, only a word below it when it i
 Swipe sideways for **Sea** (pictured): light on soft, powder blue water, one light per open session. A working session's is
 large and flashes again and again, an idle one's is small and quiet. Hold a light and it grows and goes with your finger.
 Touch open water and soft sparkles of your own come out the same way, each its own size and look (a round glow, a
-needle of light, a cross, a star of six soft rays, a ring with a point or a small star in it, a long leaf); they ride the waves, turn, twinkle
+slim star, a cross, a star of six rays, a glow with one streak of light, a pale disc with a point in it, a long leaf); they ride the waves, turn, twinkle
 and fade. On a session's own, in either style, a few smaller ones come out beside it while you hold it.
 In Settings > Sparkles, tap what drives them: Hermes sessions (the default), Home
 Assistant (with its plugin built; the sensor readings drive them) or Off. Off plays the water on its own.
