@@ -164,6 +164,14 @@ static void under_a_finger(void) {
     else { assert(s.settings_tab == SETTINGS_MENU); refused++; }
   }
   alike = false; assert(opened > 30 && refused > 30);
+  /* It is the same row when only its text is another: a bot with a new name, and its page still opens. */
+  int renamed = 0;
+  for (int top = 4; top < 9; top++) for (char row = 'a'; row <= 'c'; row++) {
+    menu(top); const int y = row_of(page_of(row)); if (y < 0) continue;
+    finger(true, 184, y); finger(true, 184, y); alike = true; assert(answer("abc")); finger(true, 184, y); finger(false, 184, y); idle(50);
+    alike = false; assert((int)s.settings_tab == page_of(row)); renamed++;
+  }
+  assert(renamed > 5);
   /* On a bot's page the finger stays on what is that bot's, wherever the bot is in the list now. */
   for (int k = 0; k < 2; k++) {
     begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_BOT0 + 1; idle(100);

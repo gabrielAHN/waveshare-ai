@@ -266,7 +266,27 @@ static void store(void) {
   memcpy(d, blob, sizeof d); memcpy(d + 1 + BOTS_MAX, "x --global", 11); put32(d + ASK_STORE_SIZE - 4, provision_crc(d, ASK_STORE_SIZE - 4));
   assert(!ask_store_decode(q, d, sizeof d) && !q[0].model[0]);
   assert(!ask_store_decode(q, blob, sizeof blob - 1));
-  puts("store: round trip; absent, damaged or hostile data -> every bot on Default");
+  /* Whose choice it is: every name must be one a bot can have, and no two places the same one. A wrong one costs all the choices, not one of them. */
+  strcpy(p[0].bot, "helper"); strcpy(p[1].bot, "atlas");
+  ask_store_encode(p, blob);
+  assert(ask_store_decode(q, blob, sizeof blob) && !memcmp(p, q, sizeof p) && !strcmp(q[1].bot, "atlas") && !q[2].bot[0]);
+  char full[BOTS_TEXT]; memset(full, 'a', sizeof full);   /* no end */
+  const struct { int place; const char *bytes; size_t n; } bad[] = {{1, "helper", 7}, {0, "Bad Id", 7}, {0, "default", 8}, {2, full, sizeof full}};
+  for (size_t k = 0; k < sizeof bad / sizeof *bad; k++) {
+    memcpy(d, blob, sizeof d); memcpy(d + ASK_STORE_V1 - 4 + bad[k].place * BOTS_TEXT, bad[k].bytes, bad[k].n);
+    put32(d + sizeof d - 4, provision_crc(d, sizeof d - 4)); memset(q, 7, sizeof q);
+    assert(!ask_store_decode(q, d, sizeof d));
+    for (int i = 0; i < BOTS_MAX; i++) assert(!q[i].think && !q[i].model[0] && !q[i].bot[0]);
+  }
+  /* The older blob has no names, and only its own size; neither passes for the other. */
+  unsigned char v1[ASK_STORE_V1];
+  memcpy(v1, blob, sizeof v1 - 4); v1[0] = 1; put32(v1 + sizeof v1 - 4, provision_crc(v1, sizeof v1 - 4));
+  assert(ask_store_decode(q, v1, sizeof v1) && q[0].think == 3 && q[2].think == 4 && !strcmp(q[0].model, p[0].model) && !q[0].bot[0] && !q[1].bot[0]);
+  v1[0] = 2; put32(v1 + sizeof v1 - 4, provision_crc(v1, sizeof v1 - 4));
+  assert(!ask_store_decode(q, v1, sizeof v1));
+  memcpy(d, blob, sizeof d); d[0] = 1; put32(d + sizeof d - 4, provision_crc(d, sizeof d - 4));
+  assert(!ask_store_decode(q, d, sizeof d));
+  puts("store: round trip; absent, damaged or hostile data, or a name no bot can have -> every bot on Default; the older blob has no names");
 }
 
 /* ---- live steps ---------------------------------------------------------------------------------- */
