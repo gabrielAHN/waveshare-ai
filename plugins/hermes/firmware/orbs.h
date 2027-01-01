@@ -64,6 +64,12 @@ static inline void orbs_tint(orbs_motion *m, int tint) {
   m->from = m->tint; m->tint = tint; m->fade = 1;
 }
 
+/* The page's two clocks start over now and then: a float that ran for three days would no longer take steps of 10 ms, and
+ * everything would stand still. What swings by `time` does so in whole tenths of a radian a second, by `phase` in whole
+ * thousandths, so it goes on without a jump; a blink or a glance of Kotaro's may come at another moment. */
+#define ORBS_TIME_ROUND 3141.5927f   /* 1000 pi: 52 minutes */
+#define ORBS_PHASE_ROUND 6283.1853f  /* 2000 pi */
+
 /* Exponential approach with wall-clock dt: identical for one big or many small steps within
  * a smooth segment. Level: fast attack, slower release. */
 static inline void orbs_advance(orbs_motion *m, float dt, orbs_mode mode, float level) {
@@ -89,6 +95,8 @@ static inline void orbs_advance(orbs_motion *m, float dt, orbs_mode mode, float 
   }
   m->phase += dt * 0.5f * (start_speed + m->speed) * 0.35f;
   m->time += dt;
+  if (m->phase >= ORBS_PHASE_ROUND) m->phase -= ORBS_PHASE_ROUND;
+  if (m->time >= ORBS_TIME_ROUND) m->time -= ORBS_TIME_ROUND;
   m->fade = orbs_clamp(m->fade - dt / ORBS_TINT_S, 0, 1);
 }
 

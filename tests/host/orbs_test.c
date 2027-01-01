@@ -104,6 +104,31 @@ int main(void) {
   orbs_advance(&b, 1.0f, ORBS_IDLE, 0);
   assert(fabsf(a.phase - b.phase) < 0.05f);
 
+  /* The page can stay open for weeks: ten seconds are ten seconds on it, and nowhere does the light jump. */
+  for (int days = 0; days <= 32; days = days ? days * 2 : 1) {
+    orbs_motion w = {0}; advance(&w, 1, ORBS_IDLE, 0);
+    for (long i = 0; i < days * 17280L; i++) orbs_advance(&w, 5, ORBS_IDLE, 0);
+    float time = 0, way = 0;
+    for (int i = 0; i < 1000; i++) {
+      const orbs_motion was = w; orbs_advance(&w, .01f, ORBS_IDLE, 0);
+      time += w.time - was.time + (w.time < was.time ? ORBS_TIME_ROUND : 0); way += w.phase - was.phase + (w.phase < was.phase ? ORBS_PHASE_ROUND : 0);
+    }
+    printf("%2d days on the page: ten seconds are %.2f s, the light moves on by %.2f\n", days, time, way);
+    assert(fabsf(time - 10) < .2f && fabsf(way - 3.5f) < .2f);
+  }
+  for (int which = 0; which < 2; which++) {
+    orbs_motion w = {0}; advance(&w, 1, ORBS_IDLE, 0); orbs_gather(&w, 184, 200, 120, .5f); w.time = 3141.5927f - .05f; w.phase = 6283.1853f - .02f; w.gather = .5f * (float)which;
+    int over = 0;
+    for (int i = 0; i < 30; i++) {
+      const orbs_motion was = w; float x[2][ORBS_MAX], y[2][ORBS_MAX], r[2][ORBS_MAX]; orbs_light l[2];
+      orbs_layout(&was, x[0], y[0], r[0]); orbs_light_now(&l[0], &was, .5f); orbs_advance(&w, .01f, ORBS_IDLE, 0); w.gather = was.gather;
+      const int n = orbs_layout(&w, x[1], y[1], r[1]); orbs_light_now(&l[1], &w, .5f); over += (w.time < was.time) + (w.phase < was.phase);
+      for (int k = 0; k < n; k++) assert(fabsf(x[1][k] - x[0][k]) < .4f && fabsf(y[1][k] - y[0][k]) < 1.3f && fabsf(r[1][k] - r[0][k]) < .2f);   /* elsewhere: .22, 1.06, .11 */
+      assert(fabsf(l[1].s2 - l[0].s2) < .002f && fabsf(l[1].c3 - l[0].c3) < .002f && fabsf(l[1].hx - l[0].hx) < .01f && fabsf(l[1].hy - l[0].hy) < .01f);
+    }
+    assert(over == 2);
+  }
+
   /* Host cost bound (the device is measured separately). */
   clock_t t0 = clock();
   for (int i = 0; i < 20; i++) {
