@@ -36,7 +36,7 @@ static void references(void) {
 
 static void begin_partial(int x, int y, int travel) {
   home_sample(&s, 1000000, true, x, y);
-  home_sample(&s, 1100000, true, x, y - 12);
+  home_sample(&s, 1100000, true, x, y - HOME_PULL_DECIDE_PX);
   home_sample(&s, 1200000, true, x < 184 ? x + 90 : x - 90, y - travel);
   assert(s.edge && s.slide_kind == HOME_MOTION_DRAG);
 }

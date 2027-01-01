@@ -160,7 +160,26 @@ static void let_go(void) {
     ready(pages[p]); swipe(184, y0, y0 - 40, 40, 0, 0); lift(); idle(400); assert(ui.page == pages[p] && home_layer_rest(&ui));
     ready(pages[p]); swipe(184, y0, y0 - 60, 60, 0, 0); lift(); assert(ui.page == HOME);
   }
-  puts("D let go: 62 % of the way or quickly = Home, half way, back down or a little stroke = the page");
+  /* Up, and quickly down again: the page. However high the circle was, and even while it still ran after the finger, it
+   * closes as calmly as it opens: no step, and a large one not in an instant. */
+  float step_max = 0; int closings = 0;
+  for (int y0 = QUARTER; y0 <= 447; y0 += 37) for (int top = MIDDLE - 90; top < y0 - 60; top += 22) for (int up_ms = 60; up_ms <= 400; up_ms += 85) for (int rest = 0; rest <= 300; rest += 100) for (int back = 24; back < y0 - top - 20; back += 24) {
+    ready(SETTINGS); swipe(184, y0, top, up_ms, 0, rest);
+    if (!home_blob_shown(&ui)) continue;
+    swipe(184, top, top + back, back, 0, 0); lift();                                                                   /* 1 px/ms down */
+    if (ui.slide_kind != HOME_MOTION_BACK) continue;
+    float w = ui.blob.w; const float from = w; int took = 0; closings++;
+    while (ui.slide_kind == HOME_MOTION_BACK) {
+      at(10000, false, 0, 0); took += 10; const float now_w = home_blob_shown(&ui) ? ui.blob.w : 0.f;
+      assert(now_w >= 0.f && now_w <= HOME_REVEAL_DIAMETER);
+      if (w - now_w > step_max) step_max = w - now_w;
+      if (w - now_w > 60) { fprintf(stderr, "closing: from y=%d up to %d in %d ms, %d ms rest, %d px down: the circle goes from %.0f to %.0f in 10 ms\n", y0, top, up_ms, rest, back, w, now_w); assert(0); }
+      w = now_w;
+    }
+    assert(ui.page == SETTINGS && home_layer_rest(&ui) && took <= 230 && (from < 200 || took >= 120));
+  }
+  assert(closings > 500);
+  printf("D let go: 62 %% of the way or quickly = Home, half way, back down or a little stroke = the page (%d closings, at most %.0f px in 10 ms)\n", closings, step_max);
 }
 
 static void kept(void) {
@@ -183,6 +202,15 @@ static void kept(void) {
     ready(HELPER); sample(true, x, y); sample(true, x, y); lift();
     assert(ui.page == HELPER && !strcmp(ui.helper.note, "Hold to talk") && !ui.helper.want_record);
   }
+  /* A thumb that settles while it waits for the mic (the mic allows 12 px) loses nothing, at the very edge either. */
+  for (int y = 372; y <= 447; y += 5) for (int dx = -12; dx <= 12; dx += 6) for (int dy = -12; dy <= 12; dy += 6) {
+    if (y + dy > 447) continue;
+    ready(HELPER); sample(true, 184, y); for (int k = 1; k <= 10; k++) sample(true, 184 + dx * k / 10, y + dy * k / 10);
+    while (ui.helper.state != HV_LISTENING && t < 2000000) sample(true, 184 + dx, y + dy);
+    if (ui.helper.state != HV_LISTENING) { fprintf(stderr, "a hold at y=%d that settles by %d,%d does not record\n", y, dx, dy); assert(0); }
+    for (int k = 0; k < 80; k++) sample(true, 184 + dx, y + dy);
+    lift(); assert(ui.page == HELPER && ui.helper.want_send && !ui.helper.want_cancel);
+  }
   /* Stop: what Hermes works on goes on when the finger only swipes Home across it; a tap stops it. */
   static const int stops[][2] = {{184,382},{HELPER_CHAT_BOT_X,QUARTER + 4}};
   for (int i = 0; i < 2; i++) {
@@ -202,6 +230,10 @@ static void kept(void) {
       if (ui.page != HELPER || !ui.helper.want_stop) { fprintf(stderr, "Stop: a tap at (%d,%d) that rolls %d,%d is lost\n", x, y, rolls[k][0], rolls[k][1]); assert(0); }
       assert(ui.helper.state == HV_STOPPING);
     }
+  }
+  for (int y = EDGE; y < 448; y += 3) for (int roll = 0; roll <= 14; roll++) {   /* at the very edge, too */
+    working(); sample(true, 184, y); sample(true, 184, y - roll / 2); sample(true, 184, y - roll); lift();
+    if (ui.page != HELPER || !ui.helper.want_stop) { fprintf(stderr, "Stop: a tap at y=%d that rolls %d px up is lost\n", y, roll); assert(0); }
   }
   ready(HELPER); swipe(184, 382, MIDDLE, 100, 0, 0); lift();   /* across the mic: nothing was recorded, no hint */
   assert(ui.page == HOME && !ui.helper.want_record && !ui.helper.note[0]);

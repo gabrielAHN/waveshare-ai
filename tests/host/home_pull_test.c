@@ -2,7 +2,7 @@
  * same swipe as its owner sees it):
  *  A  zone: on Sparkles / Ask / Sensor / Settings an UP drag from y >= 336 goes Home; a drag from above it, DOWN
  *     and sideways drags and taps are the page's.
- *  B  classification: >= 12 px up with up > 1.5|dx| = the swipe; until then the page has the finger.
+ *  B  classification: >= 15 px up with up > 1.5|dx| = the swipe; until then the page has the finger.
  *  C  conflicts: Kotaro hold-to-talk, Stop, Kotaro tap, bot swipes, chat scrolling, the top pull = new chat,
  *     Sparkles painting (still, sideways) and its flick, every Settings button in the zone, Settings tab swipes, Sensor taps.
  *  D  release: six tenths of the way to the middle, or >= 0.5 px/ms up (last 80 ms) after >= 24 px = Home, else back.
@@ -249,23 +249,23 @@ static void thresholds(void) {
   puts("D release: .6 of the way or >= 0.5 px/ms UP after >=24 px = Home; slow short reversals cancel");
 }
 
-/* ---- B. Classification: 12 px up with up > 1.5|dx| = the swipe; the page has the finger until then. ---- */
+/* ---- B. Classification: 15 px up with up > 1.5|dx| = the swipe; the page has the finger until then. ---- */
 static void classification(void) {
-  assert(HOME_PULL_ZONE_Y == ZONE && HOME_PULL_EDGE_Y == EDGE && HOME_PULL_DECIDE_PX == 12);
+  assert(HOME_PULL_ZONE_Y == ZONE && HOME_PULL_EDGE_Y == EDGE && HOME_PULL_DECIDE_PX == 15);
   for (int k = 0; k < PAGES; k++) {
     home_ui s = ready(pages[k]);
     sample(&s, true, 184, 440); assert(s.pull_wait && !s.edge && s.slide_kind == HOME_MOTION_NONE);
-    sample(&s, true, 184, 429); assert(s.pull_wait && !s.edge);                 /* 11 px: undecided */
-    sample(&s, true, 184, 428);                                                 /* 12 px up: the pull */
+    sample(&s, true, 184, 426); assert(s.pull_wait && !s.edge);                 /* 14 px, as far as a tap may roll: undecided */
+    sample(&s, true, 184, 425);                                                 /* 15 px up: the pull */
     assert(!s.pull_wait && s.edge && s.slide_kind == HOME_MOTION_DRAG && s.slide_page == pages[k] && s.page == pages[k]);
     lift(&s); idle(&s, 400);
     s = ready(pages[k]); sample(&s, true, 184, ZONE - 1); assert(!s.pull_wait && !s.edge); lift(&s);
   }
   /* the direction rule: up > 1.5 |dx| */
-  home_ui s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 191, 428);
-  assert(!s.pull_wait && s.edge);                                               /* 12 up, 7 across */
+  home_ui s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 193, 425);
+  assert(!s.pull_wait && s.edge);                                               /* 15 up, 9 across */
   lift(&s); idle(&s, 400);
-  s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 192, 428);
+  s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 194, 425);
   assert(s.pull_wait && !s.edge);                                               /* diagonal: not yet */
   sample(&s, true, 184, 400); assert(!s.pull_wait && s.edge);                    /* later net UP qualifies */
   lift(&s); idle(&s, 100);
@@ -293,7 +293,7 @@ static void classification(void) {
   lift(&s); assert(s.page == SPARKLES && s.input.scene.press_n == 0);
   /* Home never waits */
   s = ready(HOME); sample(&s, true, 184, 440); assert(!s.pull_wait); lift(&s);
-  puts("B classify: 12 px UP & up > 1.5|dx| = the swipe; until then it is the page's");
+  puts("B classify: 15 px UP & up > 1.5|dx| = the swipe; until then it is the page's");
 }
 
 /* ---- E. Held: centre-normalised circular radius, opacity, reverse and stationary hold. ---- */
@@ -307,7 +307,7 @@ static void held(void) {
   sample(&s, true, ax, ay);
   home_blob prev = {184, 224, 0, 0, 2, 0};
   float prev_area = 0.f;
-  const int ys[] = {428,400,360,320,280,240,224};
+  const int ys[] = {ay - HOME_PULL_DECIDE_PX,400,360,320,280,240,224};
   for (size_t k=0;k<sizeof ys/sizeof ys[0];k++) {
     int y=ys[k],up=ay-y,dx=(184-ax)*up/(ay-HOME_PULL_CENTER_Y);
     at(&s, 300000, true, ax + dx, y);

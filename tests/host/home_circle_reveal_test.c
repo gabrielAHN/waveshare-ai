@@ -18,7 +18,7 @@ int main(void){
  ui.page=SETTINGS;ui.settings_tab=SETTINGS_SOUND;ui.tile=home_tile_index(SETTINGS);
  int64_t t=1000000;
  home_sample(&ui,t,true,80,440);
- home_sample(&ui,t+=100000,true,80,428);
+ home_sample(&ui,t+=100000,true,80,440-HOME_PULL_DECIDE_PX);
  assert(ui.edge&&ui.slide_kind==HOME_MOTION_DRAG&&ui.page==SETTINGS);
  home_sample(&ui,t+=100000,true,80,350);
  /* Circular from the first active state, fixed panel center even for an off-center finger. */

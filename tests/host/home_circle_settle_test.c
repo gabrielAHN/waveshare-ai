@@ -35,9 +35,9 @@ static void release_derivative(bool finish, float vf) {
 static void finish(void) {
   reset();
   home_sample(&s, 1000000, true, 184, 440);
-  home_sample(&s, 1010000, true, 184, 428);
+  home_sample(&s, 1010000, true, 184, 440 - HOME_PULL_DECIDE_PX);
   float before = s.blob_f;
-  home_sample(&s, 1020000, true, 184, 416);
+  home_sample(&s, 1020000, true, 184, 428 - HOME_PULL_DECIDE_PX);
   float held = s.blob.w;
   release_derivative(true, (s.blob_f - before) / 10.f);
   assert(s.page == HOME && s.slide_kind == HOME_MOTION_OUT && s.slide_len <= 240.f);
@@ -57,7 +57,7 @@ static void finish(void) {
 static void cancel_upward(void) {
   reset();
   home_sample(&s, 2000000, true, 80, 440);
-  home_sample(&s, 2100000, true, 80, 428);
+  home_sample(&s, 2100000, true, 80, 440 - HOME_PULL_DECIDE_PX);
   home_sample(&s, 2200000, true, 80, 412);
   float held = s.blob.w;
   release_derivative(false, -home_track_speed(&s.track, 1));
@@ -82,7 +82,7 @@ static void cancel_upward(void) {
 static void cancel_downward(void) {
   reset();
   home_sample(&s, 3000000, true, 335, 447);
-  home_sample(&s, 3100000, true, 335, 435);
+  home_sample(&s, 3100000, true, 335, 447 - HOME_PULL_DECIDE_PX);
   home_sample(&s, 3200000, true, 260, 375);
   home_sample(&s, 3280000, true, 180, 419);
   float held = s.blob.w;

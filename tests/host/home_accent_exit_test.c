@@ -51,7 +51,7 @@ static void immediate_flat_accent(void) {
   assert(home_render(&page, outgoing, N));
 
   sample(&s, 10000, true, 150, 440);
-  sample(&s, 10000, true, 150, 428);
+  sample(&s, 10000, true, 150, 440 - HOME_PULL_DECIDE_PX);
   assert(s.edge && s.slide_kind == HOME_MOTION_DRAG && s.page == SETTINGS);
   sample(&s, CATCH_UP, true, 150, 320);
 
@@ -113,7 +113,7 @@ static void render_home_ref(const home_ui *s) {
  * reverses exactly, ignores horizontal motion, and never changes under a stationary hold. */
 static void held_geometry(void) {
   const int ax = 138, ay = 440;
-  const int ys[] = {428, 400, 360, 320, 280, 240, 224};
+  const int ys[] = {ay - HOME_PULL_DECIDE_PX, 400, 360, 320, 280, 240, 224};
   home_ui s = ready(SETTINGS);
   sample(&s, 10000, true, ax, ay);
   float prev_w = 0.f, prev_h = 0.f, prev_area = 0.f;
@@ -205,7 +205,7 @@ static void release_settles(void) {
   home_ui flick = ready(HELPER);
   assert(home_render(&flick,outgoing,N));
   sample(&flick, 10000, true, ax, ay);
-  sample(&flick, 10000, true, ax, ay - 12);
+  sample(&flick, 10000, true, ax, ay - HOME_PULL_DECIDE_PX);
   sample(&flick, 10000, true, ax, ay - 24);
   home_blob held = flick.blob;
   home_snapshot snap;
@@ -241,7 +241,7 @@ static void release_settles(void) {
   home_ui cancel = ready(SETTINGS);
   assert(home_render(&cancel, outgoing, N));
   sample(&cancel, 10000, true, ax, ay);
-  sample(&cancel, 100000, true, ax, ay - 12);
+  sample(&cancel, 100000, true, ax, ay - HOME_PULL_DECIDE_PX);
   sample(&cancel, 100000, true, ax, ay - 20);
   held = cancel.blob;
   sample(&cancel, 10000, false, 0, 0);

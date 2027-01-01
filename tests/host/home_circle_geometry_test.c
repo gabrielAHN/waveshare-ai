@@ -32,7 +32,7 @@ static void circle(home_blob b) {
 static void first_active(void) {
   reset();
   touch(1000000, true, 32, 447);
-  touch(1100000, true, 32, 435);
+  touch(1100000, true, 32, 447 - HOME_PULL_DECIDE_PX);
   assert(s.edge && s.slide_kind == HOME_MOTION_DRAG && s.page == SETTINGS);
   circle(s.blob);
   assert(s.blob.w <= 2.f);
@@ -42,7 +42,7 @@ static void first_active(void) {
 static void held_reverse(void) {
   reset();
   touch(2000000, true, 40, 440);
-  touch(2100000, true, 40, 428);
+  touch(2100000, true, 40, 440 - HOME_PULL_DECIDE_PX);
   home_blob at_start = s.blob;
   touch(2200000, true, 300, 360);
   home_blob forward = s.blob;
@@ -62,7 +62,7 @@ static void held_reverse(void) {
 static void corner_cover(void) {
   reset();
   touch(3000000, true, 335, 447);
-  touch(3100000, true, 335, 435);
+  touch(3100000, true, 335, 447 - HOME_PULL_DECIDE_PX);
   touch(3200000, true, 10, HOME_PULL_CENTER_Y);
   touch(3500000, true, 10, HOME_PULL_CENTER_Y);   /* the circle is where the finger is */
   circle(s.blob);

@@ -834,20 +834,20 @@ static inline void home_open_settings(home_ui*s){
  * Every position is a function of the time since its slide started, never a per-sample step: a slow
  * poll or a dropped frame changes how often things are drawn, not where they are.
  * The swipe back to Home: on any page but Home, from the lowest quarter of the screen (y >= HOME_PULL_ZONE_Y) to its
- * middle. A finger that goes a little way up (home_pull_need), more up than sideways (up > 1.5|dx|), is that swipe.
+ * middle. A finger that goes HOME_PULL_DECIDE_PX up, more up than sideways (up > 1.5|dx|), is that swipe.
  * The page has the finger from its first moment, so the mic answers at once; the swipe takes it off the page again and
  * the page does nothing with it. What the page has really begun with it stays the page's (home_pull_need): a recording,
- * a finger that plays with the water, scrolls a long menu or went down first. The very bottom edge (y >= HOME_PULL_EDGE_Y) lies under every
- * control: from there it is this swipe however long the finger rested or wandered first.
+ * a finger that plays with the water, scrolls a long menu or went down first. The very bottom edge (y >=
+ * HOME_PULL_EDGE_Y) lies under every control: from there it is this swipe however long the finger rested or wandered.
  * Meanwhile a circle in the middle of the panel opens on the real Home, a thin line of the theme's colour round it
  * (home_blob_pull, home_render.h home_reveal_draw). It is as far as the finger is, but takes HOME_REVEAL_MS at least for
  * the whole way: a flick is over in 0.1 s and the panel shows only three pictures in that time.
  * Let go past HOME_PULL_GO of the way, or quickly upward: Home, and the circle goes on from where it is to the corners
- * (HOME_EXIT_FINISH_MS). Else it closes and the page is back (HOME_SPRING_MS). */
+ * (HOME_EXIT_FINISH_MS). Else, or quickly on the way down again, it closes and the page is back (HOME_SPRING_MS). */
 #define HOME_PULL_ZONE_Y 336
 #define HOME_PULL_EDGE_Y 420
 #define HOME_PULL_CENTER_Y 224
-#define HOME_PULL_DECIDE_PX 12     /* = HELPER_ARM_SLOP: a resting thumb trembles less */
+#define HOME_PULL_DECIDE_PX (SETTINGS_CANCEL_PX+1)   /* further than a tap may roll, or a thumb that settles on the mic */
 #define HOME_PULL_WATER_US 300000  /* Sparkles: a finger this long on the water plays with it */
 #define HOME_PULL_GO .6f           /* the circle is as wide as the panel then */
 #define HOME_PULL_FLICK_SPEED .5f  /* px/ms over HOME_SPEED_US, ... */
@@ -1012,51 +1012,27 @@ static inline home_blob home_blob_finish(const home_ui*s,float t){
  }
  return b;
 }
-/* The Hermite-to-endpoint curve in its equivalent convex cubic-Bezier form. With bounded control
- * points this evaluation also avoids a tiny negative radius from cancellation near u=1. */
-static inline float home_blob_settle(float from,float velocity,float target,float len,float u){
- if(u<=0.f)return from;
- if(u>=1.f)return target;
- if(from==target&&velocity==0.f)return target;
- float one=1.f-u,p1=from+velocity*len/3.f;
- return one*one*one*from+3.f*one*one*u*p1+u*u*(3.f*one+u)*target;
+/* The speed of the circle's diameter at the release, px per ms. */
+static inline float home_blob_speed(const home_ui*s){
+ const float dt=.25f;
+ return (home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,0.f).w
+  -home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,0.f).w)*.5f/dt;
 }
-/* Let go too early: the circle closes, from where it was and at its speed, and is gone only at the very end. */
+/* Let go too early: the circle closes, on from its size and its speed (the cubic Bezier from, next, 0, 0), and is gone
+ * only at the very end. One that was still growing grows on a little first. */
 static inline home_blob home_blob_back(const home_ui*s,float t){
- float len=s->slide_len,u=len>0.f?t/len:1.f;
- if(u<0)u=0;
- if(u>1)u=1;
- const float dt=.25f;
- home_blob target=home_blob_pull(s->blob_ax,s->blob_ay,(float)HOME_PULL_DECIDE_PX,0.f);
- home_blob before=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,0.f);
- home_blob after=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,0.f);
- home_blob out;
-#define HOME_BACK_FIELD(field) out.field=home_blob_settle(s->blob_from.field,(after.field-before.field)*.5f/dt,target.field,len,u)
- HOME_BACK_FIELD(cx);HOME_BACK_FIELD(cy);HOME_BACK_FIELD(w);HOME_BACK_FIELD(h);HOME_BACK_FIELD(n);HOME_BACK_FIELD(alpha);
-#undef HOME_BACK_FIELD
- return out;
+ const float len=s->slide_len,from=s->blob_from.w,next=from+home_blob_speed(s)*len/3.f;
+ float u=len>0.f?t/len:1.f;
+ if(u<0.f)u=0.f;
+ home_blob b=s->blob_from;
+ b.w=b.h=u>=1.f?0.f:(1.f-u)*(1.f-u)*((1.f-u)*from+3.f*u*next);
+ b.alpha=b.w/HOME_REVEAL_DIAMETER;
+ return b;
 }
-/* A Hermite field is the cubic Bezier [from, from + velocity*len/3, target, target]. Shorten only
- * the time interval when that velocity control point would cross the target or a physical field
- * bound. The measured release tangent is unchanged; the endpoint remains exact with zero tangent. */
+/* How long it closes: less when it is small and closing fast already, so that it never turns back. */
 static inline float home_blob_back_len(const home_ui*s,float len){
- const float dt=.25f;
- home_blob target=home_blob_pull(s->blob_ax,s->blob_ay,(float)HOME_PULL_DECIDE_PX,0.f);
- home_blob before=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,0.f);
- home_blob after=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,0.f);
-#define HOME_BACK_LIMIT(field,low,high) do { \
-  float v=(after.field-before.field)*.5f/dt; \
-  if(fabsf(v)>1e-6f){ \
-   float delta=target.field-s->blob_from.field; \
-   float room=v*delta>0.f?fabsf(delta):(v>0.f?(high)-s->blob_from.field:s->blob_from.field-(low)); \
-   if(room>0.f){float safe=2.9f*room/fabsf(v);if(safe<len)len=safe;} \
-  } \
- } while(0)
- HOME_BACK_LIMIT(cx,0.f,368.f);HOME_BACK_LIMIT(cy,0.f,448.f);
- HOME_BACK_LIMIT(w,0.f,HOME_REVEAL_DIAMETER);HOME_BACK_LIMIT(h,0.f,HOME_REVEAL_DIAMETER);
- HOME_BACK_LIMIT(alpha,0.f,1.f);
-#undef HOME_BACK_LIMIT
- return len;
+ const float v=-home_blob_speed(s),safe=v>1e-6f?2.9f*s->blob_from.w/v:len;
+ return safe<len?safe:len;
 }
 static inline void home_pull_end(home_ui*s,int64_t now){
  if(s->slide_kind==HOME_MOTION_OUT||s->slide_kind==HOME_MOTION_BACK){
@@ -1083,16 +1059,15 @@ static inline void home_slide_tick(home_ui*s,int64_t now){
 static inline bool home_motion_moving(const home_ui*s){
  return (s->page==HOME&&(s->home_slide_from||s->land_us))||(home_slide_valid(s)&&s->slide_kind!=HOME_MOTION_DRAG);
 }
-/* How far up a finger must go to be the swipe. Above the bottom edge: further than a tap may roll. What the page has
- * really begun with it: a finger that plays with the water or scrolls a long menu stays there, and a recording ends only
- * for a quick swipe from the bottom edge, longer than the flick of a thumb that leaves the mic. */
+/* How far up a finger must go to be the swipe (448: it never is). What the page has really begun with it stays there: a
+ * finger that plays with the water or scrolls a long menu, and a recording, which ends only for a quick swipe from the
+ * bottom edge, longer than the flick of a thumb that leaves the mic. */
 static inline int home_pull_need(const home_ui*s,int64_t now){
  const bool edge=s->start_y>=HOME_PULL_EDGE_Y;
  if(s->page==HELPER&&s->helper.press_us>=s->start_us)
   return edge&&-home_track_speed(&s->track,1)>=HOME_PULL_FLICK_SPEED?HOME_PULL_STROKE_PX:448;
- if(edge)return HOME_PULL_DECIDE_PX;
- if(home_menu_scrolls(s))return 448;
- return s->page==SPARKLES&&now-s->start_us>HOME_PULL_WATER_US?448:SETTINGS_CANCEL_PX+1;
+ const bool kept=!edge&&(home_menu_scrolls(s)||(s->page==SPARKLES&&now-s->start_us>HOME_PULL_WATER_US));
+ return kept?448:HOME_PULL_DECIDE_PX;
 }
 /* Every sample of a touch that can still become the swipe: once it does, it is not the page's any more (edge), and the
  * circle starts (a new motion id: new pictures of the page and of Home, home_render.h home_compose). */

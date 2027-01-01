@@ -35,8 +35,8 @@ static home_ui released(int ax, int ay, int y1, int y2, int64_t dt1, int64_t dt2
 static void classification_and_invisible_tangents(void) {
   const float tol[6] = {.02f, .02f, .02f, .02f, .002f, .0002f};
   for (int ax = 24; ax <= 344; ax += 80) for (int ay = 420; ay <= 447; ay += 9) {
-    home_blob start = home_blob_pull(ax, ay, 12.f, 0.f);
-    home_blob classified = home_blob_pull(ax, ay, 12.01f, 0.f);
+    home_blob start = home_blob_pull(ax, ay, (float)HOME_PULL_DECIDE_PX, 0.f);
+    home_blob classified = home_blob_pull(ax, ay, (float)HOME_PULL_DECIDE_PX + .01f, 0.f);
     home_blob near_cover = home_blob_pull(ax, ay, (float)(ay - HOME_PULL_CENTER_Y) - .01f, 0.f);
     home_blob cover = home_blob_pull(ax, ay, (float)(ay - HOME_PULL_CENTER_Y), 0.f);
     zero_tangent(start, classified, .01f, tol);
@@ -51,9 +51,9 @@ static void classification_and_invisible_tangents(void) {
 static void reversible_dense_geometry(void) {
   for (int ax = 40; ax <= 328; ax += 72) for (int ay = 420; ay <= 447; ay += 9) {
     float end = (float)(ay - HOME_PULL_CENTER_Y);
-    home_blob previous = home_blob_pull(ax, ay, 12.f, 0.f);
+    home_blob previous = home_blob_pull(ax, ay, (float)HOME_PULL_DECIDE_PX, 0.f);
     for (int i = 1; i <= 512; i++) {
-      float f = 12.f + (end - 12.f) * i / 512.f;
+      float f = HOME_PULL_DECIDE_PX + (end - HOME_PULL_DECIDE_PX) * i / 512.f;
       float dx = 18.f * sinf((float)i * .03125f);
       home_blob now = home_blob_pull(ax, ay, f, dx);
       bounded(now);
@@ -64,14 +64,14 @@ static void reversible_dense_geometry(void) {
       previous = now;
     }
     for (int i = 512; i >= 0; i--) {
-      float f = 12.f + (end - 12.f) * i / 512.f;
+      float f = HOME_PULL_DECIDE_PX + (end - HOME_PULL_DECIDE_PX) * i / 512.f;
       bounded(home_blob_pull(ax, ay, f, 0.f));
     }
   }
 }
 
 static void actual_late_cancel(void) {
-  home_ui s = released(80, 440, 428, 412, 100000, 100000);
+  home_ui s = released(80, 440, 440 - HOME_PULL_DECIDE_PX, 412, 100000, 100000);
   assert(s.page == SETTINGS && s.slide_kind == HOME_MOTION_BACK && s.slide_len <= 220.f);
   const float dt = .1f;
   home_blob held = s.blob;
@@ -88,7 +88,7 @@ static void actual_late_cancel(void) {
   for (int i = 0; i < 32; i++) {
     float m = (lo + hi) * .5f, u = m / s.slide_len;
     float f = home_settle_at(s.blob_f0, s.blob_vf * s.slide_len, u);
-    if (f > 12.f) lo = m; else hi = m;
+    if (f > (float)HOME_PULL_DECIDE_PX) lo = m; else hi = m;
   }
   float join = (lo + hi) * .5f;
   home_blob a = home_blob_back(&s, join - dt), b = home_blob_back(&s, join);
@@ -131,7 +131,7 @@ static void starts_speeds_and_release_controls(void) {
   const int starts[][2] = {{32,420},{80,430},{184,440},{288,447},{336,425}};
   for (size_t i = 0; i < sizeof starts / sizeof starts[0]; i++) {
     int x = starts[i][0], y = starts[i][1];
-    home_ui slow = released(x, y, y - 12, y - 28, 100000, 100000);
+    home_ui slow = released(x, y, y - HOME_PULL_DECIDE_PX, y - 28, 100000, 100000);
     assert(slow.page == SETTINGS && slow.slide_kind == HOME_MOTION_BACK);
     home_blob target = home_blob_pull(x, y, (float)HOME_PULL_DECIDE_PX, 0.f);
     float previous[6]; bool returning[6] = {0};
@@ -150,12 +150,12 @@ static void starts_speeds_and_release_controls(void) {
     }
     home_blob restored = home_blob_back(&slow, slow.slide_len);
     assert(!memcmp(&restored, &target, sizeof target));
-    home_ui full = released(x, y, y - 12, y - 12, 100000, 100000);
+    home_ui full = released(x, y, y - HOME_PULL_DECIDE_PX, y - HOME_PULL_DECIDE_PX, 100000, 100000);
     assert(full.page == SETTINGS && full.slide_kind == HOME_MOTION_NONE && full.note.anim_ms == 0);
 
     home_ui fast = {0}; fast.page = SETTINGS; fast.settings_tab = SETTINGS_SOUND;
     home_sample(&fast, 2000000, true, x, y);
-    home_sample(&fast, 2010000, true, x, y - 12);
+    home_sample(&fast, 2010000, true, x, y - HOME_PULL_DECIDE_PX);
     home_sample(&fast, 2040000, true, x, y - 36);
     assert(fast.page == SETTINGS && fast.slide_kind == HOME_MOTION_DRAG);
     home_sample(&fast, 2050000, false, 0, 0);
@@ -191,7 +191,7 @@ static void reversed_release_bounds_and_continuity(void) {
         memset(&s, 0, sizeof s);
         s.page = SETTINGS; s.settings_tab = SETTINGS_SOUND;
         home_sample(&s, 1000000, true, x, y);
-        home_sample(&s, 1100000, true, x, y - 12);
+        home_sample(&s, 1100000, true, x, y - HOME_PULL_DECIDE_PX);
         home_sample(&s, 1200000, true, x + hx / 2, y - 72);
         home_sample(&s, 1280000, true, last_x, y - reverse_y[k]);
         assert(s.page == SETTINGS && s.slide_kind == HOME_MOTION_DRAG);

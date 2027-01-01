@@ -17,7 +17,7 @@ int main(void){
  ui.page=SETTINGS;ui.settings_tab=SETTINGS_SOUND;ui.tile=home_tile_index(SETTINGS);
  int64_t t=1000000;
  home_sample(&ui,t,true,184,440);
- home_sample(&ui,t+=10000,true,184,428);
+ home_sample(&ui,t+=10000,true,184,440-HOME_PULL_DECIDE_PX);
  assert(ui.edge && ui.slide_kind==HOME_MOTION_DRAG && ui.page==SETTINGS);
  for(int y=416;y>=224;y-=12)home_sample(&ui,t+=10000,true,184,y);
  home_snapshot snap={.home=home};

@@ -154,7 +154,7 @@ static void interrupted_open(void) {
     assert(s.page == HELPER && s.slide_kind == HOME_MOTION_OPEN);
     const uint16_t *last = NULL;
     if (render_open) { at(&s,30000,false,0,0); assert(home_compose(&s,f2,N,&cache,NULL,-1)); last = f2; }
-    at(&s,10000,true,184,440); at(&s,10000,true,184,428); at(&s,10000,true,184,416); at(&s,10000,false,0,0);
+    at(&s,10000,true,184,440); at(&s,10000,true,184,440-HOME_PULL_DECIDE_PX); at(&s,10000,true,184,416); at(&s,10000,false,0,0);
     assert(s.page == HOME && s.slide_kind == HOME_MOTION_OUT && s.note.offset == 24);
     for (int i = 0; i < N; i++) snapbuf[i] = (uint16_t)(0xA55Au ^ i);
     cache.motion = s.motion_id; cache.page = s.slide_page; cache.valid = false; cache.home_valid = false;

@@ -120,15 +120,16 @@ Persisted `pair` record (`PAR1`) stores state, bridge base/name and certificate 
 | `paired` (3) | reserved record state; UI authorization is resolved from phone status |
 
 Home tiles are ON, LOADING or OFF, with a reason instead of a speculative failure while checks
-are pending. The way back to Home, on every page, is a swipe **from the lowest quarter of the screen**
-(`y >= 336`) **to its middle**. The page has the finger from its first moment, so the mic answers at once; after
-12 px up (15 from above the bottom edge) it is the swipe's, and the page does nothing with it. What the page has really begun stays the page's
-(a recording, a finger that plays with the water or scrolls a menu longer than the screen); from the very bottom
-edge (`y >= 420`) a finger can rest as long as it likes and then swipe. Meanwhile a circle in the middle of the panel opens on the actual Home frame,
-with a thin soft line of the theme's colour at its edge and the page outside. It is as far as the finger is, but takes at least
-**260 ms** for the whole way: a flick lasts a tenth of a second, which is three frames. Let go past six tenths of
-the way, or quickly (**0.5 px/ms** after **24 px**; 56 px from above the bottom edge), it is Home and the circle
-opens the rest of the way within **240 ms**; otherwise it closes within **220 ms** and the page is back.
+are pending. The way back to Home, on every page, is a swipe **from the lowest quarter of the screen** (`y >= 336`) **to its
+middle**. The page has the finger from its first moment, so the mic answers at once; after 15 px up, more than a tap
+may roll, it is the swipe's, and the page does nothing with it. What the page has really begun stays the page's (a
+recording, a finger that plays with the water or scrolls a menu longer than the screen); from the very bottom edge
+(`y >= 420`) a finger can rest as long as it likes and then swipe. Meanwhile a circle in the middle of the panel opens
+on the actual Home frame, with a thin soft line of the theme's colour at its edge and the page outside. It is as far as
+the finger is, but takes at least **260 ms** for the whole way: a flick lasts a tenth of a second, which is three
+frames. Let go past six tenths of the way, or quickly (**0.5 px/ms** after **24 px**; 56 px from above the bottom
+edge), it is Home and the circle opens the rest of the way within **240 ms**; otherwise, and for a finger that is
+quickly on its way down again, it closes within **220 ms** and the page is back.
 Tile OPEN keeps its existing slide. The presenter, outgoing snapshot and Home cache retain single-owner safety.
 
 NVS `home_wifi` stores Wi-Fi copy-on-write slots (`station`, `station2`, `wifi_slot`), `hotspot`,
