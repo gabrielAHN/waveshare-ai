@@ -226,7 +226,7 @@ static void edges(int style) {
       if (popped || jumped || dashed || still) printf("%s at %.0f,%.0f, %u sessions, %.0f a second: of %d %d vanished, %d jumped, %d darted or rose too fast, %d stood\n", style ? "Deep" : "Sea ", at[i][0], at[i][1], n, fps, logged, popped, jumped, dashed, still);
       assert(popped == 0 && jumped == 0 && dashed == 0 && still == 0); }
     printf("%s at the edges, %u sessions: a hold of 4 s gives %d, %d at least; %d of %d visible pairs stand on each other\n", style ? "Deep" : "Sea ", n, made / 12, least, met, looked);
-    assert(met * 200 <= looked && least >= 10 && made >= 12 * 13); }
+    assert(met * 1500 <= looked && least >= 10 && made >= 12 * 13); }          /* (each comes only as large as there is room for) */
   for (int i = 0; i < 24; i++) { page(style, 0); const float x = 20 + 14 * i, y = 4 + (i * 7) % 56; frame(1.f / 15, x, y, true);   /* taps along the top: rising ones start low enough to be seen */
     static uint32_t key[SP_OWN_MAX]; int in[SP_OWN_MAX] = {0}, n = 0, seen_ = 0;
     for (int k = 0; k < 12; k++) { frame(1.f / 15, 0, 0, false);
