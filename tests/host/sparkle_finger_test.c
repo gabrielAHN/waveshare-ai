@@ -304,6 +304,27 @@ static void wedged(void) {
   assert(sp_own_n == 0);                                                            /* in a second, not at the end of its life, and by fading */
 }
 
+/* One that rises is away only once it was out of sight in the picture: at ten pictures a second a push takes a small one over the
+ * top within one of them, from half in sight. */
+static void over_the_top(void) {
+  for (int i = 0; i < 60; i++) { const float fps = (float[]){10, 15, 24}[i % 3], r = 5 + i / 3 % 4, y = 2.f * (i / 12) - 2;
+    page(SP_DEEP, 0); sp_owns[0] = (sp_own){.x = 184, .y = y, .px = 184, .py = y, .r = r, .full = r, .age = .6f, .vy = -70, .k = 8}; sp_own_n = 1; sp_own_time = s.time;
+    draw(); assert(logged == 1); rest(1, fps); assert(sp_own_n == 0 && popped == 0); }
+}
+/* On a full list the one least to be seen gives up its place: neither the oldest, nor one that has only just come. */
+static void full_list(void) {
+  page(SP_DEEP, 0); for (unsigned i = 0; i < SP_OWN_MAX; i++) sp_owns[i] = (sp_own){.x = 30 + 44 * (i % 8), .y = 60 + 80 * (i / 8), .r = 6, .full = 6, .age = 2.5f - .05f * i, .k = (i + 1) << 3};
+  sp_owns[25].gone = .6f; sp_owns[35].age = .05f; sp_own_n = SP_OWN_MAX; const uint32_t out = sp_owns[25].k;
+  sp_own_add(184, 224, 0, 6, 0, 0, 12345); int kept = 0;
+  for (unsigned i = 0; i < sp_own_n; i++) { assert(sp_owns[i].k != out); kept += sp_owns[i].k <= SP_OWN_MAX << 3; }
+  assert(sp_own_n == SP_OWN_MAX && kept == SP_OWN_MAX - 1); sp_own_n = 0;
+}
+/* About a third small, half medium, the rest large (the holds above are too few to tell a third from a half). */
+static void shares(void) {
+  int k[3] = {0}; for (uint32_t i = 0; i < 6000; i++) { const float r = sp_own_pick(sp_hash(i * 977u + 3)); assert(r >= 5 && r <= 28); k[r < 9 ? 0 : r < 17 ? 1 : 2]++; }
+  printf("sizes as they are drawn by lot: small %d%%, medium %d%%, large %d%%\n", k[0] / 60, k[1] / 60, k[2] / 60); assert(k[0] > 6000 * .29f && k[0] < 6000 * .39f && k[2] > 6000 * .11f && k[2] < 6000 * .21f);
+}
+
 /* Two presses between two frames are two taps; a page that was away forgets all but a finger that is still down, and that
  * one goes on with the stream and does not start over; a clock that is set back changes nothing. */
 static void moments(int style) {
@@ -491,7 +512,7 @@ static void looks(void) {
 
 int main(void) {
   for (int style = 0; style < SP_STYLES; style++) { soon(style); tap(style); holds(style); drag(style); budget(style); edges(style); quick(style); crowded(style); pressed(style); switched(style); moments(style); on_a_session(style); }
-  wedged(); outlines(); looks(); softness(); stars(); mostly_glow(); no_kite();
+  wedged(); over_the_top(); full_list(); shares(); outlines(); looks(); softness(); stars(); mostly_glow(); no_kite();
   puts("sparkle_finger: several at once, of all sizes and shapes, moving, within the old cost, in both styles: PASS");
   return 0;
 }
