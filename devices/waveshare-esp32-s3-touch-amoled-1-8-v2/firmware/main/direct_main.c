@@ -335,7 +335,7 @@ static void owner(void *arg){
   xSemaphoreTake(present_idle,portMAX_DELAY);
   PHASE(owner_phase,PH_HANDOFF);
   const uint16_t*handoff=shadow;xQueueSend(present_queue,&handoff,portMAX_DELAY);back^=1;
-  last_frame=shadow;last_page=home_layer_rest(&screen)&&!screen.power.countdown?(int)screen.page:-1;
+  last_frame=shadow;last_page=home_frame_page(&screen);
   int64_t stamp=esp_timer_get_time(),transfer_us=__atomic_load_n(&present_last_us,__ATOMIC_RELAXED);++presents;painted=screen;has_painted=true;
   if(screen.page==HELPER){xSemaphoreTake(input_lock,portMAX_DELAY);helper_measured(&ui.helper,&screen.helper,helper_scroll_extent);xSemaphoreGive(input_lock);}
   render_sum+=render_end-start;transfer_sum+=transfer_us;
@@ -369,7 +369,7 @@ static void owner(void *arg){
    painted_settings=key;
   }else painted_settings=0;
   /* Motion timing: one HOME_MOTION line after each motion of the page layer (the Home pull's drag, drop or
-   * spring back; a tile opening) and after each swipe between the Home tiles. Not a row per frame: writing one
+   * spring back; a tile opening; a Settings level sliding) and after each swipe between the Home tiles. Not a row per frame: writing one
    * took several ms of every moving frame. blob in DIRECT_TIMING = the pull's motion kind: 1 held, 2 spring back,
    * 3 drop; 0 otherwise. */
   bool layer_moving=!home_layer_rest(&screen);

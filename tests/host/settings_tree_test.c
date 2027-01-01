@@ -26,6 +26,19 @@ static uint16_t px[SPARKLES_PIXELS], want_a[SPARKLES_PIXELS], want_b[SPARKLES_PI
 static uint16_t snap_px[SPARKLES_PIXELS], snap_home[SPARKLES_PIXELS];
 static int64_t t = 100LL * 1000 * 1000;
 
+/* One round of the display task (direct_main.c): two frames in turn, and each handed on with the page it is a plain picture of. */
+static uint16_t shadows[2][SPARKLES_PIXELS];
+static struct { home_snapshot snap; const uint16_t *last; int last_page, back; } task_;
+static void task_new(void) { memset(&task_, 0, sizeof task_); task_.snap.px = snap_px; task_.snap.home = snap_home; task_.snap.page = task_.last_page = -1; }
+static const uint16_t *task_frame(home_ui *s) {
+  uint16_t *f = shadows[task_.back];
+  s->live_now_us = t;
+  if (!home_compose(s, f, SPARKLES_PIXELS, &task_.snap, task_.last, task_.last_page)) fails++;
+  task_.back ^= 1; task_.last = f; task_.last_page = home_frame_page(s);
+  return f;
+}
+static int differ(const uint16_t *a, const uint16_t *b) { int n = 0; for (int i = 0; i < SPARKLES_PIXELS; i++) n += a[i] != b[i]; return n; }
+
 __attribute__((unused)) static void sync(home_ui *s) { s->input.stamp_us = s->live_now_us = t; }
 static void idle(home_ui *s, int ms) {  /* the poller's samples with no finger: 10 ms apart */
   for (int k = 0; k < ms / 10; k++) { t += 10000; home_sample(s, t, false, 0, 0); s->live_now_us = t; }
@@ -476,22 +489,22 @@ int main(void) {
     tap_back_button(&s); idle(&s, 30);
     CHECK(s.settings_tab == SETTINGS_DEVICE && home_settings_slide_x(&s) < 0, "back by button: the parent comes in from the left");
     idle(&s, 300);
-    /* the finger: 1:1 from the first 12 px, the parent beside it on the side it comes from */
+    /* the finger: 1:1 once it is no tap any more (14 px), the parent beside it on the side it comes from */
     home_ui f = board(); f.settings_tab = SETTINGS_BATTERY; idle(&f, 20);
     for (int k = 0; k <= 10; k++) { t += 10000; home_sample(&f, t, true, 300 - 10 * k, 200); }
-    CHECK(home_settings_slide_x(&f) == -88 && f.settings_tab == SETTINGS_BATTERY, "100 px to the left: the page at -88, the level not changed yet");
+    CHECK(home_settings_slide_x(&f) == -86 && f.settings_tab == SETTINGS_BATTERY, "100 px to the left: the page at -86, the level not changed yet");
     home_compose(&f, px, SPARKLES_PIXELS, &snap, NULL, -1);
     home_ui fc = f; home_settings_slide_end(&fc); home_render(&fc, want_a, SPARKLES_PIXELS);
     home_ui fp = fc; fp.settings_tab = SETTINGS_DEVICE; home_render(&fp, want_b, SPARKLES_PIXELS);
     bad = 0;
     for (int y = 0; y < 448; y++)
       for (int c = 0; c < 368; c++) {
-        uint16_t want = c < 280 ? want_a[y * 368 + c + 88] : want_b[y * 368 + c - 280];
+        uint16_t want = c < 282 ? want_a[y * 368 + c + 86] : want_b[y * 368 + c - 282];
         bad += px[y * 368 + c] != want;
       }
     CHECK(bad == 0, "the page follows the finger, its parent comes in on the right");
     for (int k = 0; k <= 4; k++) { t += 10000; home_sample(&f, t, true, 200 + 5 * k, 200); }
-    CHECK(home_settings_slide_x(&f) == -68, "back toward the start, still 1:1");
+    CHECK(home_settings_slide_x(&f) == -66, "back toward the start, still 1:1");
     t += 10000; home_sample(&f, t, false, 0, 0);
     CHECK(f.settings_tab == SETTINGS_DEVICE, "released: the level changes at the release");
     idle(&f, 230);
@@ -518,6 +531,46 @@ int main(void) {
     CHECK(!memcmp(px, want_a, sizeof px), "no buffers: the plain page");
     home_settings_slides(true);
   }
+  /* ---- 9b. The circle of the swipe Home never shows a page half way through its slide ---- */
+  {
+    home_settings_slides(true);
+    /* sideways first, so the page follows, then up: the circle opens over the plain page */
+    for (int way = -1; way <= 1; way += 2) {
+      task_new();
+      home_ui s = board(); s.settings_tab = SETTINGS_BATTERY; idle(&s, 20);
+      memcpy(want_a, task_frame(&s), sizeof want_a);
+      for (int k = 0; k <= 3; k++) { t += 10000; home_sample(&s, t, true, 184 + way * 10 * k, 380); task_frame(&s); }
+      CHECK(home_settings_slide_x(&s) != 0 && task_.last_page == -1, "a picture of two pages side by side is no picture of the page");
+      for (int k = 1; k <= 14; k++) { t += 10000; home_sample(&s, t, true, 184 + way * 30, 380 - 12 * k); task_frame(&s); }
+      CHECK(home_blob_shown(&s) && !differ(snap_px, want_a), "sideways, then up: the circle opens over the plain page");
+      t += 10000; home_sample(&s, t, false, 0, 0);
+    }
+    /* Back, and at once the swipe up: over the plain menu, however far the slide was */
+    for (int wait = 10; wait <= 210; wait += 40) {
+      task_new();
+      home_ui s = board(); s.settings_tab = SETTINGS_BATTERY; idle(&s, 20); task_frame(&s);
+      tap_back_button(&s); task_frame(&s);
+      for (int k = 0; k < wait / 10; k++) { idle(&s, 10); task_frame(&s); }
+      home_ui plain = s; home_settings_slide_end(&plain); home_render(&plain, want_a, SPARKLES_PIXELS);
+      for (int k = 0; k <= 12; k++) { t += 10000; home_sample(&s, t, true, 184, 400 - 14 * k); if (home_blob_shown(&s)) task_frame(&s); }   /* (still busy with the slide before) */
+      CHECK(home_blob_shown(&s) && !differ(snap_px, want_a), "Back, then up at once: the circle opens over the plain menu");
+      t += 10000; home_sample(&s, t, false, 0, 0);
+    }
+  }
+  /* ---- 9c. A touch is a tap or it moves the page, never both ---- */
+  for (int way = -1; way <= 1; way += 2)
+    for (int roll = 0; roll <= 20; roll++) {
+      home_ui s = board(); s.settings_tab = SETTINGS_DISPLAY; idle(&s, 20);
+      const settings_buttons b = home_settings_buttons(&s, t); const int k = home_settings_find(&b, SA_THEME);
+      const int x = b.t[k].x + b.t[k].w / 2, y = b.t[k].y + b.t[k].h / 2, was = s.theme_mode;
+      t += 10000; home_sample(&s, t, true, x, y);
+      t += 30000; home_sample(&s, t, true, x + way * roll, y);
+      const bool moved = home_settings_slide_x(&s) != 0;
+      t += 30000; home_sample(&s, t, true, x + way * roll, y);
+      t += 10000; home_sample(&s, t, false, 0, 0);
+      const bool pressed = s.theme_mode != was;
+      CHECK(moved == (roll > 14) && pressed == !moved, "up to 14 px a tap and the page stands, from 15 px on the page moves and nothing is pressed");
+    }
   /* ---- 10. The '<' and the title ---- */
   {
     home_ui s = board(); s.settings_tab = SETTINGS_DEVICE;

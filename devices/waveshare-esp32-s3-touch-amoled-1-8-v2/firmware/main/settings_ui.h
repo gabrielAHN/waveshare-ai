@@ -39,7 +39,7 @@
 #define SETTINGS_SWIPE_PX 56     /* a sideways swipe this long (and more across than down) goes back one level ... */
 #define SETTINGS_FLICK_PX 24      /* ... or a flick: this long ... */
 #define SETTINGS_FLICK_SPEED .35f /* ... at this speed at the end (px/ms) */
-#define SETTINGS_FOLLOW_PX 12     /* the page follows the finger from this far on */
+#define SETTINGS_FOLLOW_PX SETTINGS_CANCEL_PX   /* the page follows the finger from where a touch is no tap any more: never both */
 #define SETTINGS_SLIDE_MS 220     /* a level slides in over this long (cubic ease-out) */
 #define SETTINGS_CANCEL_PX 14
 #define SET_STRIP_H 68            /* the title strip (y 0..67, full width): a tap there goes back */

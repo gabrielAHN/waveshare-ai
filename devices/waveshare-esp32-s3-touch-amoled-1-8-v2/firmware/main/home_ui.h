@@ -1120,8 +1120,10 @@ static inline bool home_blob_shown(const home_ui*s){
  int k=s->slide_kind;
  return home_slide_valid(s)&&(k==HOME_MOTION_DRAG||k==HOME_MOTION_BACK||k==HOME_MOTION_OUT);
 }
-/* Nothing of the page layer moved: a frame is the plain page (a snapshot source, direct_main.c). */
-static inline bool home_layer_rest(const home_ui*s){return !home_page_offset(s)&&!home_blob_shown(s);}
+/* Nothing of the page layer moves: no page opens, no circle, no Settings level slides. */
+static inline bool home_layer_rest(const home_ui*s){return !home_page_offset(s)&&!home_blob_shown(s)&&!home_settings_slide_x(s);}
+/* The page this frame is a plain picture of, so the circle can take it as it is; -1: it shows more than that. */
+static inline int home_frame_page(const home_ui*s){return home_layer_rest(s)&&!s->power.countdown?(int)s->page:-1;}
 /* The circle for a finger `f` px up from y = ay: closed at HOME_PULL_DECIDE_PX, past every corner when the finger is in
  * the middle of the screen. Only that distance counts, so the same way back gives the same circles. */
 static inline home_blob home_blob_pull(int ax,int ay,float f,float dx){
