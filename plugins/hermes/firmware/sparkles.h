@@ -31,7 +31,7 @@ typedef struct {float time,strength,touch_x,touch_y;
  unsigned rounds;                 /* how many SP_CLOCK_ROUND `time` has been set back by in all (sparkles_rewind) */
  sp_press press[SP_PRESSES];unsigned press_n;int pressed;   /* the newest is press[(press_n-1)%SP_PRESSES] */
 } sparkles_state;
-static inline float sp_clamp(float x,float a,float b){return x<a?a:(x>b?b:x);}
+static inline float sp_clamp(float x,float a,float b){return x>a?(x<b?x:b):a;}   /* (what is no number: a) */
 static inline float sp_smooth(float x){x=sp_clamp(x,0,1);return x*x*(3-2*x);}
 static inline uint32_t sp_hash(uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;return x^(x>>16);}
 static inline float sp_random(uint32_t x){return (sp_hash(x)&65535)*(1.f/65535.f);}

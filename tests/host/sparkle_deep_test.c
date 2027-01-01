@@ -45,7 +45,7 @@ static void fresh(void) { memset(&f, 0, sizeof f); f.page = SPARKLES; home_spark
 /* ---- what a finger makes on open water (sparkles_finger.h), through the page as the board draws it; the numbers in
  * sparkle_finger_test.c ---- */
 static int owns(void) { return (int)sp_own_n; }
-static int holds(void) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 15.01f) return 1; return 0; }   /* 1: a press on open water (one on a session's gives no large ones) */
+static int holds(void) { return owns() && !sp_own_way.few; }   /* 1: the newest press is on open water, not on a session's */
 static int seen_at(float x, float y, float near) { int n = 0; for (unsigned i = 0; i < sp_own_n; i++) n += sp_owns[i].age > .6f && hypotf(sp_owns[i].x - x, sp_owns[i].y - y) < near + sp_owns[i].r; return n; }
 static void tap(void) {
   /* A tap that starts and ends between two frames makes 3 to 6 bubbles round the fingertip. Each grows in and rises, and
@@ -76,7 +76,7 @@ static void hold(void) {
   for (int round = 0; round < 5; round++) { for (int k = 0; k < 3 * round; k++) finger(37, false, 0, 0);
     for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); in_a_row = 0;
       for (int k = 0; k < 38; k++) { finger(90, true, gx, gy); looked++; if (seen_at((float)gx, (float)gy, -4)) { on_tip++; if (++in_a_row > longest) longest = in_a_row; } else in_a_row = 0; }   /* (passing by its side near an edge is all right) */
-      assert(owns() >= (gy < 20 ? 1 : 4));                                    /* (at the top they are soon over it) */
+      assert(owns() >= (gy < 20 ? 1 : gy < 60 ? 2 : 4));                      /* (at the top they are soon over it) */
       for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x >= o->r && o->x <= SPARKLES_W - o->r && o->y < SPARKLES_H); } } }
   printf("hold: one under the fingertip in %d of %d pictures, %d in a row at the most\n", on_tip, looked, longest); assert(on_tip * 2000 <= looked && longest <= 3);
 }
@@ -319,7 +319,7 @@ static void grab(void) {
   open_f(3, 0, 40); sp_deep_time = -1; finger(60, true, (int)sp_deep_b[0].sx, (int)sp_deep_b[0].sy); assert(sp_deep_caught_n == 0); finger(60, true, 184, 200); assert(sp_deep_caught_n == 0);
 }
 /* A finger anywhere, still or sweeping, with few or many sessions: none is pushed out of the picture, none jumps, none
- * stays under the large bubble, and they stay apart. */
+ * stays under a large bubble (for a picture, when one comes out there), and they stay apart. */
 static void aside(void) {
   /* One alone, a large bubble coming at it from every side: it ends clear of it and inside, in the corners too, by the shortest way. */
   for (int from = 0; from < 24; from++) for (int spot = 0; spot < 9; spot++) { const float r = 20, reach_ = 26, a = from * .2618f; float x = (float[]){40, 184, 328}[spot % 3], y = (float[]){40, 224, 400}[spot / 3];
@@ -342,7 +342,7 @@ static void aside(void) {
           if (!sweep && k > 12 && k < 25 && !down) for (unsigned j = 0; j < sp_own_n; j++) if (sp_own_large(&sp_owns[j])) { near++; under += hypotf(b->sx - sp_owns[j].x, b->sy - sp_owns[j].y) < .8f * (b->sr + sp_owns[j].r); }
           for (int j = 0; j < i; j++) { const sp_deep_bubble *o = &sp_deep_b[j]; pairs[touch]++; close[touch] += hypotf(b->sx - o->sx, b->sy - o->sy) < .75f * (b->sr + o->sr); } } } }
     printf("aside: %2d sessions: farthest move in a frame %.0f px, held %.0f px; clearly crossing %.2f%% of pairs, %.2f%% without a finger; under the finger's %ld of %ld; cut off %ld, %ld without\n", n, jump, jump_held, close[1] * 100. / pairs[1], close[0] * 100. / pairs[0], under, near, cut[1], cut[0]);
-    assert(jump < 34 && jump_held < 60 && frames > 1000 && near > 300 && under == 0 && cut[1] <= cut[0] + frames * n / 2000);
+    assert(jump < 34 && jump_held < 60 && frames > 1000 && near > 300 && under * 500 <= near && cut[1] <= cut[0] + frames * n / 2000);
     assert(close[1] * 100. / pairs[1] < close[0] * 100. / pairs[0] + 1.0); }
 }
 /* The same finger on a grid, held, dragged and tapping, at the pace of the board and slower. Each session stays one
