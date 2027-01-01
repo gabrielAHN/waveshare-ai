@@ -90,6 +90,14 @@ static void meanwhile(void) {
 /* It comes while a finger is on the page: what the finger began goes on, for the same bot. */
 static void finger(bool down, int x, int y) { home_sample(&s, t += 10000, down, x, y); }
 static void start(bool chat) { begin("abc"); show('b'); if (chat) talk("two"); idle(300); }
+/* Where the menu has the row of this bot (-1: nowhere). */
+static int row_of(char bot) {
+  char name[8]; snprintf(name, sizeof name, "Bot %c", bot);
+  const settings_buttons b = home_settings_buttons(&s, t);
+  for (int k = 0; k < b.count; k++) if (b.t[k].action == SA_OPEN && !strcmp(b.t[k].label, name)) return b.t[k].y + b.t[k].h / 2;
+  return -1;
+}
+static void menu(void) { begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_MENU; idle(100); s.menu_top = 5; }   /* scrolled to the bots */
 static void under_a_finger(void) {
   for (int chat = 0; chat < 2; chat++) for (int at = 0; at <= 40; at += 8) {   /* a hold */
     start(chat); const int x = chat ? HELPER_CHAT_BOT_X : HELPER_BOT_X, y = chat ? HELPER_CHAT_BOT_Y : HELPER_BOT_Y; int n = 0;
@@ -126,6 +134,37 @@ static void under_a_finger(void) {
     begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_BOT0 + 1; idle(100); finger(true, 184, 440);
     for (int i = 0; i < 25; i++) { finger(true, 184, 440 - i * 10); if (i == at) assert(answer("ac") && s.settings_tab == SETTINGS_MENU); }
     finger(false, 184, 200); idle(1500); assert(s.page == HOME);
+  }
+  for (int left = 0; left < 2; left++) for (int at = 1; at < 20; at += 3) {       /* nor does a swipe go on from the menu to another page */
+    begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_BOT0 + 1; idle(100); finger(true, 184, 200);
+    for (int i = 1; i <= 20; i++) { finger(true, left ? 184 - i * 7 : 184 + i * 7, 200); if (i == at) assert(answer("ac") && s.settings_tab == SETTINGS_MENU); }
+    finger(false, 184, 200); idle(50); assert(s.settings_tab == SETTINGS_MENU);
+  }
+  /* The page that waits for the first list gives way to the menu, and the finger on it is not on the menu. */
+  for (int y = 60; y < 420; y += 12) for (int swipe = 0; swipe < 2; swipe++) {
+    begin("abc"); memset(&s.bots, 0, sizeof s.bots); s.page = SETTINGS; s.settings_tab = SETTINGS_BOTS; idle(100); assert(s.settings_tab == SETTINGS_BOTS);
+    finger(true, 300, y); finger(true, 300, y); assert(answer("abc"));
+    for (int i = 0; i < 20; i++) finger(true, 300 - swipe * i * 7, y);
+    assert(s.settings_tab == SETTINGS_MENU); finger(false, 300, y); idle(50); assert(s.settings_tab == SETTINGS_MENU);
+  }
+  /* A row of the menu opens the page that was under the finger, or none: never the one the new list put there. */
+  static const char *const lists[] = {"cab", "bac", "acb", "ab", "bc", "abd", "dab", "abc"};
+  int opened = 0;
+  for (int l = 0; l < 8; l++) for (char bot = 'a'; bot <= 'c'; bot++) {
+    menu(); const int y = row_of(bot); assert(y > 0 && answer(lists[l])); const bool stays = row_of(bot) == y;
+    menu();
+    finger(true, 184, y); finger(true, 184, y); assert(answer(lists[l])); finger(true, 184, y); finger(false, 184, y); idle(50);
+    if (stays) { assert(home_bot_tab(s.settings_tab) && bots_id(&s.bots, home_bot_of(&s))[4] == bot); opened++; }
+    else assert(s.settings_tab == SETTINGS_MENU);
+  }
+  assert(opened > 6);
+  /* On a bot's page the finger stays on what is that bot's, wherever the bot is in the list now. */
+  for (int k = 0; k < 2; k++) {
+    begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_BOT0 + 1; idle(100);
+    const settings_buttons b = home_settings_buttons(&s, t); const int n = home_settings_find(&b, k ? SA_BOT_THINK : SA_BOT1); assert(n >= 0);
+    const int y = b.t[n].y + b.t[n].h / 2;
+    finger(true, 184, y); finger(true, 184, y); assert(answer("bca")); finger(true, 184, y); finger(false, 184, y); idle(50);
+    assert(s.settings_tab == SETTINGS_BOT0 && (k ? s.bot_pick == ASK_PICK_THINK : bots_shown_mask(&s.bots_off, &s.bots) == 6));
   }
 }
 

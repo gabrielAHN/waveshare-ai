@@ -118,6 +118,7 @@ typedef struct {
  bool auto_scan,auto_qr;       /* once per Settings visit: search for the bridge / open the phone QR */
  settings_page settings_tab;   /* SETTINGS_MENU = the menu (settings_menu.h); reset to it whenever Settings is not on screen */
  bool settings_gesture_cancel;
+ settings_target finger_on;    /* what the finger came down on (SA_NONE: nothing); a tap does that, or nothing */
  unsigned char menu_top,menu_base;  /* the menu's first visible item; menu_base = where the touch in progress began */
  unsigned char bot_pick;       /* a bot's page: which picker is open (ask_controls.h ASK_PICK_*), 0 = the page itself; reset by every other screen */
  bool sound_off,sound_save;    /* completion click preference only; playback is owned elsewhere */
@@ -372,6 +373,8 @@ static inline bots_reason home_bots_signed(const home_ui*s,int64_t now){
  if(!e->available&&now-v->data.received_us<=BOTS_EVIDENCE_US)return BR_UPSTREAM;
  return BR_NONE;
 }
+/* The Settings page under the finger gave way to another one by itself: what the finger was doing there ends (the pull Home goes on). */
+static inline void home_touch_void(home_ui*s){if(s->down&&!s->edge&&!s->pull_wait)s->consumed=true;}
 /* A good answer to /v1/bots. When the list itself is another one, what is kept for each bot goes with it (helper_take_bots), and
  * so does its Settings page. Between commands only: a message that is being spoken or answered stays with the list it began
  * with (false), and the bridge is asked again. */
@@ -387,7 +390,7 @@ static inline bool home_bots_take(home_ui*s,const bots_data*d){
  if(page[0]&&d->count){
   int to=0;while(to<d->count&&strcmp(d->b[to].id,page))to++;
   s->settings_tab=to<d->count?SETTINGS_BOT0+to:SETTINGS_MENU;
-  if(to>=d->count&&s->down&&!s->edge&&!s->pull_wait)s->consumed=true;   /* letting go was meant for the page that is gone, not for the menu (the pull Home goes on) */
+  if(to>=d->count)home_touch_void(s);
  }
  return true;
 }
@@ -1162,6 +1165,21 @@ static inline void home_pull_release(home_ui*s,int64_t now){
  home_slide_begin(s,HOME_MOTION_BACK,now,ms,0);
  s->note.anim_ms=(int)ms;
 }
+/* What is at this point of the Settings page (SA_NONE: nothing). */
+static inline settings_target home_settings_under(const home_ui*s,int x,int y){
+ settings_target none={0};
+ if(!home_settings_page(s))return none;
+ const settings_buttons b=home_settings_buttons(s,s->input.stamp_us);
+ const int hit=home_settings_hit(&b,x,y);
+ return hit<0?none:b.t[hit];
+}
+/* The page can change under a resting finger (a bridge is found, the list of bots comes): is it still the same thing? One of a list
+ * (a menu row, a bridge, a choice) goes by its name; the switch of a bot's page is that bot's, wherever it is in the list now. */
+static inline bool home_settings_same(const settings_target*a,const settings_target*b){
+ if(a->action>=SA_BOT0&&a->action<=SA_BOT2)return b->action>=SA_BOT0&&b->action<=SA_BOT2;
+ const bool listed=a->action==SA_OPEN||a->action==SA_PICK0||a->action==SA_PICK1||(a->action>=SA_CELL0&&a->action<=SA_CELL5);
+ return a->action==b->action&&(!listed||!strcmp(a->label,b->label));
+}
 static inline void home_tap(home_ui*s,int x,int y){
  if(s->page==HOME&&set_safe_px(x,y)){
   int t=s->tile<0?0:(s->tile>=HOME_TILES?HOME_TILES-1:s->tile);
@@ -1173,9 +1191,9 @@ static inline void home_tap(home_ui*s,int x,int y){
  }
  if(s->page==SENSORS){s->sensors.refresh=true;return;}  /* tap = read again now */
  if(!home_settings_page(s))return;
- settings_buttons b=home_settings_buttons(s,s->input.stamp_us);
- int hit=home_settings_hit(&b,x,y);
- if(hit>=0)home_settings_do_target(s,&b.t[hit]);
+ const settings_target at=home_settings_under(s,x,y);
+ if(!home_settings_same(&s->finger_on,&at))return;
+ if(at.action!=SA_NONE)home_settings_do_target(s,&at);
  else{phone_view*v=home_tab_phone(s,s->settings_tab);if(v)v->confirm_signout=false;}  /* a tap beside the buttons backs out of the sign-out question */
 }
 static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
@@ -1184,7 +1202,9 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
  if(!home_page_enabled(s->page)){s->page=HOME;s->consumed=s->down;}  /* page of a plugin not in this build */
  if(s->tile>=HOME_TILES)s->tile=HOME_TILES-1;
  home_sparkle_entry(s);  /* a page switch outside this poller (USB) into Sparkles */
+ const settings_page open=s->settings_tab;
  home_settings_tick(s);
+ if(home_settings_page(s)&&s->settings_tab!=open)home_touch_void(s);
  home_page entry=s->page;
  home_slide_tick(s,now);
  home_settle_tick(s,now);
@@ -1206,6 +1226,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   /* Home still settling: the finger catches the strip where it is (a drag, never a tap). */
   if(s->page==HOME&&s->home_slide_from){s->caught=true;s->home_slide_from=0;s->drag_base=home_round(home_unrubber(s->tile,s->drag_offset));}
   s->consumed=home_settings_page(s)&&!s->pull_wait&&!set_safe_px(x,y);s->settings_gesture_cancel=false;s->menu_base=s->menu_top;
+  s->finger_on=home_settings_under(s,x,y);
  }
  /* replay: the waiting samples (all down, the current one last when down) go to the page now. */
  bool replay=s->pull_wait&&home_pull_classify(s,now,down,x,y);

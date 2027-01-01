@@ -28,6 +28,12 @@ int main(void){
  s.pair.step=PV_LIST;
  assert(pair_list_add(&s.pair.list,"Studio host","192.0.2.10",8098,FP1)==1&&pair_list_add(&s.pair.list,"Other","192.0.2.11",8098,FP2)==1);
  tap(&s,180,10);assert(!s.pair.want_scan);
+ /* Found while a finger rests where the first one will be: letting go does not pick it. One that was there is picked, though another was found meanwhile. */
+ {home_ui f=s;f.pair.step=PV_SCANNING;f.pair.list.count=0;int64_t at=f.input.stamp_us+20000;const int y=SET_PICK_A_Y+SET_BTN_H/2;
+  home_sample(&f,at,true,184,y);f.pair.step=PV_LIST;assert(pair_list_add(&f.pair.list,"Studio host","192.0.2.10",8098,FP1)==1);home_sample(&f,at+40000,false,184,y);
+  assert(!f.pair.enroll_requested&&f.pair.step==PV_LIST&&f.settings_tab==SETTINGS_HERMES);at+=200000;
+  home_sample(&f,at,true,184,y);assert(pair_list_add(&f.pair.list,"Other","192.0.2.11",8098,FP2)==1);home_sample(&f,at+40000,false,184,y);
+  assert(f.pair.enroll_requested&&f.pair.want_enroll==0);}
  b=home_settings_buttons(&s,0);assert(b.count==3&&!strcmp(b.t[0].label,"Studio host")&&!strcmp(b.t[1].label,"Other")&&b.t[0].action==SA_PICK0&&b.t[1].action==SA_PICK1&&b.t[2].action==SA_MENU);render_ok(&s);
  tap_action(&s,SA_PICK1);assert(s.pair.enroll_requested&&s.pair.want_enroll==1&&s.pair.step==PV_ENROLLING);
  /* While enrolling, the code is shown big and only Cancel responds. */
