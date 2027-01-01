@@ -31,24 +31,25 @@ static void tiles_need_wifi(void){
  tap_tile(&off,HELPER);
  assert(off.page==SETTINGS&&off.settings_tab==SETTINGS_WIFI&&!off.phone.want_start&&!off.phone.showing);
 }
-/* Settings without Wi-Fi: only the Wi-Fi, Display, Sound, Battery and Bots tabs; the provider (Hermes, Home
- * Assistant) tabs are gone and a stale provider tab / QR request moves to Wi-Fi. */
+/* Settings without Wi-Fi: only the Device pages (Wi-Fi, Display, Sound, Battery), Sparkles and Bots; the provider (Hermes,
+ * Home Assistant) pages and the Accounts sub-menu are gone and a stale provider page / QR request moves to Wi-Fi. */
 static void settings_hide_hermes(void){
  home_ui s=signed_in(false);s.page=SETTINGS;s.settings_tab=SETTINGS_HERMES;s.phone.showing=true;
- assert(home_settings_tabs(&s)==5);
+ assert(!home_settings_tab_reachable(&s,SETTINGS_HERMES)&&!home_settings_tab_reachable(&s,SETTINGS_HOME_ASSISTANT)&&!home_settings_tab_reachable(&s,SETTINGS_ACCOUNTS));
  home_settings_tick(&s);
  assert(s.settings_tab==SETTINGS_WIFI&&!s.phone.showing);
- /* Swiping never reaches a provider tab. */
- for(int k=0;k<5;k++){int next=home_settings_next_tab(&s,-1);assert(next!=SETTINGS_HERMES&&next!=SETTINGS_HOME_ASSISTANT);s.settings_tab=(settings_page)next;}
- assert(s.settings_tab==SETTINGS_BOTS);  /* Display, Sound, Battery, then Bots */
+ /* No menu row leads to a provider page. */
+ for(int m=SETTINGS_MENU;m<SETTINGS_LEVELS;m++){
+  home_ui v=s;v.settings_tab=(settings_page)m;settings_list l;home_menu_items(&v,&l);
+  for(int i=0;i<l.n;i++)assert(l.it[i].page!=SETTINGS_HERMES&&l.it[i].page!=SETTINGS_HOME_ASSISTANT&&l.it[i].page!=SETTINGS_ACCOUNTS);
+ }
  /* The sign-in route cannot open without Wi-Fi. */
  s.page=HOME;home_open_signin(&s);assert(s.settings_tab!=SETTINGS_HERMES&&!s.phone.want_start);
  s.tile=tile_of(SENSORS);home_open_signin(&s);assert(s.settings_tab==SETTINGS_WIFI&&!s.phone_ha.want_start);
- /* With Wi-Fi all seven tabs are back: Bots swipes on to Hermes, then Home Assistant. */
- home_ui w=signed_in(true);assert(home_settings_tabs(&w)==7);
- w.settings_tab=SETTINGS_BATTERY;assert(home_settings_next_tab(&w,-1)==SETTINGS_BOTS);
- w.settings_tab=SETTINGS_BOTS;assert(home_settings_next_tab(&w,-1)==SETTINGS_HERMES);
- w.settings_tab=SETTINGS_HERMES;assert(home_settings_next_tab(&w,-1)==SETTINGS_HOME_ASSISTANT);
+ /* With Wi-Fi the Accounts sub-menu is back, with Hermes, then Home Assistant. */
+ home_ui w=signed_in(true);w.page=SETTINGS;w.settings_tab=SETTINGS_ACCOUNTS;
+ assert(home_settings_tab_reachable(&w,SETTINGS_ACCOUNTS));
+ {settings_list l;home_menu_items(&w,&l);assert(l.n==2&&l.it[0].page==SETTINGS_HERMES&&l.it[1].page==SETTINGS_HOME_ASSISTANT);}
 }
 /* Nothing saved (no home Wi-Fi, no hotspot): opening Settings goes straight to the Wi-Fi tab, which only
  * says how Wi-Fi gets there (with the flash); nothing starts on the board (wifi_flash_only_test). */
@@ -73,11 +74,14 @@ static void render_says_no_wifi(void){
  assert(h.settings_tab==SETTINGS_WIFI&&!h.phone_ha.showing);
  btn=home_settings_buttons(&h,0);
  for(int k=0;k<btn.count;k++)assert(btn.t[k].action!=SA_SIGNIN&&btn.t[k].action!=SA_SIGNOUT_ASK&&btn.t[k].action!=SA_SCAN);
- /* Sound tab: the Sparkles source choice (Hermes sessions / Home Assistant / Off) is gone without Wi-Fi; Completion sound stays. */
+ /* The Sparkles page: the source choice (Hermes sessions / Home Assistant / Off) is gone without Wi-Fi, only Back stays;
+  * the Sound page keeps its completion sound. */
+ s.settings_tab=SETTINGS_SPARKLES;btn=home_settings_buttons(&s,0);
+ assert(btn.count==1&&btn.t[0].action==SA_MENU);
  s.settings_tab=SETTINGS_SOUND;btn=home_settings_buttons(&s,0);
- assert(home_settings_find(&btn,SA_SOUND)>=0&&home_settings_find(&btn,SA_SPARKLE)<0);
- home_ui w=signed_in(true);w.page=SETTINGS;w.settings_tab=SETTINGS_SOUND;btn=home_settings_buttons(&w,0);
- assert(home_settings_find(&btn,SA_SPARKLE)>=0);
+ assert(home_settings_find(&btn,SA_SOUND)>=0);
+ home_ui w=signed_in(true);w.page=SETTINGS;w.settings_tab=SETTINGS_SPARKLES;btn=home_settings_buttons(&w,0);
+ assert(home_settings_find(&btn,SA_CELL0)>=0&&btn.t[0].on);
 }
 int main(void){
  tiles_need_wifi();settings_hide_hermes();unconfigured_opens_wifi_tab();render_says_no_wifi();

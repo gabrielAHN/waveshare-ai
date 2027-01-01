@@ -75,8 +75,7 @@ static void actual_late_cancel(void) {
   assert(s.page == SETTINGS && s.slide_kind == HOME_MOTION_BACK && s.slide_len <= 220.f);
   const float dt = .1f;
   home_blob held = s.blob;
-  home_blob prior = home_blob_pull(s.blob_ax, s.blob_ay, s.blob_f0 - s.blob_vf * dt,
-                                   s.blob_dx0 - s.blob_vx * dt);
+  home_blob prior = home_blob_pull(s.blob_ax, s.blob_ay, s.blob_f0 - s.blob_vf * dt, 0.f);
   home_blob after = home_blob_back(&s, dt);
   for (int i = 0; i < 6; i++) {
     float incoming = (field(held,i) - field(prior,i)) / dt;
@@ -203,7 +202,7 @@ static void reversed_release_bounds_and_continuity(void) {
         assert(!memcmp(&incoming, &s.blob_from, sizeof incoming));
 
         home_blob prior = home_blob_pull(s.blob_ax, s.blob_ay,
-          s.blob_f0 - s.blob_vf * dt, s.blob_dx0 - s.blob_vx * dt);
+          s.blob_f0 - s.blob_vf * dt, 0.f);
         home_blob after = home_blob_back(&s, dt);
         for (int field_index = 0; field_index < 6; field_index++) {
           float in_v = (field(incoming,field_index) - field(prior,field_index)) / dt;

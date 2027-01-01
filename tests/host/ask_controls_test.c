@@ -39,21 +39,24 @@ static bool rect_safe(ask_rect r) {
 }
 static void geometry(void) {
   assert(2 * ASK_MIC_HIT_R >= 72 && ASK_ROW_CY + ASK_MIC_HIT_R <= ASK_BAND_Y && ASK_ROW_CY - ASK_MIC_HIT_R >= ASK_SIDE_Y - 2);
-  /* The mic hit disc: every point of its rim is safe, and nothing of it is in the Home band. */
+  /* The mic: a disc, every point of its rim safe; from its middle down the target goes on to the screen's edge (a low thumb). */
   int rim = 0;
   for (int a = 0; a < 360; a += 5) {
     int x = ASK_MIC_X + (int)(ASK_MIC_HIT_R * cosf(a * 3.14159265f / 180)), y = ASK_ROW_CY + (int)(ASK_MIC_HIT_R * sinf(a * 3.14159265f / 180));
     assert(set_safe_px(x, y) && ask_hit_mic(x, y));
     rim++;
   }
-  assert(!ask_hit_mic(ASK_MIC_X + ASK_MIC_HIT_R + 1, ASK_ROW_CY) && !ask_hit_mic(ASK_MIC_X, ASK_BAND_Y + 2));
+  assert(!ask_hit_mic(ASK_MIC_X, ASK_ROW_CY - ASK_MIC_HIT_R - 1));
+  for (int y = ASK_ROW_CY; y < 448; y++)
+    assert(ask_hit_mic(ASK_MIC_X - ASK_MIC_HIT_R, y) && ask_hit_mic(ASK_MIC_X + ASK_MIC_HIT_R, y) &&
+           !ask_hit_mic(ASK_MIC_X - ASK_MIC_HIT_R - 1, y) && !ask_hit_mic(ASK_MIC_X + ASK_MIC_HIT_R + 1, y));
   /* The grid's cells: safe, >= 72 px, in two columns, apart from each other and above the Back of a bot's pages. */
   for (int i = 0; i < ASK_CELLS_MAX; i++) {
     ask_rect c = ask_rect_cell(i);
     assert(c.h >= 72 && c.w >= 72 && rect_safe(c) && c.y + c.h <= SET_BOT_BACK_Y - 8);
     for (int j = 0; j < i; j++) { ask_rect d = ask_rect_cell(j); assert(c.x + c.w <= d.x || d.x + d.w <= c.x || c.y + c.h <= d.y || d.y + d.h <= c.y); }
   }
-  printf("geometry: mic target >= 72 px, inside the safe area, nothing in the Home band (%d rim points); grid cells fit\n", rim);
+  printf("geometry: mic target >= 72 px, drawn inside the safe area, reaching down to the edge (%d rim points); grid cells fit\n", rim);
 }
 
 /* ---- drawing zones ------------------------------------------------------------------------------ */

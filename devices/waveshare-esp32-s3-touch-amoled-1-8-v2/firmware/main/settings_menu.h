@@ -160,3 +160,11 @@ static inline void home_menu_items(const home_ui*s,settings_list*l){
 }
 /* Where row i of a menu sits: whole rows from the title down, SET_MENU_GAP apart. */
 static inline int home_menu_row_y(int i){return SET_MENU_TOP+i*(SET_MENU_ROW_H+SET_MENU_GAP);}
+/* The open menu would be longer than the screen (its last row past the Home band), so its rows would keep an upward drag
+ * (home_ui.h home_pull_need). No menu is: with at most SET_MENU_MAX rows every one fits (tests/host/settings_tree_test.c),
+ * so the whole lowest quarter stays the way Home. */
+static inline bool home_menu_scrolls(const home_ui*s){
+ if(s->page!=SETTINGS||!home_settings_menu(s->settings_tab))return false;
+ settings_list l;home_menu_items(s,&l);
+ return l.n>0&&home_menu_row_y(l.n-1)+SET_MENU_ROW_H>SET_BOTTOM_Y;
+}

@@ -1,5 +1,5 @@
 #pragma once
-/* Settings menu drawing (settings_menu.h has the list, the scrolling and the targets). Included by home_render.h after
+/* Settings menu drawing (settings_menu.h has the rows and the targets). Included by home_render.h after
  * the text helpers (set_draw, set_ascii_name, set_title) and before settings_render(). */
 /* A row's icon: a 44 px rounded tile in the accent with a simple white glyph made of the same soft shapes as the rest. */
 static inline void set_icon_ring(uint16_t*p,int cx,int cy,int r0,int r1,int cone,int sign,int vertical,uint16_t c){
@@ -43,6 +43,15 @@ static inline void set_icon(uint16_t*p,int icon,int x,int y){
    ss_tri(p,cx,cy-12.f,cx-13.f,cy+0.f,cx+13.f,cy+0.f,ink,255);
    home_rect(p,ix-9,iy,18,11,2,ink);home_rect(p,ix-3,iy+4,6,7,0,tile);
    break;
+  case SET_ICON_DEVICE:   /* this board: a rounded body, its screen, a button below */
+   home_rect(p,ix-10,iy-13,20,26,5,ink);home_rect(p,ix-7,iy-10,14,16,2,tile);home_rect(p,ix-3,iy+8,6,2,1,tile);
+   break;
+  case SET_ICON_SPARKLES: /* a four-point star and a small one */
+   ss_tri(p,cx-3.f,cy-1.f,cx+3.f,cy-1.f,cx,cy-14.f,ink,255);ss_tri(p,cx-3.f,cy+1.f,cx+3.f,cy+1.f,cx,cy+14.f,ink,255);
+   ss_tri(p,cx-1.f,cy-3.f,cx-1.f,cy+3.f,cx-14.f,cy,ink,255);ss_tri(p,cx+1.f,cy-3.f,cx+1.f,cy+3.f,cx+14.f,cy,ink,255);
+   ss_disc(p,cx,cy,3.5f,ink,255,1.f);
+   ss_disc(p,cx+10.f,cy-10.f,2.6f,ink,255,1.f);
+   break;
   case SET_ICON_ACCOUNT:  /* a person */
    ss_disc(p,cx,cy-5.f,5.5f,ink,255,1.f);home_rect(p,ix-10,iy+3,20,9,5,ink);
    break;
@@ -65,26 +74,17 @@ static inline void set_menu_row(uint16_t*p,const settings_target*t){
  home_rect(p,t->x,t->y,t->w,t->h,20,PHONE_PILL);
  set_icon(p,t->icon,t->x+14,t->y+(t->h-SET_MENU_ICON)/2);
  size_t n=strlen(t->label);int scale=(int)n*18<=SET_MENU_TEXT_W?2:1;
- char val[SET_VALUE_LEN];set_fit(t->value,val,sizeof val,SET_MENU_TEXT_W/9);
+ char val[SET_VALUE_LEN];set_fit(t->value,val,sizeof val,SET_MENU_COLS);
  int lh=17*scale,block=lh+4+17,y=t->y+(t->h-block)/2,x=t->x+SET_MENU_TEXT_X;
  set_draw(p,x,y,t->label,n,scale,HH_TEXT,(int)n*9*scale>SET_MENU_TEXT_W);
  if(val[0])set_draw(p,x,y+lh+4,val,strlen(val),1,HH_MUTED,false);
  set_draw(p,t->x+t->w-14-18,t->y+(t->h-34)/2,">",1,2,theme_c(TA_TEXT),false);
 }
+/* A menu's title: the top menu is Settings, a sub-menu its service (with the '<' of set_title: a tap there goes back). */
+static inline const char*settings_menu_title(int tab){
+ return tab==SETTINGS_DEVICE?"Device":(tab==SETTINGS_ASK?"Ask":(tab==SETTINGS_ACCOUNTS?"Accounts":"Settings"));
+}
 static inline void settings_menu_render(const home_ui*s,uint16_t*p,const settings_buttons*b){
- set_title(p,"Settings");
- settings_list l;home_menu_items(s,&l);
- int ys[SET_MENU_MAX],top=home_menu_top(s,&l),shown=home_menu_fit(&l,top,ys);
- for(int i=0;i<l.n;i++){
-  if(ys[i]<0)continue;
-  if(l.it[i].head)set_draw(p,SET_MENU_X+14,ys[i]+8,l.it[i].name,strlen(l.it[i].name),1,HH_MUTED,false);
- }
+ set_title(p,settings_menu_title(s->settings_tab));
  for(int k=0;k<b->count;k++)set_menu_row(p,&b->t[k]);
- /* A thin scroll bar when some of the list is out of view: the thumb is the part on screen. */
- int max=home_menu_max_top(&l);
- if(max>0){
-  int th=SET_MENU_BOTTOM-SET_MENU_TOP,len=th*shown/l.n;if(len<28)len=28;
-  home_rect(p,340,SET_MENU_TOP,4,th,2,theme_c(TC_DOT));
-  home_rect(p,340,SET_MENU_TOP+(th-len)*top/max,4,len,2,HH_ORANGE);
- }
 }

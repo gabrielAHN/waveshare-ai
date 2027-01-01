@@ -19,12 +19,14 @@
 static int fails;
 #define CHECK(c, rule) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, rule); fails++; } } while (0)
 #define HAS_HA (WAVESHARE_AI_PROVIDER_HOME_ASSISTANT && WAVESHARE_AI_PROVIDER_HERMES)
+#define HERMES_SIGNIN (WAVESHARE_AI_PROVIDER_HERMES && WAVESHARE_AI_PLUGIN_AI)   /* without Ask the Hermes page has no sign-in */
+#define CAN_SHARE (HAS_HA && HERMES_SIGNIN)                                    /* so a shared sign-in needs both */
 
 static uint16_t px[SPARKLES_PIXELS], want_a[SPARKLES_PIXELS], want_b[SPARKLES_PIXELS];
 static uint16_t snap_px[SPARKLES_PIXELS], snap_home[SPARKLES_PIXELS];
 static int64_t t = 100LL * 1000 * 1000;
 
-static void sync(home_ui *s) { s->input.stamp_us = s->live_now_us = t; }
+__attribute__((unused)) static void sync(home_ui *s) { s->input.stamp_us = s->live_now_us = t; }
 static void idle(home_ui *s, int ms) {  /* the poller's samples with no finger: 10 ms apart */
   for (int k = 0; k < ms / 10; k++) { t += 10000; home_sample(s, t, false, 0, 0); s->live_now_us = t; }
 }
@@ -52,7 +54,7 @@ static bool tap_open(home_ui *s, int page) {
   tap(s, b.t[k].x + b.t[k].w / 2, b.t[k].y + b.t[k].h / 2);
   return true;
 }
-static bool tap_action(home_ui *s, int action) {
+__attribute__((unused)) static bool tap_action(home_ui *s, int action) {
   settings_buttons b = home_settings_buttons(s, s->live_now_us);
   int k = home_settings_find(&b, action);
   if (k < 0) return false;
@@ -95,7 +97,7 @@ static home_ui board(void) {
   s.live_now_us = s.input.stamp_us = t;
   return s;
 }
-static void share(home_ui *s) {
+__attribute__((unused)) static void share(home_ui *s) {
   settings_phone(s, PH_AUTHORIZED, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, 0, "", "sam", "");
   settings_ha(s, PH_AUTHORIZED, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, 0, "", "sam", "");
 }
@@ -108,6 +110,7 @@ static int expected_parent(const home_ui *s, int page) {
 }
 
 int main(void) {
+  home_settings_slides(true);   /* as on the board: both snapshot frames there (section 9 also runs without) */
   /* ---- 1. The top menu: Device, Sparkles, Ask, Accounts; at most 4 rows, no headings ---- */
   {
     home_ui s = board();
@@ -116,7 +119,7 @@ int main(void) {
     CHECK(n <= 4, "the top menu has at most 4 rows");
     CHECK(n > k && pages[k++] == SETTINGS_DEVICE, "first row: Device");
     if (WAVESHARE_AI_PLUGIN_SPARKLES) CHECK(n > k && pages[k++] == SETTINGS_SPARKLES, "then Sparkles, when built");
-    if (WAVESHARE_AI_PLUGIN_AI) CHECK(n > k && pages[k++] == SETTINGS_ASK, "then Ask, when built (2+ bots: its sub-menu)");
+    if (WAVESHARE_AI_PLUGIN_AI) CHECK(n > k && pages[k++] == SETTINGS_BOTS, "then Ask, when built (no list yet: the Bots page; 2+ bots: its sub-menu)");
     if (WAVESHARE_AI_PROVIDER_HERMES || WAVESHARE_AI_PROVIDER_HOME_ASSISTANT)
       CHECK(n > k && pages[k++] == (HAS_HA ? SETTINGS_ACCOUNTS : (WAVESHARE_AI_PROVIDER_HERMES ? SETTINGS_HERMES : SETTINGS_HOME_ASSISTANT)),
             "then Accounts (two sign-ins: its sub-menu; one provider: that account page)");
@@ -157,9 +160,11 @@ int main(void) {
     CHECK(find_open(&b1, SETTINGS_BOT0) >= 0 && find_open(&b1, SETTINGS_ASK) < 0, "one bot: the Ask row opens its page directly");
     CHECK(find_open(&s, SETTINGS_BOTS) >= 0, "no list yet: the Ask row opens the Bots page directly");
 #endif
-#if HAS_HA
+#if CAN_SHARE
     home_ui sh = s; share(&sh);
     CHECK(find_open(&sh, SETTINGS_HERMES) >= 0 && find_open(&sh, SETTINGS_ACCOUNTS) < 0, "shared sign-in: Accounts opens the one account page");
+#endif
+#if HAS_HA
     CHECK(has(value_of(&s, SETTINGS_ACCOUNTS), "igned in"), "Accounts' line: the sign-in state");
 #endif
   }
@@ -208,8 +213,8 @@ int main(void) {
 #endif
 #if WAVESHARE_AI_PLUGIN_AI
     home_ui so = board(); so.settings_tab = SETTINGS_SOUND;
-    b = home_settings_buttons(&so, so.live_now_us);
-    CHECK(b.count == 2 && b.t[0].action == SA_SOUND && b.t[1].action == SA_MENU, "the Sound page: the completion sound and Back, no Sparkles row");
+    settings_buttons bs = home_settings_buttons(&so, so.live_now_us);
+    CHECK(bs.count == 2 && bs.t[0].action == SA_SOUND && bs.t[1].action == SA_MENU, "the Sound page: the completion sound and Back, no Sparkles row");
 #endif
   }
   /* ---- 3. Every menu fits whole inside set_safe_px: every state, 0-3 bots, every level ---- */
@@ -224,7 +229,7 @@ int main(void) {
           if (bots) settings_bots(&s, bots, i & 1, 0);
           if (!home_settings_tab_reachable(&s, menus[m])) continue;
           s.settings_tab = (settings_page)menus[m];
-          s.phone.showing = s.phone.confirm_signout = s.phone_ha.showing = s.phone_ha.confirm_signout = false;
+          s.phone.showing = s.phone.confirm_signout = settings_ha_view(&s)->showing = settings_ha_view(&s)->confirm_signout = false;
           settings_list l;
           home_menu_items(&s, &l);
           settings_buttons b = home_settings_buttons(&s, s.live_now_us);
@@ -360,6 +365,8 @@ int main(void) {
     CHECK(s.page == SETTINGS && s.settings_tab == SETTINGS_HERMES, "a closed tile opens the account page");
     tap_back_button(&s);
     CHECK(s.settings_tab == (HAS_HA ? SETTINGS_ACCOUNTS : SETTINGS_MENU), "Back from there: the page's parent");
+#endif
+#if HERMES_SIGNIN
     home_ui g = board(); g.page = HOME; settings_phone(&g, PH_NONE, PHONE_FLAG_REQUIRED, 0, "", "", "");
     home_open_provider(&g, SETTINGS_HERMES);
     CHECK(g.phone.showing, "signed out: the QR opens");
@@ -368,7 +375,7 @@ int main(void) {
     tap_back_button(&g);
     CHECK(g.settings_tab == (HAS_HA ? SETTINGS_ACCOUNTS : SETTINGS_MENU), "then up to the parent");
 #endif
-#if HAS_HA
+#if CAN_SHARE
     home_ui h = board(); share(&h); h.page = HOME;
     home_open_provider(&h, SETTINGS_HOME_ASSISTANT);
     CHECK(h.settings_tab == SETTINGS_HERMES, "shared: the one account page");
@@ -416,10 +423,12 @@ int main(void) {
     t += 12000; home_sample(&g, t, false, 0, 0); g.live_now_us = t;
     CHECK(g.settings_tab == SETTINGS_ASK && home_settings_slide_x(&g) == 0, "its bot went away under the finger: the parent, once, nothing sliding");
 #endif
-#if HAS_HA
+#if CAN_SHARE
     home_ui a = board(); a.settings_tab = SETTINGS_ACCOUNTS;
     share(&a); idle(&a, 20);
     CHECK(a.settings_tab == SETTINGS_MENU, "Accounts open, the sign-in turns out shared: the top menu");
+#endif
+#if HAS_HA
     home_ui w = board(); w.settings_tab = SETTINGS_ACCOUNTS;
     w.connected = false; idle(&w, 20);
     CHECK(w.settings_tab == SETTINGS_WIFI, "Wi-Fi lost in Accounts: the Wi-Fi page (as a lost account page did)");

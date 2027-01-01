@@ -1,16 +1,18 @@
-/* Settings pages: Wi-Fi, Display, Sound, Battery (the device core), then the Bots page (one page per bot once the bridge's
- * list has come, in its place), then one tab per provider -- Hermes (titled
- * WAVESHARE_AI_HERMES_ACCOUNT_NAME), Home Assistant (titled WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME) -- in that swipe
- * order. Battery is core (every build, with or without Wi-Fi), has no targets, and repaints only when the
- * battery reading visibly changes. Through the real swipe path (home_sample) and renderer. */
+/* Settings levels: the pages Wi-Fi, Display, Sound, Battery (the device core), the Bots page (one page per bot once the
+ * bridge's list has come, in its place), one page per provider -- Hermes (titled WAVESHARE_AI_HERMES_ACCOUNT_NAME), Home
+ * Assistant (titled WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME) -- and Sparkles; then the menus: the top menu, Device, Ask,
+ * Accounts. Each level's Back goes up to its parent (home_settings_parent), a sideways swipe does the same. Battery is core
+ * (every build, with or without Wi-Fi), has no targets, and repaints only when the battery reading visibly changes.
+ * Through the real swipe path (home_sample) and renderer. */
 #include <assert.h>
 #include <stdio.h>
 #include "home_render.h"
 
 static int64_t t = 1000000;
-static void swipe(home_ui *s, int dir) {  /* dir +1 = next page (finger moves left) */
+static void swipe(home_ui *s, int dir) {  /* dir +1 = the finger moves left */
   for (int j = 0; j <= 8; j++) { t += 10000; home_sample(s, t, true, 184 - dir * 12 * j, 220); }
   t += 10000; home_sample(s, t, false, 0, 0);
+  s->live_now_us = t;
 }
 static home_ui board(bool wifi) {
   home_ui s; memset(&s, 0, sizeof s);
@@ -21,55 +23,52 @@ static home_ui board(bool wifi) {
   s.input.stamp_us = s.live_now_us = t;
   return s;
 }
-/* The pages the Settings menu lists: one row each. */
-static int menu_pages(const home_ui *s) {
-  settings_list l;
-  home_menu_items(s, &l);
+/* The levels there are now. */
+static int levels(const home_ui *s) {
   int n = 0;
-  for (int i = 0; i < l.n; i++) n += !l.it[i].head;
+  for (int k = 0; k < SETTINGS_LEVELS; k++) n += home_settings_tab_reachable(s, k);
   return n;
 }
 int main(void) {
   /* Order and names. */
-  assert(SETTINGS_TABS == 10 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_BOTS == 4 &&
-         SETTINGS_BOT0 == 5 && SETTINGS_BOT1 == 6 && SETTINGS_BOT2 == 7 && SETTINGS_HERMES == 8 && SETTINGS_HOME_ASSISTANT == 9);
-  static const char *names[SETTINGS_TABS] = {"wifi", "display", "sound", "battery", "bots", "bot0", "bot1", "bot2", "hermes", "home_assistant"};
-  for (int k = 0; k < SETTINGS_TABS; k++) assert(!strcmp(settings_tab_name(k), names[k]));
-  assert(!strcmp(settings_tab_name(SETTINGS_MENU), "menu") && SETTINGS_MENU == SETTINGS_TABS && !strcmp(settings_tab_name(SETTINGS_MENU + 1), "?"));
+  assert(SETTINGS_TABS == 11 && SETTINGS_WIFI == 0 && SETTINGS_DISPLAY == 1 && SETTINGS_SOUND == 2 && SETTINGS_BATTERY == 3 && SETTINGS_BOTS == 4 &&
+         SETTINGS_BOT0 == 5 && SETTINGS_BOT1 == 6 && SETTINGS_BOT2 == 7 && SETTINGS_HERMES == 8 && SETTINGS_HOME_ASSISTANT == 9 && SETTINGS_SPARKLES == 10);
+  assert(SETTINGS_MENU == SETTINGS_TABS && SETTINGS_DEVICE == 12 && SETTINGS_ASK == 13 && SETTINGS_ACCOUNTS == 14 && SETTINGS_LEVELS == 15);
+  static const char *names[SETTINGS_LEVELS] = {"wifi", "display", "sound", "battery", "bots", "bot0", "bot1", "bot2", "hermes", "home_assistant", "sparkles",
+                                               "menu", "device", "ask", "accounts"};
+  for (int k = 0; k < SETTINGS_LEVELS; k++) assert(!strcmp(settings_tab_name(k), names[k]) && home_settings_menu(k) == (k >= SETTINGS_MENU));
+  assert(!strcmp(settings_tab_name(SETTINGS_LEVELS), "?"));
   assert(home_settings_tab_enabled(SETTINGS_BATTERY) && home_settings_tab_enabled(SETTINGS_WIFI) && home_settings_tab_enabled(SETTINGS_DISPLAY));
-  /* With Wi-Fi: 7 pages, swiped in order, clamped at both ends. */
+  /* With Wi-Fi, two sign-ins, no list of bots yet: the top menu, Device (4 pages), Sparkles, the Bots page, Accounts (2 pages). */
   home_ui s = board(true);
-  assert(home_settings_tabs(&s) == 7);
-  settings_page seen[8]; int n = 0;
-  seen[n++] = s.settings_tab;
-  for (int k = 0; k < 7; k++) { swipe(&s, 1); seen[n++] = s.settings_tab; }
-  assert(seen[0] == SETTINGS_WIFI && seen[1] == SETTINGS_DISPLAY && seen[2] == SETTINGS_SOUND && seen[3] == SETTINGS_BATTERY && seen[4] == SETTINGS_BOTS &&
-         seen[5] == SETTINGS_HERMES && seen[6] == SETTINGS_HOME_ASSISTANT && seen[7] == SETTINGS_HOME_ASSISTANT);
-  swipe(&s, -1); assert(s.settings_tab == SETTINGS_HERMES);
+  assert(levels(&s) == 11);
+  for (int k = SETTINGS_WIFI; k <= SETTINGS_BATTERY; k++) assert(home_settings_parent(&s, k) == SETTINGS_DEVICE);
+  assert(home_settings_parent(&s, SETTINGS_BOTS) == SETTINGS_MENU && home_settings_parent(&s, SETTINGS_SPARKLES) == SETTINGS_MENU);
+  assert(home_settings_parent(&s, SETTINGS_HERMES) == SETTINGS_ACCOUNTS && home_settings_parent(&s, SETTINGS_HOME_ASSISTANT) == SETTINGS_ACCOUNTS);
+  assert(home_settings_parent(&s, SETTINGS_DEVICE) == SETTINGS_MENU && home_settings_parent(&s, SETTINGS_ACCOUNTS) == SETTINGS_MENU);
+  /* a swipe goes up one level, either way; a swipe back to the Bots page's menu and into it again asks for a fresh list */
+  s.settings_tab = SETTINGS_HOME_ASSISTANT;
+  swipe(&s, 1); assert(s.settings_tab == SETTINGS_ACCOUNTS);
+  swipe(&s, -1); assert(s.settings_tab == SETTINGS_MENU);
+  swipe(&s, 1); assert(s.settings_tab == SETTINGS_MENU);
   s.bots.refresh = false;
-  swipe(&s, -1); assert(s.settings_tab == SETTINGS_BOTS && s.bots.refresh);  /* a swipe asks for a fresh list too */
-  swipe(&s, -1); assert(s.settings_tab == SETTINGS_BATTERY);
-  /* The bridge's list has come: the bot pages take the place of the Bots page, in the list's order (2 bots here). */
+  assert(home_settings_open(&s, SETTINGS_BOTS) && s.bots.refresh);
+  /* The bridge's list has come: the bot pages take the place of the Bots page, in the list's order (2 bots here), under Ask. */
   {home_ui l = board(true);
    l.bots.data = (bots_data){.valid = true, .count = 2, .received_us = t};
    strcpy(l.bots.data.b[0].id, "helper"); strcpy(l.bots.data.b[0].name, "Helper"); strcpy(l.bots.data.b[1].id, "atlas"); strcpy(l.bots.data.b[1].name, "Atlas");
-   assert(home_settings_tabs(&l) == 8 && !home_settings_tab_reachable(&l, SETTINGS_BOTS) && home_settings_tab_reachable(&l, SETTINGS_BOT1) && !home_settings_tab_reachable(&l, SETTINGS_BOT2));
-   l.settings_tab = SETTINGS_BATTERY;
-   settings_page order[5]; int k = 0;
-   for (; k < 4; k++) { swipe(&l, 1); order[k] = l.settings_tab; }
-   assert(order[0] == SETTINGS_BOT0 && order[1] == SETTINGS_BOT1 && order[2] == SETTINGS_HERMES && order[3] == SETTINGS_HOME_ASSISTANT);
-   swipe(&l, -1); swipe(&l, -1); swipe(&l, -1); assert(l.settings_tab == SETTINGS_BOT0 && l.helper.mpoll.refresh);   /* arriving asks for the models again */
-   swipe(&l, -1); assert(l.settings_tab == SETTINGS_BATTERY);}
-  /* The sign-in QR keeps the sign-in page: a swipe there never lands on Battery (or Sound). */
+   assert(levels(&l) == 13 && !home_settings_tab_reachable(&l, SETTINGS_BOTS) && home_settings_tab_reachable(&l, SETTINGS_BOT1) && !home_settings_tab_reachable(&l, SETTINGS_BOT2));
+   assert(home_settings_parent(&l, SETTINGS_BOT1) == SETTINGS_ASK);
+   l.settings_tab = SETTINGS_ASK;
+   assert(home_settings_open(&l, SETTINGS_BOT0) && l.helper.mpoll.refresh);   /* arriving asks for the models again */
+   swipe(&l, -1); assert(l.settings_tab == SETTINGS_ASK);}
+  /* The sign-in QR: a swipe is its Back, it closes and the account page stays (one level). */
   home_ui q = board(true); q.settings_tab = SETTINGS_HERMES; q.phone.showing = true; q.phone.st.state = PH_PENDING;
-  swipe(&q, 1); assert(q.settings_tab == SETTINGS_HERMES);
-  swipe(&q, -1); assert(q.settings_tab == SETTINGS_HERMES);
+  swipe(&q, 1); assert(q.settings_tab == SETTINGS_HERMES && !q.phone.showing);
   /* ... and the Home Assistant QR keeps the Home Assistant page. */
   home_ui qa = board(true); qa.settings_tab = SETTINGS_HOME_ASSISTANT; qa.phone_ha.showing = true; qa.phone_ha.st.state = PH_PENDING;
-  swipe(&qa, -1); assert(qa.settings_tab == SETTINGS_HOME_ASSISTANT);
-  swipe(&qa, 1); assert(qa.settings_tab == SETTINGS_HOME_ASSISTANT);
-  /* A closed Ask tile (signed out) still opens the phone sign-in QR, never the new Battery page,
-   * and the QR stays up through swipes until the sign-in ends. */
+  swipe(&qa, -1); assert(qa.settings_tab == SETTINGS_HOME_ASSISTANT && !qa.phone_ha.showing);
+  /* A closed Ask tile (signed out) still opens the phone sign-in QR, never the Battery page. */
   home_ui h = board(true); h.page = HOME; h.phone.st.state = PH_NONE; h.phone.st.flags = PHONE_FLAG_REQUIRED;
   int ask = -1;
   for (int i = 0; i < HOME_TILES; i++) if (home_tiles[i].page == HELPER) ask = i;
@@ -80,25 +79,16 @@ int main(void) {
   assert(h.page == SETTINGS && h.settings_tab == SETTINGS_HERMES && h.auto_qr && h.phone.showing);
   h.phone.st.state = PH_PENDING; h.phone.st.valid = true;
   assert(home_settings_screen(&h) == SS_QR);
-  for (int k = 0; k < 3; k++) { swipe(&h, 1); assert(h.settings_tab == SETTINGS_HERMES && home_settings_screen(&h) == SS_QR); }
-  swipe(&h, -1); assert(h.settings_tab == SETTINGS_HERMES && home_settings_screen(&h) == SS_QR);
   /* A closed Sensor tile opens the Home Assistant page and its QR, never the Hermes one. */
   home_ui e = board(true); e.page = HOME; e.phone_ha.st.state = PH_NONE;
   e.tile = home_tile_index(SENSORS); assert(e.tile >= 0 && home_tile_disabled(&e, e.tile));
   home_open_signin(&e);
   assert(e.page == SETTINGS && e.settings_tab == SETTINGS_HOME_ASSISTANT && e.phone_ha.showing && !e.phone.showing);
-  /* Without Wi-Fi: no sign-in page; Display, Sound, Battery, then Bots. */
+  /* Without Wi-Fi: no sign-in page and no Accounts; the top menu, Device and its 4 pages, Sparkles, Bots. */
   home_ui o = board(false);
-  assert(home_settings_tabs(&o) == 5 && home_settings_tab_reachable(&o, SETTINGS_BATTERY) && home_settings_tab_reachable(&o, SETTINGS_DISPLAY) &&
-         !home_settings_tab_reachable(&o, SETTINGS_HERMES));
-  swipe(&o, 1); assert(o.settings_tab == SETTINGS_DISPLAY);
-  swipe(&o, 1); assert(o.settings_tab == SETTINGS_SOUND);
-  swipe(&o, 1); assert(o.settings_tab == SETTINGS_BATTERY);
-  swipe(&o, 1); assert(o.settings_tab == SETTINGS_BOTS);
-  swipe(&o, 1); assert(o.settings_tab == SETTINGS_BOTS);
-  swipe(&o, -1); assert(o.settings_tab == SETTINGS_BATTERY);
-  swipe(&o, -1); assert(o.settings_tab == SETTINGS_SOUND);
-  /* Battery page: status only (just its Back), a tap elsewhere does nothing, the menu lists one row per reachable page (7). */
+  assert(levels(&o) == 8 && home_settings_tab_reachable(&o, SETTINGS_BATTERY) && home_settings_tab_reachable(&o, SETTINGS_DISPLAY) &&
+         !home_settings_tab_reachable(&o, SETTINGS_HERMES) && !home_settings_tab_reachable(&o, SETTINGS_ACCOUNTS));
+  /* Battery page: status only (just its Back), a tap elsewhere does nothing. */
   s = board(true); s.settings_tab = SETTINGS_BATTERY;
   s.battery = (battery_view){.known = true, .ok = true, .present = true, .vbus = true, .charging = true, .percent = 58, .vbat_mv = 3924, .eta_min = 80};
   assert(home_settings_screen(&s) == SS_STATUS && home_settings_buttons(&s, t).count == 1 && home_settings_buttons(&s, t).t[0].action == SA_MENU);  /* Back only */
@@ -115,15 +105,12 @@ int main(void) {
     detail |= !strcmp(rec.t[k].text, "about 1 h 20 min to full");
   }
   assert(title && pct && line && detail);
-  int dots = menu_pages(&s);  /* the menu lists one row per reachable page (there are no tab dots any more) */
-  assert(dots == home_settings_tabs(&s) && dots == 7);
-  /* A shared sign-in (flag 8 from either provider, SPEC3 Contract S) folds the two account tabs into one:
-   * 6 pages, 6 dots, and the last swipe ends on the shared (Hermes) tab. */
+  /* A shared sign-in (flag 8 from either provider, SPEC3 Contract S) folds the two account pages into one: no Accounts
+   * sub-menu, and the one (Hermes) page's parent is the top menu. */
   {home_ui sh = s; sh.phone_ha.st.flags |= PHONE_FLAG_SHARED;
-   assert(home_settings_tabs(&sh) == 6 && !home_settings_tab_reachable(&sh, SETTINGS_HOME_ASSISTANT) && home_render(&sh, b, SPARKLES_PIXELS));
-   assert(menu_pages(&sh) == 6);  /* one account row when the sign-in is shared */
-   swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_BOTS); swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES); swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_HERMES);
-   swipe(&sh, -1); assert(sh.settings_tab == SETTINGS_BOTS);}
+   assert(levels(&sh) == 9 && !home_settings_tab_reachable(&sh, SETTINGS_HOME_ASSISTANT) && !home_settings_tab_reachable(&sh, SETTINGS_ACCOUNTS) && home_render(&sh, b, SPARKLES_PIXELS));
+   assert(home_settings_parent(&sh, SETTINGS_HERMES) == SETTINGS_MENU);
+   sh.settings_tab = SETTINGS_HERMES; swipe(&sh, 1); assert(sh.settings_tab == SETTINGS_MENU);}
   /* Repaints when the reading changes on the Battery page, never because of it elsewhere. */
   home_ui c = s; assert(home_visual_equal(&s, &c));
   c.battery.percent = 59; assert(!home_visual_equal(&s, &c));
@@ -136,6 +123,6 @@ int main(void) {
   int diff = 0; for (int y = BATT_Y0; y < BATT_Y0 + BATT_H; y++) for (int x = BATT_X0; x < BATT_X0 + BATT_W; x++) diff += a[y * 368 + x] != b[y * 368 + x];
   assert(diff > 400);
   /* The core-only firmware keeps Battery too (home_settings_tab_enabled has no plugin switch for it). */
-  puts("settings_tabs: Wi-Fi, Display, Sound, Battery, Hermes, Home Assistant in swipe order (4 without Wi-Fi, 5 when the sign-in is shared), Battery = status page, repaint on change: PASS");
+  puts("settings_tabs: the levels and their parents (Device > Wi-Fi, Display, Sound, Battery; Ask > bots; Accounts > Hermes, Home Assistant; one account page when shared), a swipe goes up one level, Battery = status page, repaint on change: PASS");
   return 0;
 }

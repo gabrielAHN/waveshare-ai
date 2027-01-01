@@ -18,7 +18,7 @@ int main(void){
  home_ui s={0};s.page=SETTINGS;tap(&s,180,200);
  assert(home_settings_screen(&s)==SS_NO_WIFI&&home_settings_buttons(&s,0).count==1&&home_settings_buttons(&s,0).t[0].action==SA_MENU&&!s.pair.want_scan);  /* only Back */render_ok(&s);  /* Wi-Fi comes with the flash */
  /* Wi-Fi up, never enrolled: entering Settings searches once by itself. */
- s.saved=s.connected=true;s.settings_tab=SETTINGS_HERMES;tap(&s,180,10);
+ s.saved=s.connected=true;s.settings_tab=SETTINGS_HERMES;tap(&s,184,440);
  assert(s.pair.want_scan&&s.pair.step==PV_SCANNING&&home_settings_screen(&s)==SS_FIND);s.pair.want_scan=false;
  assert(home_settings_buttons(&s,0).count==1&&home_settings_buttons(&s,0).t[0].action==SA_MENU);render_ok(&s); /* nothing to press while searching but Back */
  /* Nothing found -> one big "Search again". */
@@ -27,7 +27,7 @@ int main(void){
  /* Found two: one large button per bridge; B picks the second. The auto-search does not repeat. */
  s.pair.step=PV_LIST;
  assert(pair_list_add(&s.pair.list,"Studio host","192.0.2.10",8098,FP1)==1&&pair_list_add(&s.pair.list,"Other","192.0.2.11",8098,FP2)==1);
- tap(&s,180,10);assert(!s.pair.want_scan);
+ tap(&s,184,440);assert(!s.pair.want_scan);
  /* Found while a finger rests where the first one will be: letting go does not pick it. One that was there is picked, though another was found meanwhile. */
  {home_ui f=s;f.pair.step=PV_SCANNING;f.pair.list.count=0;int64_t at=f.input.stamp_us+20000;const int y=SET_PICK_A_Y+SET_BTN_H/2;
   home_sample(&f,at,true,184,y);f.pair.step=PV_LIST;assert(pair_list_add(&f.pair.list,"Studio host","192.0.2.10",8098,FP1)==1);home_sample(&f,at+40000,false,184,y);

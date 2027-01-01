@@ -16,7 +16,7 @@ static inline int bots_cmd_feed(bots_cmd_parser*p,unsigned char byte,unsigned ch
 /* WGS1: test-only USB Ask-page gesture, same frame shape as WBS1 ('W' 'G' 'S' '1' <g:1> <crc32(g):4 LE>).
  * The board replays it as REAL touch samples through home_sample() (the finger path):
  *   1 = chat drag up (newer messages), 2 = chat drag down (older),
- *   3 = the Home pull (drag down from the lower part; go Home), 4 = report only (HELPER_CHAT line, no gesture),
+ *   3 = the swipe back to Home (up from the bottom edge to the middle), 4 = report only (HELPER_CHAT line, no gesture),
  *   5 = on Home: tile swipes to the Ask tile + tap it (open Ask the way a finger does),
  *   15 = on Ask: pull down from the top band to the centre (new chat).
  * The touch sequences live in gesture_replay.h. */

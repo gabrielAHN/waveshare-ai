@@ -4,9 +4,9 @@
  * that uses this is helper_ui.h, the pages the grid is on are home_ui.h (Settings > a bot).
  *
  * The control row holds the round glowing mic alone, centred on ASK_ROW_CY (a new chat is a swipe down from the
- * top of the page). Its target is at least 72 px each way, inside the rounded safe area (settings_ui.h
- * set_safe_px), with nothing at y >= ASK_BAND_Y (the bottom band is the swipe-up Home gesture). The mic's glow is
- * drawn inside the same limits.
+ * top of the page). Its target is at least 72 px each way and goes on down to the screen's edge, where a low thumb
+ * lands; the swipe back to Home starts there too, but that finger moves and this one rests (home_ui.h). Nothing is drawn
+ * at y >= ASK_BAND_Y, the mic's glow included: the panel's rounded bottom.
  *
  * The choice grid: a 2-column picker of large cells (Default first), the current choice marked. Each bot keeps its
  * own choice (ask_prefs.h); picking one sends nothing by itself, it applies from the next message. */
@@ -19,7 +19,7 @@
 #define ASK_MIC_X 184
 #define ASK_MIC_R 30            /* the drawn disc */
 #define ASK_GLOW_R 38           /* its light ends here: 382 + 38 = 420 */
-#define ASK_MIC_HIT_R 37        /* a round hit area, 74 px across (y 345..419) */
+#define ASK_MIC_HIT_R 37        /* its hit area: 74 px across, round on top (y 345), down to the screen's edge */
 #define ASK_SIDE_Y 346          /* the top of the control row: the bot's hold box and the chat end above it */
 
 /* The grid */
@@ -37,7 +37,7 @@ typedef struct { int x, y, w, h; } ask_rect;
 
 static inline bool ask_in(ask_rect r, int x, int y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 static inline bool ask_hit_mic(int x, int y) {
-  int dx = x - ASK_MIC_X, dy = y - ASK_ROW_CY;
+  int dx = x - ASK_MIC_X, dy = y < ASK_ROW_CY ? y - ASK_ROW_CY : 0;
   return dx * dx + dy * dy <= ASK_MIC_HIT_R * ASK_MIC_HIT_R;
 }
 static inline ask_rect ask_rect_cell(int i) {

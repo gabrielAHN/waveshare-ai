@@ -59,17 +59,20 @@ static void build(void) {
   assert(home_provider_signin(SETTINGS_HERMES) == H && home_provider_signin(SETTINGS_HOME_ASSISTANT) == HA);
   assert(!strcmp(home_provider_label(SETTINGS_HERMES), WAVESHARE_AI_HERMES_ACCOUNT_NAME) &&
          !strcmp(home_provider_label(SETTINGS_HOME_ASSISTANT), WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME));
-  /* Tab reachability: Wi-Fi, Display and Battery always, Sound with a Hermes tile, Bots with Ask, each built provider's
-   * tab once Wi-Fi is up. */
-  assert(home_settings_tab_enabled(SETTINGS_SOUND) == H && home_settings_tab_enabled(SETTINGS_DISPLAY) && home_settings_tabs(&s) == 3 + H + WAVESHARE_AI_PLUGIN_AI + H + HA);
+  /* Reachability: Wi-Fi, Display and Battery always, Sound with Ask, Bots with Ask, each built provider's page once Wi-Fi is
+   * up, the Accounts sub-menu only with both; with one provider the top menu's Accounts row opens its page. */
+  int pages = 0;
+  for (int k = 0; k < SETTINGS_TABS; k++) pages += home_settings_tab_reachable(&s, k);
+  assert(home_settings_tab_enabled(SETTINGS_SOUND) == WAVESHARE_AI_PLUGIN_AI && home_settings_tab_enabled(SETTINGS_DISPLAY) &&
+         pages == 3 + 2 * WAVESHARE_AI_PLUGIN_AI + WAVESHARE_AI_PLUGIN_SPARKLES + H + HA);
+  assert(home_settings_tab_reachable(&s, SETTINGS_ACCOUNTS) == (H && HA));
   s.connected = false;
-  assert(home_settings_tabs(&s) == 3 + H + WAVESHARE_AI_PLUGIN_AI && !home_settings_tab_reachable(&s, SETTINGS_HERMES) && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
-  /* Swipes from the last device page (Bots, or Battery without Ask) reach the provider tabs in order, then stop. */
-  settings_page last = WAVESHARE_AI_PLUGIN_AI ? SETTINGS_BOTS : SETTINGS_BATTERY;
-  s.connected = true; s.page = SETTINGS; s.settings_tab = last;
-  int next = home_settings_next_tab(&s, -1);
-  assert(next == (H ? SETTINGS_HERMES : HA ? SETTINGS_HOME_ASSISTANT : (int)last));
-  if (H) { s.settings_tab = SETTINGS_HERMES; assert(home_settings_next_tab(&s, -1) == (HA ? SETTINGS_HOME_ASSISTANT : SETTINGS_HERMES)); }
+  assert(!home_settings_tab_reachable(&s, SETTINGS_HERMES) && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT) && !home_settings_tab_reachable(&s, SETTINGS_ACCOUNTS));
+  /* The account pages' parent: the Accounts sub-menu with both, else the top menu (whose Accounts row opens the one page). */
+  s.connected = true; s.page = SETTINGS; s.settings_tab = SETTINGS_MENU;
+  if (H) assert(home_settings_parent(&s, SETTINGS_HERMES) == (HA ? SETTINGS_ACCOUNTS : SETTINGS_MENU));
+  if (HA) assert(home_settings_parent(&s, SETTINGS_HOME_ASSISTANT) == (H ? SETTINGS_ACCOUNTS : SETTINGS_MENU));
+  if (H != HA) { settings_list l; home_menu_items(&s, &l); assert(l.it[l.n - 1].page == (H ? SETTINGS_HERMES : SETTINGS_HOME_ASSISTANT) && !strcmp(l.it[l.n - 1].name, "Accounts")); }
   /* A provider tab that is not built is never kept. */
   s.settings_tab = H ? SETTINGS_HOME_ASSISTANT : SETTINGS_HERMES;
   if (!(H && HA)) { home_settings_tick(&s); assert(s.settings_tab == SETTINGS_WIFI); }
@@ -272,7 +275,7 @@ static void hermes_only(void) {
   char text[400]; screen_text(&s, text, sizeof text);
   assert(strstr(text, WAVESHARE_AI_HERMES_ACCOUNT_NAME) && strstr(text, "Hermes: sign in to use Ask") && strstr(text, WAVESHARE_AI_HERMES_SHARED));
   /* Flag 8 with one provider built: today's tab, no folding (SPEC3 Contract S). */
-  assert(home_settings_tabs(&s) == 6 && home_settings_tab_reachable(&s, SETTINGS_HERMES) && !strstr(text, WAVESHARE_AI_SHARED_COVERS));
+  assert(home_settings_tab_reachable(&s, SETTINGS_HERMES) && !home_settings_tab_reachable(&s, SETTINGS_ACCOUNTS) && !strstr(text, WAVESHARE_AI_SHARED_COVERS));
   assert(home_ha_off(&s) && !home_ha_absent(&s));
   s.page = HOME; s.tile = tile_of(HELPER); assert(home_tile_disabled(&s, s.tile));
   home_tap(&s, 184, 224); assert(s.page == SETTINGS && s.settings_tab == SETTINGS_HERMES && s.phone.want_start);
@@ -294,7 +297,7 @@ static void home_assistant_only(void) {
   /* Flag 8 with one provider built: its own tab stays, says "Shared with", no folding (SPEC3 Contract S). */
   home_ui f = board(); f.page = SETTINGS; f.settings_tab = SETTINGS_HOME_ASSISTANT;
   phone_status sh = status_of(PH_NONE, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, ""); home_provider_apply(&f, SETTINGS_HOME_ASSISTANT, &sh, true);
-  home_settings_tick(&f); assert(f.settings_tab == SETTINGS_HOME_ASSISTANT && home_settings_tab_reachable(&f, SETTINGS_HOME_ASSISTANT) && home_settings_tabs(&f) == 4);
+  home_settings_tick(&f); assert(f.settings_tab == SETTINGS_HOME_ASSISTANT && home_settings_tab_reachable(&f, SETTINGS_HOME_ASSISTANT) && home_settings_parent(&f, SETTINGS_HOME_ASSISTANT) == SETTINGS_MENU);
   f.phone_ha.showing = false; screen_text(&f, text, sizeof text); assert(strstr(text, WAVESHARE_AI_HOME_ASSISTANT_SHARED) && !strstr(text, WAVESHARE_AI_SHARED_COVERS));
   f.page = HOME; f.tile = sensor; home_tap(&f, 184, 224); assert(f.page == SETTINGS && f.settings_tab == SETTINGS_HOME_ASSISTANT && f.phone_ha.want_start);
   /* WPC1 4 opens the Home Assistant QR (the only sign-in). */

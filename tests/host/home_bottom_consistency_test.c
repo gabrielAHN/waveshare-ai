@@ -1,4 +1,4 @@
-/* Parent acceptance: a reserved bottom contact remains eligible until a slow center release. */
+/* A finger from the very bottom edge can become the swipe back to Home until it leaves, however slow it is. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -35,8 +35,9 @@ static void slow_center_release(void){
 static void already_travelled_promotion(void){
  ready();sample(true,80,447);
  for(int i=0;i<40;i++)sample(true,80,447);
- sample(true,80,340); /* sparse first motion sample: do not restart progress at recognition */
- assert(ui.edge&&ui.slide_kind==HOME_MOTION_DRAG&&ui.page==SETTINGS);
+ sample(true,80,340); /* one big first step: the circle starts small all the same ... */
+ assert(ui.edge&&ui.slide_kind==HOME_MOTION_DRAG&&ui.page==SETTINGS&&ui.blob.w<40.f);
+ for(int i=0;i<16;i++)sample(true,80,340); /* ... and is where the finger is 0.16 s later */
  home_blob expected=home_blob_pull(80,447,107.f,0.f);
  assert(ui.blob.w>0.f&&fabsf(ui.blob.w-expected.w)<.001f&&fabsf(ui.blob.h-expected.h)<.001f);
  assert(fabsf(ui.blob.cx-184.f)<.001f&&fabsf(ui.blob.cy-224.f)<.001f&&fabsf(ui.blob.n-2.f)<.001f);
@@ -50,6 +51,6 @@ static void already_travelled_promotion(void){
 int main(int argc,char**argv){
  if(argc==1||!strcmp(argv[1],"release"))slow_center_release();
  if(argc==1||!strcmp(argv[1],"progress"))already_travelled_promotion();
- puts("Bottom contact: slow center release commits; promotion uses all travelled motion and actual Home pixels");
+ puts("Bottom contact: a slow release in the middle is Home; a jump of the finger is caught up with");
  return 0;
 }

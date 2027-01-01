@@ -65,20 +65,20 @@ static bool new_chat(const home_ui *s) { return !s->helper.cont && !s->helper.ch
 static const home_page pages[] = {SPARKLES, HELPER, SENSORS, SETTINGS};
 #define PAGES (int)(sizeof pages / sizeof pages[0])
 
-/* ---- C. Bottom rows: the reserved strip never taps page controls. ---- */
+/* ---- C. Bottom rows: a tap down there is the page's, like anywhere else; only the swipe up is not. ---- */
 static void bottom_taps(void) {
   home_ui s = ready(HOME); tap(&s, 184, 430); idle(&s, 400);
   assert(s.page == HOME);                                     /* below Home's card: no tile */
   s = ready(HOME); tap(&s, 184, 20); assert(s.page == SPARKLES);
   s = ready(SENSORS); tap(&s, 184, 430);
-  assert(s.page == SENSORS && !s.sensors.refresh && home_layer_rest(&s));
+  assert(s.page == SENSORS && s.sensors.refresh && home_layer_rest(&s));
   s = ready(SENSORS); tap(&s, 184, 20); assert(s.sensors.refresh);
   s = ready(SETTINGS); s.settings_tab = SETTINGS_SOUND;
   for (int x = 24; x < 344; x += 20) {
     tap(&s, x, 432); idle(&s, 200);                           /* SET_HOME_BAND: empty rows, no button */
     assert(s.page == SETTINGS && !s.sound_off && !s.session_off && home_layer_rest(&s) && s.slide_kind == HOME_MOTION_NONE);
   }
-  puts("C bottom rows: reserved strip takes no Sensor/Settings/Home-card tap");
+  puts("C bottom rows: a tap reads the sensors again; Settings and Home have nothing to tap there");
 }
 /* ---- E. Ask: the pull down is a new chat: from the top band (y < 72), or anywhere with nothing to scroll. ---- */
 static void ask_new_chat(void) {
@@ -396,7 +396,7 @@ static void wgs1(void) {
     unsigned used = s.helper.log.used;
     replay(&s, GESTURE_HOME); idle(&s, 600);
     assert(s.page == HOME && home_layer_rest(&s) && s.helper.log.used == used);  /* WGS1 3: the Home pull */
-    assert(s.input.scene.strength == 0 && s.input.scene.press_n == 0);         /* ...never paints */
+    assert(!s.input.down && s.input.scene.press_n == (pages[k] == SPARKLES));  /* ...the water had only its first touch */
   }
   for (int from = 0; from < HOME_TILES; from++) {
     home_ui s = with_chat(); s.page = HOME; s.tile = from;
@@ -411,19 +411,19 @@ static void wgs1(void) {
   assert(s.page == HELPER && !s.helper.cont && !strcmp(s.helper.note, "New chat"));   /* also with no chat on the page */
   puts("L WGS1 3 = the Home pull, 5 = open Ask, 1 = newer messages, 15 = top pull new chat");
 }
-/* ---- M. Settings safe area: the bottom 28 rows stay empty (rounded panel); no gesture band. ---- */
+/* ---- M. Settings safe area: the bottom 28 rows stay empty (rounded panel); no gesture band at the top. ---- */
 static void safe_area(void) {
 #ifdef HOME_TOP_EDGE_PX
   assert(!"HOME_TOP_EDGE_PX is gone: nothing reserves the top band");
 #endif
 #ifdef HOME_BOTTOM_EDGE_Y
-  assert(!"HOME_BOTTOM_EDGE_Y is gone: the Home pull starts in a zone, not a band");
+  assert(!"HOME_BOTTOM_EDGE_Y is gone: the swipe Home starts in a zone, not a band");
 #endif
-  assert(SET_HOME_BAND == 28 && SET_BOTTOM_Y == 420 && HOME_PULL_ZONE_Y == 420 && HELPER_TOP_BAND == 72 && HELPER_DOWN_PX == 110);
+  assert(SET_HOME_BAND == 28 && SET_BOTTOM_Y == 420 && HOME_PULL_ZONE_Y == 336 && HOME_PULL_EDGE_Y == SET_BOTTOM_Y && HELPER_TOP_BAND == 72 && HELPER_DOWN_PX == 110);
   assert(set_safe_px(184, 419) && !set_safe_px(184, 420) && !set_safe_px(184, 447));
   assert(set_safe_px(184, 16) && set_safe_px(184, 20) && !set_safe_px(184, 15));
   assert(!set_safe_px(16, 419) && !set_safe_px(351, 419));   /* rounded bottom corners */
-  puts("M safe area: bottom 28 rows are the Home pull zone; the top band stays free");
+  puts("M safe area: nothing to tap in the bottom 28 rows, the surest start of the swipe Home; the top band stays free");
 }
 
 int main(int argc, char **argv) {

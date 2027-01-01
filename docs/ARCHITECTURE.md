@@ -55,7 +55,7 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    provider (Anthropic, OpenAI Codex and OpenRouter have explicit codes, unknown stays neutral); neither is drawn.
    Stale/failed/empty live evidence clears automatic activity; what a finger makes (`sparkles_finger.h`) remains
    independent. Device live freshness is 10 s.
-   Settings > Sound picks what drives them (`sparkle_source.h`): Hermes sessions (default), Home Assistant or Off,
+   Settings > Sparkles picks what drives them (`sparkle_source.h`): Hermes sessions (default), Home Assistant or Off,
    stored in NVS key `session` as 1, 2 or 0 (absent or unknown means Hermes). With Home Assistant the board does not
    fetch `/v1/live`; it reads `/v1/home` while Home or Sparkles shows and turns each known reading into one entry of
    the same live view: idle when good, working when medium or bad, level 1-2 for medium, 3-4 for bad. Freshness is 45 s.
@@ -120,13 +120,15 @@ Persisted `pair` record (`PAR1`) stores state, bridge base/name and certificate 
 | `paired` (3) | reserved record state; UI authorization is resolved from phone status |
 
 Home tiles are ON, LOADING or OFF, with a reason instead of a speculative failure while checks
-are pending. Pulling **up from the bottom 28 px** (`y >= 420`) toward screen centre `(184,224)`
-reserves Home only after upward travel wins; buffered non-Home input keeps its original timestamps
-and hold timing. A circle fixed at physical panel centre expands with upward distance, revealing the
-actual Home frame inside while the untransformed outgoing page remains outside. The saved semantic
-accent appears only on the narrow antialiased edge. Releasing at centre, or after an upward flick of
-at least **24 px** at **0.5 px/ms**, commits Home; a partial flick reaches diagonal corner cover within
-**240 ms**, while a slow partial pull contracts to zero and restores the exact page within **220 ms**.
+are pending. The way back to Home, on every page, is a swipe **from the lowest quarter of the screen**
+(`y >= 336`) **to its middle**. The page has the finger from its first moment, so the mic answers at once; after
+12 px up (15 from above the bottom edge) it is the swipe's, and the page does nothing with it. What the page has really begun stays the page's
+(a recording, a finger that plays with the water or scrolls a menu longer than the screen); from the very bottom
+edge (`y >= 420`) a finger can rest as long as it likes and then swipe. Meanwhile a circle in the middle of the panel opens on the actual Home frame,
+with a ring of the theme's colour round it and the page outside. It is as far as the finger is, but takes at least
+**260 ms** for the whole way: a flick lasts a tenth of a second, which is three frames. Let go past six tenths of
+the way, or quickly (**0.5 px/ms** after **24 px**; 56 px from above the bottom edge), it is Home and the circle
+opens the rest of the way within **240 ms**; otherwise it closes within **220 ms** and the page is back.
 Tile OPEN keeps its existing slide. The presenter, outgoing snapshot and Home cache retain single-owner safety.
 
 NVS `home_wifi` stores Wi-Fi copy-on-write slots (`station`, `station2`, `wifi_slot`), `hotspot`,

@@ -21,13 +21,13 @@ int main(void){
                         wifi_tab(true,true,true,false),wifi_tab(true,true,true,true)};
  for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
   home_ui s=cases[i];
-  /* The only target on the Wi-Fi page is its Back (to the menu): nothing to set, search or sign in to. */
+  /* The only target on the Wi-Fi page is its Back (to the Device menu): nothing to set, search or sign in to. */
   settings_buttons wb=home_settings_buttons(&s,0);
   assert(wb.count==1&&wb.t[0].action==SA_MENU);
   /* WPC1 5 presses that Back, 6 has nothing second to press. */
-  home_ui t=s;assert(!pair_cmd_apply(&t,PAIR_CMD_BUTTON_B));t=s;assert(pair_cmd_apply(&t,PAIR_CMD_BUTTON_A)&&t.settings_tab==SETTINGS_MENU);
-  /* A tap anywhere above the Home band, outside Back, changes nothing but the tap bookkeeping. */
-  for(int y=60;y<400;y+=37)for(int x=40;x<330;x+=41){
+  home_ui t=s;assert(!pair_cmd_apply(&t,PAIR_CMD_BUTTON_B));t=s;assert(pair_cmd_apply(&t,PAIR_CMD_BUTTON_A)&&t.settings_tab==SETTINGS_DEVICE);
+  /* A tap anywhere below the title strip (a tap there is Back) and above the Home band, outside Back, changes nothing but the tap bookkeeping. */
+  for(int y=SET_STRIP_H+4;y<400;y+=37)for(int x=40;x<330;x+=41){
    if(home_settings_hit(&wb,x,y)>=0)continue;
    home_ui u=s;int64_t at=u.input.stamp_us+20000;home_sample(&u,at,true,x,y);home_sample(&u,at+40000,false,x,y);
    assert(u.page==SETTINGS&&u.settings_tab==SETTINGS_WIFI&&u.action==HOME_NONE&&!memcmp(&u.credentials,&s.credentials,sizeof s.credentials));

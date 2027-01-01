@@ -248,6 +248,7 @@ static void owner(void *arg){
  home_reveal_set_scratch(home_reveal_fallback);
  page_snap.px=heap_caps_malloc(W*H*sizeof(uint16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(page_snap.px)page_snap.home=heap_caps_malloc(W*H*sizeof(uint16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+ home_settings_slides(page_snap.px&&page_snap.home);  /* the Settings slide draws its two pages into these; without them the level just changes */
  ESP_LOGI(TAG,"HOME_SNAPSHOT bytes=%u ok=%d home_cache=%d%s",(unsigned)(W*H*sizeof(uint16_t)),page_snap.px!=NULL,page_snap.home!=NULL,page_snap.px?"":" fallback=owner-scratch");
  /* Home tiles: every tile's finished picture, the rows its graphic can reach (home_icons.h), so a swipe frame only
   * copies rows. No memory = the same pixels painted straight into the frame, only slower. */

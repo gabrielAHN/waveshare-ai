@@ -45,7 +45,7 @@ echo "HOST_C_SUITES pass=$pass total=${#suites[@]}${HOST_TEST_DEFINES:+ defines=
 # the tiles exactly as main/CMakeLists.txt maps them: Hermes = Sparkles or Ask, Home Assistant = Sensor.
 if [[ $# -eq 0 && -z "${HOST_TEST_DEFINES:-}" ]]; then
   PLUGIN_MATRIX=(000 001 010 011 100 101 110 111)
-  MATRIX_SUITES=(plugin_tiles_test tile_plugins_test wifi_flash_only_test home_icons_test)
+  MATRIX_SUITES=(plugin_tiles_test tile_plugins_test wifi_flash_only_test home_icons_test settings_tree_test)
   mpass=0
   for combo in "${PLUGIN_MATRIX[@]}"; do
     hermes=0; [[ "${combo:0:2}" != 00 ]] && hermes=1

@@ -1,6 +1,12 @@
 #pragma once
 /* Pure Settings UI vocabulary. State transitions stay in home_ui.h; rendering stays in
- * home_render.h. There is deliberately no keyboard or editable credential field. */
+ * home_render.h. There is deliberately no keyboard or editable credential field.
+ * Levels (settings_page): the top menu, a sub-menu per service (Device, Ask, Accounts; settings_menu.h) and the pages
+ * under them. Every level below the top menu goes back exactly one level, three ways alike: its Back button, a tap on
+ * the title strip (SET_STRIP_H, where a '<' stands before the title), or a sideways swipe, left or right
+ * (SETTINGS_SWIPE_PX, or a SETTINGS_FLICK_*). From a picker, a QR or a sign-out question that one level is the page
+ * under it. The top menu has no Back and ignores sideways swipes. The page follows the finger and slides
+ * (home_ui.h home_settings_slide_*); the level itself changes at the release or the tap. */
 #define SET_EDGE 16
 #define SET_PANEL_R 56
 /* The bottom SET_HOME_BAND rows stay empty on every Settings screen (the panel's rounded bottom; the
@@ -28,7 +34,7 @@
 #define SET_BACK_NARROW_W 140   /* Back beside Sign out (still the 140 px minimum) */
 #define SET_SIGNOUT_W (SET_W-SET_BACK_NARROW_W-12)  /* 168: "Sign out" in the big font */
 #define SET_TITLE_X 30   /* page titles start clear of the rounded corner (at y 26 the arc leaves x >= 30) and end 4 px before the low power icon (x 286) */
-#define SET_TITLE_W 252  /* = "Home Assistant" (14 characters) in the big font */
+#define SET_TITLE_W 252  /* = "Home Assistant" (14 characters) in the big font; after a '<' (SET_LT_W) 12 fit, longer ones go small */
 #define SET_TITLE_Y 26
 #define SETTINGS_SWIPE_PX 56     /* a sideways swipe this long (and more across than down) goes back one level ... */
 #define SETTINGS_FLICK_PX 24      /* ... or a flick: this long ... */
@@ -60,7 +66,8 @@ typedef enum {SS_NO_WIFI,SS_JOINING,SS_FIND,SS_CODE,SS_QR,SS_STATUS,SS_SIGNOUT,S
  SS_BOT,    /* a bot's page: Show on Ask, Thinking, Model */
  SS_PICK    /* Thinking or Model: the grid of choices */} settings_screen;
 typedef enum {SA_NONE,SA_SCAN,SA_PICK0,SA_PICK1,SA_CANCEL,SA_RETRY,SA_BACK,SA_SIGNIN,
- SA_SIGNOUT_ASK,SA_SIGNOUT_YES,SA_SIGNOUT_NO,SA_SOUND,SA_THEME,SA_ACCENT,
+ SA_SIGNOUT_ASK,SA_SIGNOUT_YES,SA_SIGNOUT_NO,SA_SOUND,
+ SA_THEME=SA_SOUND+2,SA_ACCENT,   /* 12 was the Sound page's Sparkles row (now the Sparkles page's cells): the numbers stay */
  SA_MENU,   /* Back: from a page up to its menu */
  SA_OPEN,   /* a menu row: open its sub-menu or page (target.page) */
  SA_BOT0,SA_BOT1,SA_BOT2, /* a bot's page: show or hide that bot (once the Bots page) */

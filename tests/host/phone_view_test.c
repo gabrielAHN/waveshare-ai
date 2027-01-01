@@ -99,7 +99,7 @@ int main(void) {
 
   /* Opening Settings on Wi-Fi with the gate enforced opens the QR by itself (no small buttons). */
   s.connected = true;
-  tap(&s, 180, 10);
+  tap(&s, 184, 440);
   assert(s.phone.showing && s.phone.want_start && !s.pair.want_scan);
   s.phone.want_start = false;
   /* Waiting: the QR card is drawn, module-exact, on a white card with a quiet zone. */
@@ -167,7 +167,7 @@ int main(void) {
   render(&s, A);
   s.page = HELPER; home_bots_sync(&s, s.live_now_us); assert(s.helper.block == BR_LOADING || s.helper.block == BR_NONE);
   assert(s.helper.block != BR_PHONE && s.helper.block != BR_UPSTREAM); s.page = SETTINGS;  /* never "disabled" once signed in */
-  tap(&s, 180, 10); assert(!s.phone.showing && home_settings_screen(&s) == SS_STATUS); /* approved: QR closes */
+  tap(&s, 184, 440); assert(!s.phone.showing && home_settings_screen(&s) == SS_STATUS); /* approved: QR closes */
   tap_action(&s, SA_SIGNOUT_ASK); assert(s.phone.confirm_signout && !s.phone.want_forget);   /* Sign out */
   assert(home_settings_screen(&s) == SS_SIGNOUT);
   tap_action(&s, SA_SIGNOUT_YES); assert(s.phone.want_forget && !s.phone.confirm_signout); s.phone.want_forget = false;

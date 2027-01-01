@@ -37,13 +37,12 @@ static void sample(home_ui *s, int dt_us, bool down, int x, int y) {
   home_sample(s, now_us, down, x, y);
 }
 
-/* Deliberately independent of the renderer: pixels well away from the circle edge are wholly Home
- * or wholly outgoing. The AA-edge suite owns the omitted boundary band. */
-static float shape_level(const home_blob *b, int x, int y) {
-  float ux = fabsf(((float)x + .5f - b->cx) / (b->w * .5f));
-  float uy = fabsf(((float)y + .5f - b->cy) / (b->h * .5f));
-  return powf(ux, b->n) + powf(uy, b->n);
-}
+/* Deliberately independent of the renderer: how far inside the circle's edge a pixel is. Clear of the ring (in_home) it is
+ * wholly Home, outside the circle (in_page) wholly the page. */
+static float depth(const home_blob *b, int x, int y) { return b->w * .5f - hypotf((float)x + .5f - b->cx, (float)y + .5f - b->cy); }
+static bool in_home(const home_blob *b, int x, int y) { return depth(b, x, y) > HOME_RING_PX + 2; }
+static bool in_page(const home_blob *b, int x, int y) { return depth(b, x, y) < -2; }
+#define CATCH_UP 300000   /* longer than HOME_REVEAL_MS: after this the circle is where the finger is */
 
 /* Slice 1: a centered circle reveals actual Home over the real outgoing page. */
 static void immediate_flat_accent(void) {
@@ -54,7 +53,7 @@ static void immediate_flat_accent(void) {
   sample(&s, 10000, true, 150, 440);
   sample(&s, 10000, true, 150, 428);
   assert(s.edge && s.slide_kind == HOME_MOTION_DRAG && s.page == SETTINGS);
-  sample(&s,10000,true,150,350);
+  sample(&s, CATCH_UP, true, 150, 320);
 
   home_ui h = s;
   h.page = HOME;
@@ -71,10 +70,9 @@ static void immediate_flat_accent(void) {
 
   int interior = 0, exterior = 0;
   for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) {
-    float q = shape_level(&s.blob, x, y);
     uint16_t got = frame[y * 368 + x];
-    if (q <= .75f) { assert(got == home[y * 368 + x]); interior++; }
-    if (q >= 1.25f) { assert(got == outgoing[y * 368 + x]); exterior++; }
+    if (in_home(&s.blob, x, y)) { assert(got == home[y * 368 + x]); interior++; }
+    if (in_page(&s.blob, x, y)) { assert(got == outgoing[y * 368 + x]); exterior++; }
   }
   assert(interior > 1000 && exterior > 1000);
   assert(frame[224 * 368 + 184] != outgoing[224 * 368 + 184]);
@@ -122,7 +120,7 @@ static void held_geometry(void) {
   int changed_mid = 0;
   for (size_t k = 0; k < sizeof ys / sizeof ys[0]; k++) {
     int y = ys[k], dx = (184 - ax) * (ay - y) / (ay - HOME_PULL_CENTER_Y);
-    sample(&s, 10000, true, ax + dx, y);
+    sample(&s, CATCH_UP, true, ax + dx, y);
     assert(s.edge && s.slide_kind == HOME_MOTION_DRAG && s.page == SETTINGS);
     assert(s.blob.w >= prev_w && s.blob.h >= prev_h);
     float a = s.blob.w * s.blob.h;
@@ -154,18 +152,19 @@ static void held_geometry(void) {
   assert(home_visual_equal(&before_hold, &s));
   assert(!memcmp(&before_hold.blob, &s.blob, sizeof s.blob));
 
-  sample(&s, 10000, true, ax + 24, 320);
+  sample(&s, CATCH_UP, true, ax + 24, 320);
   home_blob reversed = s.blob;
   assert(reversed.w > 0 && reversed.h > 0);
   home_ui same = ready(SETTINGS);
   sample(&same, 10000, true, ax, ay);
   sample(&same, 140000, true, ax + 24, 320);
+  sample(&same, CATCH_UP, true, ax + 24, 320);
   assert(!memcmp(&reversed, &same.blob, sizeof reversed));
   home_ui still = same;
   sample(&same, 120000, true, ax + 24, 320);
   assert(home_visual_equal(&still, &same) && !memcmp(&still.blob, &same.blob, sizeof same.blob));
 
-  sample(&s, 10000, true, 184, HOME_PULL_CENTER_Y);
+  sample(&s, CATCH_UP, true, 184, HOME_PULL_CENTER_Y);
   sample(&s, 10000, false, 0, 0);
   assert(s.page == HOME);
   render_home_ref(&s);
@@ -186,6 +185,7 @@ static void stationary_all_pages(void) {
     sample(&s, 10000, true, 146, 440);
     sample(&s, 10000, true, 150, 408);
     assert(s.edge && s.slide_kind == HOME_MOTION_DRAG && s.page == pages[k]);
+    sample(&s, CATCH_UP, true, 150, 408);
     home_snapshot snap;
     poison_sources(&s, &snap, (unsigned)(40 + k));
     snap.home = homebuf;
@@ -280,8 +280,9 @@ static void themes_and_cache(void) {
     s.theme_mode = (uint8_t)mode;
     s.accent = (uint8_t)accent_index;
     sample(&s, 10000, true, 142, 440);
-    sample(&s, 10000, true, 146, 408);
+    sample(&s, 10000, true, 146, 320);
     assert(s.edge && s.slide_kind == HOME_MOTION_DRAG);
+    sample(&s, CATCH_UP, true, 146, 320);
     home_ui outgoing_state=s;outgoing_state.slide_kind=HOME_MOTION_NONE;
     assert(home_render(&outgoing_state,outgoing,N));
     home_snapshot snap;
@@ -293,9 +294,8 @@ static void themes_and_cache(void) {
     assert(!memcmp(homebuf, home, sizeof home));
     int interior = 0, exterior = 0;
     for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) {
-      float q = shape_level(&s.blob, x, y);
-      if (q <= .75f) {assert(frame[y*368+x]==home[y*368+x]);interior++;}
-      if (q >= 1.25f) {exterior++;}
+      if (in_home(&s.blob, x, y)) {assert(frame[y*368+x]==home[y*368+x]);interior++;}
+      if (in_page(&s.blob, x, y)) {exterior++;}
     }
     assert(interior > 10 && exterior > 1000);
 
@@ -321,8 +321,7 @@ static void themes_and_cache(void) {
     assert(snap.home_key == home_cache_key(&s) && homebuf[0] != 0x1234);
     assert(!memcmp(homebuf, home, sizeof home));
     for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) {
-      float q = shape_level(&s.blob, x, y);
-      if (q <= .75f) assert(frame3[y * 368 + x] == home[y * 368 + x]);
+      if (in_home(&s.blob, x, y)) assert(frame3[y * 368 + x] == home[y * 368 + x]);
     }
   }
   puts("slice 4 preservation: 2 modes x 5 accents cache/reuse/invalidation and held theme changes");
