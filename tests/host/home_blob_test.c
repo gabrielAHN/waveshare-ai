@@ -108,13 +108,13 @@ static void solid(void) {
     assert(!memcmp(f1, f2, sizeof f1)); int in = 0, out = 0;
     for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) {
       float deep = shapes[k].w * .5f - hypotf((float)x + .5f - shapes[k].cx, (float)y + .5f - shapes[k].cy);   /* inside its edge */
-      if (deep > HOME_RING_PX + 2) { assert(f1[y * 368 + x] == home[y * 368 + x]); in++; }
-      if (deep > 2 && deep < HOME_RING_PX / 4 && shapes[k].w < 2 * HOME_RING_FADE) assert(f1[y * 368 + x] == accent);   /* the ring is solid at the edge */
+      if (deep > HOME_LINE_PX + 2) { assert(f1[y * 368 + x] == home[y * 368 + x]); in++; }
+      if (deep > 2 && deep < HOME_LINE_PX / 4 && shapes[k].w < 2 * HOME_LINE_FADE) assert(f1[y * 368 + x] == accent);   /* the line is solid at the edge */
       if (deep < -2) { assert(f1[y * 368 + x] == ref[y * 368 + x]); out++; }
     }
-    assert((in > 100 || shapes[k].w < 2 * HOME_RING_PX) && out > 100);
+    assert((in > 100 || shapes[k].w < 2 * HOME_LINE_PX) && out > 100);
   }
-  puts("N circle: Home inside, a ring of the accent along the edge, the page outside; paths match");
+  puts("N circle: Home inside, a line of the accent along the edge, the page outside; paths match");
 }
 
 static home_ui ready(home_page page, int mode, int accent) {

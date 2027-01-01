@@ -6,7 +6,7 @@
  *  D  let go: past six tenths of the way, or quickly upward = Home; else the page comes back.
  *  E  the page keeps what is not that swipe: the mic (also just under it), Stop, the water, buttons, sideways.
  *  F  a finger that first rests at the very bottom edge can still swipe.
- *  G  the circle: theme colour at first, then a ring of it with the real Home inside; at the end plain Home.
+ *  G  the circle: a dot of the theme's colour at first, then a thin line of it round the real Home; at the end plain Home.
  * `home_return_test <section>` runs one section. */
 #include <assert.h>
 #include <math.h>
@@ -296,18 +296,18 @@ static void ring(void) {
       for (int Y = 0; Y < 448; Y++) for (int X = 0; X < 368; X++) {
         const float d = hypotf(X + .5f - 184, Y + .5f - 224); const uint16_t c = out[Y * 368 + X];
         if (d > R + 1.5f) assert(c == page_px[Y * 368 + X]);                                  /* outside: the page */
-        else if (d < R - 26) { assert(c == home_px[Y * 368 + X]); in++; }                      /* inside: the real Home */
+        else if (d < R - 14) { assert(c == home_px[Y * 368 + X]); in++; }                      /* inside: the real Home */
         else if (d < R - 1.5f && d > R - 8) { band++; if (away(c, blue) < away(home_px[Y * 368 + X], blue) || c == blue) tinted++; }
       }
       if (R > 12 && R < 180) { assert(band > 50 && tinted >= band * 95 / 100); checked++; }     /* the theme's colour goes round it */
       if (R > 60) assert(in > 1000);
-      if (R > 3 && R < 7) assert(away(out[224 * 368 + 184], blue) <= 8);                       /* it starts as a dot of that colour */
+      if (R > 2 && R < 7) assert(away(out[224 * 368 + 184], blue) * 2 <= away(home_px[224 * 368 + 184], blue) + 16);   /* it starts as a dot of that colour */
     }
     assert(checked >= 6 && ui.blob.w == HOME_REVEAL_DIAMETER);
     ui.page = HOME; ui.slide_kind = HOME_MOTION_NONE; assert(home_render(&ui, plain, SPARKLES_PIXELS));
     assert(!memcmp(out, plain, sizeof plain));                                                 /* full: plain Home, no seam when the circle ends */
   }
-  puts("G the circle: a dot of the theme's colour, then a ring of it round the real Home, then plain Home");
+  puts("G the circle: a dot of the theme's colour, then a thin line of it round the real Home, then plain Home");
 }
 
 int main(int argc, char **argv) {

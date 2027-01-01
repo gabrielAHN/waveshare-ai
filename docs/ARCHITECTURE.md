@@ -125,7 +125,7 @@ are pending. The way back to Home, on every page, is a swipe **from the lowest q
 12 px up (15 from above the bottom edge) it is the swipe's, and the page does nothing with it. What the page has really begun stays the page's
 (a recording, a finger that plays with the water or scrolls a menu longer than the screen); from the very bottom
 edge (`y >= 420`) a finger can rest as long as it likes and then swipe. Meanwhile a circle in the middle of the panel opens on the actual Home frame,
-with a ring of the theme's colour round it and the page outside. It is as far as the finger is, but takes at least
+with a thin soft line of the theme's colour at its edge and the page outside. It is as far as the finger is, but takes at least
 **260 ms** for the whole way: a flick lasts a tenth of a second, which is three frames. Let go past six tenths of
 the way, or quickly (**0.5 px/ms** after **24 px**; 56 px from above the bottom edge), it is Home and the circle
 opens the rest of the way within **240 ms**; otherwise it closes within **220 ms** and the page is back.

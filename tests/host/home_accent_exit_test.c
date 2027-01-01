@@ -37,10 +37,10 @@ static void sample(home_ui *s, int dt_us, bool down, int x, int y) {
   home_sample(s, now_us, down, x, y);
 }
 
-/* Deliberately independent of the renderer: how far inside the circle's edge a pixel is. Clear of the ring (in_home) it is
+/* Deliberately independent of the renderer: how far inside the circle's edge a pixel is. Clear of the line (in_home) it is
  * wholly Home, outside the circle (in_page) wholly the page. */
 static float depth(const home_blob *b, int x, int y) { return b->w * .5f - hypotf((float)x + .5f - b->cx, (float)y + .5f - b->cy); }
-static bool in_home(const home_blob *b, int x, int y) { return depth(b, x, y) > HOME_RING_PX + 2; }
+static bool in_home(const home_blob *b, int x, int y) { return depth(b, x, y) > HOME_LINE_PX + 2; }
 static bool in_page(const home_blob *b, int x, int y) { return depth(b, x, y) < -2; }
 #define CATCH_UP 300000   /* longer than HOME_REVEAL_MS: after this the circle is where the finger is */
 

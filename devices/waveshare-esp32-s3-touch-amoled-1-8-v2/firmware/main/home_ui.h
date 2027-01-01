@@ -838,7 +838,7 @@ static inline void home_open_settings(home_ui*s){
  * the page does nothing with it. What the page has really begun with it stays the page's (home_pull_need): a recording,
  * a finger that plays with the water, scrolls a long menu or went down first. The very bottom edge (y >= HOME_PULL_EDGE_Y) lies under every
  * control: from there it is this swipe however long the finger rested or wandered first.
- * Meanwhile a circle in the middle of the panel opens on the real Home, a ring of the theme's colour round it
+ * Meanwhile a circle in the middle of the panel opens on the real Home, a thin line of the theme's colour round it
  * (home_blob_pull, home_render.h home_reveal_draw). It is as far as the finger is, but takes HOME_REVEAL_MS at least for
  * the whole way: a flick is over in 0.1 s and the panel shows only three pictures in that time.
  * Let go past HOME_PULL_GO of the way, or quickly upward: Home, and the circle goes on from where it is to the corners

@@ -54,12 +54,12 @@ static void pixels_and_edge(void) {
   for (int x = 0; x < 368; x++) {
     uint16_t got = frame[224 * 368 + x];
     int d = abs(x - 184);
-    if (d + HOME_RING_PX + 3 < radius) { assert(got == home[224 * 368 + x]); pure_home++; }
+    if (d + HOME_LINE_PX + 3 < radius) { assert(got == home[224 * 368 + x]); pure_home++; }
     else if (d > radius + 3) { assert(got == outgoing[224 * 368 + x]); pure_outgoing++; }
     else if (got != home[224 * 368 + x] && got != outgoing[224 * 368 + x]) ring++;
   }
-  assert(pure_home > 20 && pure_outgoing > 20 && ring >= 2 * HOME_RING_PX - 8 && ring <= 2 * HOME_RING_PX + 8);
-  puts("circle compositor pixels: Home inside, the page outside, a ring of the accent between them");
+  assert(pure_home > 20 && pure_outgoing > 20 && ring >= 2 * HOME_LINE_PX - 8 && ring <= 2 * HOME_LINE_PX + 8);
+  puts("circle compositor pixels: Home inside, the page outside, a thin line of the accent between them");
 }
 
 static void source_selection(void) {
