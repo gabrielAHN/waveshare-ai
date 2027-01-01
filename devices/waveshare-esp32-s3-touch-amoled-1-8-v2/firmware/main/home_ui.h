@@ -1071,7 +1071,7 @@ static inline void home_settings_drag(home_ui*s,int dx,int dy){
   if(!home_settings_back_view(s,&to))return;
   s->set_kind=SET_SLIDE_DRAG;s->set_tab=s->settings_tab;s->set_other=to;s->set_id=++home_slide_ids;s->set_front=0;
  }
- int x=dx<0?dx+SETTINGS_FOLLOW_PX:dx-SETTINGS_FOLLOW_PX;
+ int x=abs(dx)<=SETTINGS_FOLLOW_PX?0:dx<0?dx+SETTINGS_FOLLOW_PX:dx-SETTINGS_FOLLOW_PX;   /* (back near where it came down: at rest) */
  s->set_x=(short)(x<-368?-368:(x>368?368:x));
 }
 /* Let go after a drag: far enough sideways (or a flick) goes back one level, as the screen's Back does. The page the finger held

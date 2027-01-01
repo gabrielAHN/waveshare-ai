@@ -27,5 +27,15 @@ int main(void){
   panel_ui_suppress(&h,t+=10000);
   assert(!home_motion_moving(&h)&&h.tile_pop==0&&h.press==0&&h.tile==1);
   home_ui b=h;panel_ui_suppress(&h,t+=10000);assert(home_visual_equal(&h,&b));}
+ /* The same while a Settings level slides in by itself, or is held half way by a finger: no picture of two levels stays. */
+ home_settings_slides(true);
+ for(int held=0;held<2;held++){home_ui h={.page=SETTINGS,.settings_tab=held?SETTINGS_BATTERY:SETTINGS_MENU};int64_t t=1000000;
+  home_sample(&h,t,false,0,0);
+  if(held)for(int k=0;k<=8;k++)home_sample(&h,t+=10000,true,100+12*k,220);
+  else{const settings_buttons b=home_settings_buttons(&h,t);home_sample(&h,t+=10000,true,b.t[0].x+b.t[0].w/2,b.t[0].y+b.t[0].h/2);home_sample(&h,t+=40000,false,0,0);}
+  const settings_page on=h.settings_tab;assert(home_settings_slide_x(&h)!=0&&!home_layer_rest(&h));
+  panel_ui_suppress(&h,t+=10000);
+  assert(home_settings_slide_x(&h)==0&&home_layer_rest(&h)&&h.settings_tab==on);
+  home_ui b=h;panel_ui_suppress(&h,t+=10000);assert(home_visual_equal(&h,&b));}
  return 0;
 }

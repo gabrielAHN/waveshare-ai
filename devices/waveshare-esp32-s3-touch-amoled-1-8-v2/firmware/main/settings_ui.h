@@ -2,9 +2,9 @@
 /* Pure Settings UI vocabulary. State transitions stay in home_ui.h; rendering stays in
  * home_render.h. There is deliberately no keyboard or editable credential field.
  * Levels (settings_page): the top menu, a sub-menu per service (Device, Ask, Accounts; settings_menu.h) and the pages
- * under them. Every level below the top menu goes back exactly one level, three ways alike: its Back button, a tap on
- * the title strip (SET_STRIP_H, where a '<' stands before the title), or a sideways swipe, left or right
- * (SETTINGS_SWIPE_PX, or a SETTINGS_FLICK_*). From a picker, a QR or a sign-out question that one level is the page
+ * under them. Every level below the top menu goes back exactly one level by a tap on the title strip (SET_STRIP_H, where
+ * a '<' stands before the title) or a sideways swipe, left or right (SETTINGS_SWIPE_PX, or a SETTINGS_FLICK_*), and a
+ * page by its Back button as well (a sub-menu has none). From a picker, a QR or a sign-out question that one level is the page
  * under it. The top menu has no Back and ignores sideways swipes. The page follows the finger and slides
  * (home_ui.h home_settings_slide_*); the level itself changes at the release or the tap. */
 #define SET_EDGE 16

@@ -602,6 +602,21 @@ int main(void) {
     }
     CHECK(doubles > 20 && swipes > 5, "looked at enough of them"); printf("settings_tree: %d second taps, %d swipes during a slide\n", doubles, swipes);
   }
+  /* ---- 9e. The finger goes back over where it came down: the page stays with it, never on the other side, without a jump ---- */
+  for (int way = -1; way <= 1; way += 2) {
+    home_settings_slides(true);
+    home_ui s = board(); s.settings_tab = SETTINGS_BATTERY; idle(&s, 20);
+    t += 10000; home_sample(&s, t, true, 184, 220);
+    int was = 0, wrong = 0, jumps = 0;
+    for (int k = 1; k <= 120; k++) {                                              /* 40 px out, back, and 40 px out the other way */
+      const int dx = way * (k <= 40 ? k : 80 - k);
+      t += 10000; home_sample(&s, t, true, 184 + dx, 220);
+      const int x = home_settings_slide_x(&s), past = abs(dx) - 14;
+      wrong += x != (past > 0 ? (dx < 0 ? -past : past) : 0); jumps += abs(x - was) > 1; was = x;
+    }
+    CHECK(wrong == 0 && jumps == 0, "the finger goes back over where it came down: the page goes with it, px by px");
+    t += 10000; home_sample(&s, t, false, 0, 0); idle(&s, 300);
+  }
   /* ---- 10. The '<' and the title ---- */
   {
     home_ui s = board(); s.settings_tab = SETTINGS_DEVICE;

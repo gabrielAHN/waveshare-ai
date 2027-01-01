@@ -3,15 +3,15 @@
 
   ~/.espressif/python_env/idf6.0_py3.12_env/bin/python tests/board/capture_settings_walk.py --log walk.log
 
-Boot -> first `LIVE_SAMPLE ... http=200` -> WLV1 page 2 (Settings, which opens on the grouped MENU) -> then, one step
-every --gap s (button-a / button-b press the first / second row of the menu, or the first / second control of a page):
-  button-a (menu row 1: the Wi-Fi page), back (WPC1 9: Back to the menu), button-b (menu row 2: the Display page),
-  back (to the menu), phone (WPC1 4: opens the Hermes page and its sign-in QR on a signed-out board; refused on a
-  signed-in one, by design), back (closes the QR), back (leaves the Hermes page for the menu).
-The menu's other rows (Sound, Battery, the account rows) are below the first two and are reached by a finger scroll,
-which the USB hooks cannot do: walk those by hand. WPC1 8 is retired and rejected. Never presses "Yes, sign out" or
-changes a setting (the Display page's first control would change the theme, so this walk only looks at it). Prints every SETTINGS_SCREEN row plus PHONE_STATUS / BOTS_SAMPLE lines
-and the per-paint render/transfer cost. USB-hook presses are NOT finger taps. Needs pyserial+esptool.
+Boot -> first `LIVE_SAMPLE ... http=200` -> WLV1 page 2 (Settings, which opens on its top menu) -> then, one step every
+--gap s (button-a / button-b press the first / second row of a menu, or the first / second control of a page):
+  button-a (row 1: the Device menu), back (WPC1 9: one level up), button-b (row 2: the Sparkles page, or Ask without
+  Hermes), back (to the top menu), phone (WPC1 4: opens the Hermes page and its sign-in QR on a signed-out board; refused
+  on a signed-in one, by design), back (closes the QR), back (leaves the Hermes page for the Accounts menu).
+No menu scrolls, but the hooks reach only its first two rows: walk the others, and the pages under Device, by hand. WPC1 8
+is retired and rejected. Never presses "Yes, sign out" or changes a setting (the first control of a page may change one,
+so this walk only opens pages). Prints every SETTINGS_SCREEN row plus PHONE_STATUS / BOTS_SAMPLE lines and the per-paint
+render/transfer cost. USB-hook presses are NOT finger taps. Needs pyserial+esptool.
 """
 import argparse
 import pathlib
