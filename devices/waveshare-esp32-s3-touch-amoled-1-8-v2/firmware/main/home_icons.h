@@ -13,8 +13,9 @@
  *   Settings = a solid slate gear, chunky rounded teeth, a clean round hole, lit from the top left.
  * Every graphic ends above HI_PILL_TOP, so a closed tile's reason (home_render.h HOME_PILL_Y) never covers it.
  * Closed (Hermes required and not ready) = the same drawing in greys; a loading Ask tile keeps Kotaro dozing in
- * colour (his shirt on in all three states). Shapes are signed distances with a 1 px antialiased edge; colours are float and dithered (4x4 ordered)
- * into RGB565, so gradients do not band; a pixel no shape reaches keeps the exact paper value (no box edge).
+ * colour (his shirt on in all three states). Shapes are signed distances with a 1 px antialiased edge; colours are
+ * float and dithered (4x4 ordered) into RGB565, so gradients do not band; a pixel no shape reaches keeps the exact
+ * paper value (no box edge).
  *
  * Cost. The owner keeps every tile's finished picture in PSRAM (home_icons_set_storage): full-width rows over the
  * band its graphic can reach (all 448 for Sparkles; the paper outside it is a plain fill), about 1.0 MB for the
@@ -26,7 +27,7 @@
  * Kotaro's life. Everything about him is a function of the step in home_icon_spec, which is a function of the clock
  * (and of the seconds since the last touch): nothing of him is stored. The step changes only when his picture does (a
  * breath, a blink, a frame of a trick, a sleeping breath), so Home rests in between. While a finger is down or the strip
- * moves the picture that is there stays (home_icon_spec.hold); he goes on from the clock afterwards.
+ * or a page moves the picture that is there stays (home_icon_spec.hold); he goes on from the clock afterwards.
  *
  * Motion. The pages move side by side 1:1 with the finger, as the pages they are: nothing shrinks, sinks or fades.
  * Two pages of the same paper meet without a seam; Sparkles meets its neighbour with a straight edge. */
@@ -50,8 +51,8 @@ enum {HI_ON,HI_LOADING,HI_OFF};
  * last for as long as the network is away, so this stays low. */
 #define HI_DOZE_HZ 1.f
 /* What a tile looks like: kind (tile_icon), state, theme, the Sparkles style, the doze or life step and the paper (RGB565).
- * No accent: no tile draws it, so a new accent repaints nothing. hold (the shown Ask tile only): a finger is down or the
- * strip moves, so whatever picture of the tile is cached is right (its step is not in its key). */
+ * No accent: no tile draws it, so a new accent repaints nothing. hold (the Ask tile only): a finger is down, the strip moves
+ * or a page does, so whatever picture of the tile is cached is right (its step is not in its key). */
 typedef struct {uint8_t kind,state,mode,style,hold;uint16_t step,paper;} home_icon_spec;
 typedef struct {float r,g,b;} hi_rgb;
 typedef struct {int kind,state;bool dark,grey;unsigned step;hi_rgb paper;} hi_ctx;

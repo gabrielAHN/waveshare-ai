@@ -60,10 +60,10 @@ tail, hind leg or paws, in any pose. The Home Ask tile's Kotaro wears the `helpe
 | loading | dozes in colour: eyes shut, a slow nod, Zz (Ask page and the Home Ask tile) |
 
 **The Home Ask tile** (`home_icons.h`) plays the same art from a step counter (no state kept): while it is ready he
-breathes, blinks and, 6 to 12 s apart, does one of his gentle own tricks (tail, yawn, stretch, scratch; never the
+breathes, blinks and, 8 to 12 s apart, does one of his gentle own tricks (tail, yawn, stretch, scratch; never the
 pee or the roll-over) at ten pictures a second; a picture is painted only when it changes. After 2 minutes without
-a touch he lies down and sleeps (a picture a second at most); a touch wakes him. A finger down or a swipe holds the
-picture that is there. Closed, he sleeps in greys; loading, he dozes.
+a touch he lies down and sleeps (a picture a second at most); a touch wakes him. A finger down, a swipe or a page that
+moves holds the picture that is there. Closed, he sleeps in greys; loading, he dozes.
 
 **Tricks.** Thirteen, from the quota menu-bar app's Kotaro, drawn live in each bot's own clothes at the
 app's 10 frames a second (from real elapsed time, so they look the same at any frame rate):

@@ -1104,7 +1104,7 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  * tile, the Sparkles style, and for the Ask tile Kotaro's step: the doze step while it loads (HI_DOZE_HZ), his life step
  * while it is ready (he is asleep after BOT_NAP_S without a touch: the time since the last touch began is what Home
  * keeps). Each step repaints his picture. Only the shown tile follows the clock, so a neighbour's cached picture stays
- * valid; while a finger is down or the strip moves the tile holds the picture that is there. */
+ * valid; while a finger is down, the strip moves or a page does, the tile holds the picture that is there. */
 static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_status*st){
  const tile_plugin*tp=&home_tiles[i];
  bool off=st->blocks&&st->state!=TILE_ON;
@@ -1113,8 +1113,9 @@ static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_
  if(tp->icon==TILE_ICON_BOTS&&st->state==TILE_LOADING){
   float t=s->input.scene.time;sp.state=HI_LOADING;  /* Kotaro dozes in colour; only the tile the strip is on follows the clock, */
   sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*HI_DOZE_HZ)&0xffffu:0u);  /* so a neighbour's cached picture stays valid */
+  sp.hold=s->in_motion;
  }else if(tp->icon==TILE_ICON_BOTS&&sp.state==HI_ON&&i==s->tile&&s->page==HOME){
-  bool held=s->down||s->drag_offset||s->home_slide_from||home_motion_moving(s);
+  bool held=s->down||s->drag_offset||s->home_slide_from||s->in_motion||home_motion_moving(s);
   int64_t last=s->track.n?s->track.t[(s->track.head+HOME_TRACK-1)%HOME_TRACK]:s->start_us,since=s->input.stamp_us-last;   /* the last touch sample */
   sp.hold=held;sp.step=hi_life_step(s->input.scene.time,held||since<0?0.f:(float)since*1e-6f);
  }
@@ -1315,9 +1316,9 @@ static inline void home_accent_draw(uint16_t*p,const uint16_t*home,const home_bl
  * and they are restored on every return so the caller's state remains byte-identical. */
 static inline int home_render_still_page(home_ui*s,home_page page,uint16_t*p,size_t pixels){
  home_page keep_page=s->page;unsigned char keep_kind=s->slide_kind;int keep_y=s->page_y;
- s->page=page;s->slide_kind=HOME_MOTION_NONE;s->page_y=0;
+ s->page=page;s->slide_kind=HOME_MOTION_NONE;s->page_y=0;s->in_motion=true;
  int ok=home_render_page(s,p,pixels);
- s->page=keep_page;s->slide_kind=keep_kind;s->page_y=keep_y;
+ s->page=keep_page;s->slide_kind=keep_kind;s->page_y=keep_y;s->in_motion=false;
  return ok;
 }
 static inline bool home_outgoing_snapshot(home_ui*s,home_snapshot*snap,

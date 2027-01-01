@@ -7,6 +7,7 @@
  *  E  the page keeps what is not that swipe: the mic (also just under it), Stop, the water, buttons, sideways.
  *  F  a finger that first rests at the very bottom edge can still swipe.
  *  G  the circle: a dot of the theme's colour at first, then a thin line of it round the real Home; at the end plain Home.
+ *  H  nothing is painted for it but the page and Home, once: Kotaro on his tile holds still while a page moves.
  * `home_return_test <section>` runs one section. */
 #include <assert.h>
 #include <math.h>
@@ -310,8 +311,54 @@ static void ring(void) {
   puts("G the circle: a dot of the theme's colour, then a thin line of it round the real Home, then plain Home");
 }
 
+/* Kotaro on the Ask tile is another picture all the time, and one picture of him is a whole frame's work: the circle
+ * opens on the one that is there, also when the finger is gone before the first frame of it is painted. */
+static void no_painting(void) {
+  int ask = -1; for (int i = 0; i < HOME_TILES; i++) if (home_tiles[i].icon == TILE_ICON_BOTS) ask = i;
+  if (ask < 0) return;
+  uint16_t *store = calloc(home_icons_store_px(), sizeof *store); assert(store); home_icons_set_storage(store);
+  int swipes = 0;
+  for (int p = 0; p < PAGES; p++) for (int wait = 0; wait < 14; wait++) for (int late = 0; late < 2; late++) {
+    ready(HOME); ui.tile = ask; lift();
+    for (int k = 0; k < 40 + 31 * wait; k++) { idle(100); assert(home_render(&ui, out, SPARKLES_PIXELS)); home_icons_still(&ui, page_px); }
+    ui.page = pages[p]; if (pages[p] == SETTINGS) ui.settings_tab = SETTINGS_DISPLAY;
+    for (int k = 0; k < 7; k++) { idle(300 + 90 * wait); home_icons_still(&ui, out); }
+    assert(home_render(&ui, page_px, SPARKLES_PIXELS));
+    home_snapshot snap = {.px = px, .home = home_px};
+    const unsigned built = home_icon_builds;
+    sample(true, 184, 447); int frames = 0;
+    for (int k = 1; k <= 10; k++) { sample(true, 184, 447 - 20 * k); if (!late && k % 3 == 0 && home_blob_shown(&ui)) { assert(home_compose(&ui, out, SPARKLES_PIXELS, &snap, page_px, ui.slide_page)); frames++; } }
+    lift();
+    for (int k = 0; k < 40 && home_blob_shown(&ui); k++) { assert(home_compose(&ui, out, SPARKLES_PIXELS, &snap, page_px, ui.slide_page)); frames++; idle(30); }
+    if (home_icon_builds != built) { fprintf(stderr, "page %d, %s: the circle waited for %u pictures of Kotaro\n", (int)pages[p], late ? "let go before its first frame" : "held", home_icon_builds - built); assert(0); }
+    assert(ui.page == HOME && frames >= 4); swipes++;
+  }
+  for (int wait = 0; wait < 14; wait++) {                     /* ... and while he dozes, the sign-in not known yet */
+    ready(HOME); ui.tile = ask; ui.phone.st.valid = false; lift();
+    for (int k = 0; k < 25; k++) { idle(100); assert(home_render(&ui, out, SPARKLES_PIXELS)); home_icons_still(&ui, page_px); }
+    ui.page = SETTINGS; ui.settings_tab = SETTINGS_DISPLAY; idle(2000 + 370 * wait);
+    home_snapshot snap = {.px = px, .home = home_px}; const unsigned built = home_icon_builds;
+    swipe(184, 447, 247, 100, 0, 0); assert(home_blob_shown(&ui) && home_compose(&ui, out, SPARKLES_PIXELS, &snap, NULL, -1)); lift();
+    for (int k = 0; k < 40 && home_blob_shown(&ui); k++) { assert(home_compose(&ui, out, SPARKLES_PIXELS, &snap, NULL, -1)); idle(30); }
+    if (ui.page != HOME || home_icon_builds != built) { fprintf(stderr, "the circle waited for %u pictures of the dozing Kotaro\n", home_icon_builds - built); assert(0); }
+  }
+  for (int wait = 0; wait < 60; wait++) {                     /* the same for the slide of a tile that opens */
+    ready(HOME); ui.tile = ask; lift();
+    for (int k = 0; k < 40 + wait; k++) { idle(100); assert(home_render(&ui, out, SPARKLES_PIXELS)); home_icons_still(&ui, page_px); }
+    home_snapshot snap = {.px = px, .home = home_px};
+    sample(true, 184, 200); sample(true, 184, 200); assert(home_render(&ui, out, SPARKLES_PIXELS)); lift();
+    const unsigned built = home_icon_builds; int frames = 0;
+    assert(ui.page == HELPER && !home_layer_rest(&ui));
+    for (int k = 0; k < 40 && !home_layer_rest(&ui); k++) { assert(home_compose(&ui, out, SPARKLES_PIXELS, &snap, NULL, -1)); frames++; idle(30); }
+    if (home_icon_builds != built) { fprintf(stderr, "the tile's slide waited for %u pictures of Kotaro\n", home_icon_builds - built); assert(0); }
+    assert(frames >= 3);
+  }
+  home_icons_set_storage(NULL); free(store);
+  printf("H quick to start: %d swipes, no picture painted while the circle opens\n", swipes);
+}
+
 int main(int argc, char **argv) {
-  static const struct { const char *name; void (*run)(void); } parts[] = {{"A", where}, {"B", seen}, {"C", with_finger}, {"D", let_go}, {"E", kept}, {"F", rest_first}, {"G", ring}};
+  static const struct { const char *name; void (*run)(void); } parts[] = {{"A", where}, {"B", seen}, {"C", with_finger}, {"D", let_go}, {"E", kept}, {"F", rest_first}, {"G", ring}, {"H", no_painting}};
   int ran = 0;
   for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) if (argc < 2 || !strcmp(argv[1], parts[i].name)) { parts[i].run(); ran++; }
   assert(ran);

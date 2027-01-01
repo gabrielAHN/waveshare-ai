@@ -81,6 +81,7 @@ typedef struct {
  int64_t start_us,home_slide_us;
  int home_slide_from;
  bool down,edge,consumed;
+ bool in_motion;            /* this picture is drawn for a page on the move (home_render_still_page): Kotaro holds still */
  /* The swipe back to Home (home_pull_watch): pull_wait = this touch started in the lowest quarter of pull_page and can still
   * become it, whatever the page does with it meanwhile; edge = it has (pull_us: since when), and is not the page's any more. blob = the circle
   * now, blob_f = how much of the finger's way it shows; blob_from = the circle at the release, blob_ax/ay = where the
