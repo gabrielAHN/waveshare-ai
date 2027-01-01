@@ -647,7 +647,7 @@ static inline void helper_kotaro_tick(helper_view *h, int64_t now, float dt, boo
     float depth = helper_nap_depth(k->idle_s);
     if (depth > 0 && !away) { k->wake_s = 1e-4f; k->wake_from = depth; }
     k->idle_s = 0;
-  } else if (k->idle_s < 3600) k->idle_s += dt;
+  } else if ((k->idle_s += dt) >= 3600) k->idle_s -= ORBS_TIME_ROUND;   /* still asleep, 600 of his breaths earlier: they go on */
   /* his own tricks: only in calm moods, never while you touch the page, never into the nap */
   bool calm = !active && !h->block && k->switch_s >= BOT_ROUTINE_SETTLE_S && !k->wake_s && !k->tap_s && !k->cheer_s &&
               k->lean == 0 && (h->state == HV_IDLE || (h->state == HV_DONE && h->mood_t >= BOT_CALM_S));

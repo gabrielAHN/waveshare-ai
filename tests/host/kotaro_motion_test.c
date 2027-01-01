@@ -160,6 +160,7 @@ static void routines(void) {
 
 /* ---- 2. nap ------------------------------------------------------------------------------------ */
 static void nap(void) {
+  float last_by;
   t = 20000000;
   home_ui s = runnable();
   idle(&s, BOT_NAP_S - .2f);
@@ -168,17 +169,35 @@ static void nap(void) {
   idle(&s, BOT_LIE_S + .6f);
   m = motion(&s);
   CHECK(m.lie >= .999f && m.eyes == BOT_EYE_ASLEEP && m.zzz > 0, "not asleep after 2 minutes (lie %.2f eyes %d)\n", m.lie, m.eyes);
-  /* slow breathing: his flank rises and falls every few seconds */
-  int ups = 0, downs = 0, flips = 0;
-  float last = m.by;
-  for (int i = 0; i < 600; i++) {
-    sample(&s, false, 0, 0);
+  /* slow breathing: his flank rises and falls every few seconds, and still does after hours (on USB the page stays on) */
+  for (int hours = 0; hours < 4; hours++) {
+    int ups = 0, downs = 0, flips = 0;
     m = motion(&s);
-    ups += m.by < 0; downs += m.by == 0;
-    flips += m.by != last;
-    last = m.by;
+    float last = m.by;
+    for (int i = 0; i < 600; i++) {
+      sample(&s, false, 0, 0);
+      m = motion(&s);
+      ups += m.by < 0; downs += m.by == 0;
+      flips += m.by != last;
+      last = m.by;
+      CHECK(m.lie >= .999f && m.eyes == BOT_EYE_ASLEEP && m.zzz > 0, "not asleep after %d h (lie %.2f eyes %d)\n", hours, m.lie, m.eyes);
+    }
+    CHECK(ups > 50 && downs > 50 && flips >= 2 && flips <= 6, "breathing after %d h: %d up, %d down, %d changes in 6 s\n", hours, ups, downs, flips);
+    for (int i = 0; i < 360; i++) { keep_fresh(&s); idle(&s, 10); }
   }
-  CHECK(ups > 50 && downs > 50 && flips >= 2 && flips <= 6, "breathing: %d up, %d down, %d changes in 6 s\n", ups, downs, flips);
+  /* each of those hours the counter starts over, and no breath is cut short or drawn out by it */
+  int length = 0, seen = 0, over = 0;
+  float before = s.helper.kot.idle_s;
+  last_by = motion(&s).by;
+  for (int i = 0; i < 370000; i++) {
+    if (i % 1000 == 0) keep_fresh(&s);
+    sample(&s, false, 0, 0);
+    over += s.helper.kot.idle_s < before; before = s.helper.kot.idle_s;
+    const float by = motion(&s).by;
+    length++;
+    if (by != last_by) { if (seen++) CHECK(length > 210 && length < 320, "a breath of %d ms, counter at %.1f\n", length * 10, before); length = 0; last_by = by; }
+  }
+  CHECK(over == 1 && seen > 1300, "the counter started over %d times, %d breaths\n", over, seen);
   /* the drawing: eyes shut, Zz, inside the box */
   bot_pose b = helper_bot_pose(&s.helper, BOT_LOOK_CODING);
   for (int i = 0; i < SPARKLES_PIXELS; i++) fr[i] = 0x0841;
