@@ -6,21 +6,27 @@
  *   Sparkles = the page itself, edge to edge and at its own scale: the still water of the style it opens in
  *              (home_sparkle_still), with the live bubbles of the open sessions drawn over it by the page's own
  *              functions at the page's own places (home_render.h home_tile_bubbles). Opening it moves nothing.
- *   Ask      = Kotaro alone (bot_art.h, plain: no clothes on Home), sitting, 7 px cells.
+ *   Ask      = Kotaro alone (bot_art.h) in the Helper's t-shirt, sitting, 7 px cells, and alive while the tile is shown and
+ *              ready: he breathes, blinks and now and then does one of his gentle own things (hi_life_* below).
  *   Sensor   = Home Assistant: a rounded house with a pitched roof in its light blue, a white tree of three round
  *              nodes on it. Our own drawing in the brand's spirit, not the logo.
  *   Settings = a solid slate gear, chunky rounded teeth, a clean round hole, lit from the top left.
  * Every graphic ends above HI_PILL_TOP, so a closed tile's reason (home_render.h HOME_PILL_Y) never covers it.
  * Closed (Hermes required and not ready) = the same drawing in greys; a loading Ask tile keeps Kotaro dozing in
- * colour. Shapes are signed distances with a 1 px antialiased edge; colours are float and dithered (4x4 ordered)
+ * colour (his shirt on in all three states). Shapes are signed distances with a 1 px antialiased edge; colours are float and dithered (4x4 ordered)
  * into RGB565, so gradients do not band; a pixel no shape reaches keeps the exact paper value (no box edge).
  *
  * Cost. The owner keeps every tile's finished picture in PSRAM (home_icons_set_storage): full-width rows over the
  * band its graphic can reach (all 448 for Sparkles; the paper outside it is a plain fill), about 1.0 MB for the
  * four tiles (four full screens would be 1.32 MB). A frame, at rest or in a swipe, only copies rows: per row one memcpy or fill per page in view. A picture is
- * rebuilt only when its key changes (kind, state, theme and paper, the Sparkles style, the doze step), on the frame
+ * rebuilt only when its key changes (kind, state, theme and paper, the Sparkles style, the doze or life step), on the frame
  * being painted (home_icons_prepare: tiles in view only) or on a spare frame while the screen is still
  * (home_icons_idle: the nearest first). Without storage the same pixels are painted straight into the frame.
+ *
+ * Kotaro's life. Everything about him is a function of the step in home_icon_spec, which is a function of the clock
+ * (and of the seconds since the last touch): nothing of him is stored. The step changes only when his picture does (a
+ * breath, a blink, a frame of a trick, a sleeping breath), so Home rests in between. While a finger is down or the strip
+ * moves the picture that is there stays (home_icon_spec.hold); he goes on from the clock afterwards.
  *
  * Motion. The pages move side by side 1:1 with the finger, as the pages they are: nothing shrinks, sinks or fades.
  * Two pages of the same paper meet without a seam; Sparkles meets its neighbour with a straight edge. */
@@ -43,9 +49,10 @@ enum {HI_ON,HI_LOADING,HI_OFF};
 /* Steps per second of Kotaro's doze while the Ask tile loads. A step repaints his picture and "Joining Wi-Fi" can
  * last for as long as the network is away, so this stays low. */
 #define HI_DOZE_HZ 1.f
-/* What a tile looks like: kind (tile_icon), state, theme, the Sparkles style, the doze step and the paper (RGB565).
- * No accent: no tile draws it, so a new accent repaints nothing. */
-typedef struct {uint8_t kind,state,mode,style;uint16_t step,paper;} home_icon_spec;
+/* What a tile looks like: kind (tile_icon), state, theme, the Sparkles style, the doze or life step and the paper (RGB565).
+ * No accent: no tile draws it, so a new accent repaints nothing. hold (the shown Ask tile only): a finger is down or the
+ * strip moves, so whatever picture of the tile is cached is right (its step is not in its key). */
+typedef struct {uint8_t kind,state,mode,style,hold;uint16_t step,paper;} home_icon_spec;
 typedef struct {float r,g,b;} hi_rgb;
 typedef struct {int kind,state;bool dark,grey;unsigned step;hi_rgb paper;} hi_ctx;
 
@@ -198,15 +205,87 @@ static inline void hi_gear(uint16_t*p,int ox,const hi_ctx*k,const hi_gear_form*g
 /* ---- Ask: Kotaro ---- */
 #define HI_BOT_U 1.93f      /* bot_art.h scale: 7 px cells (grid 315 x 336 px) */
 #define HI_BOT_CY 241.f     /* his body centre: his drawing sits on the graphics' centre */
-/* t: his clock (a loading Ask tile's doze step in seconds; at rest he sits still at .6 s). */
-static inline bot_pose hi_bot_pose(int ox,int state,float t){
+/* He wears the Helper's outfit in every state (the Ask page's first bot); the pose is his bot_art.h pose. */
+static inline bot_pose hi_bot_base(int ox,bool grey,bot_mood mood,float t){
  bot_pose b;memset(&b,0,sizeof b);
- b.t=state==HI_LOADING?t:.6f;b.mood_t=b.t;b.grey=state==HI_OFF;
- b.mood=state==HI_OFF?BOT_SLEEP:(state==HI_LOADING?BOT_LOADING:BOT_IDLE);
- b.look=BOT_LOOK_PLAIN;b.u=HI_BOT_U;b.cx=(float)ox+HI_GX;b.cy=HI_BOT_CY;b.gaze=0;
+ b.t=b.mood_t=t;b.grey=grey;b.mood=mood;
+ b.look=bot_look_of("helper");b.u=HI_BOT_U;b.cx=(float)ox+HI_GX;b.cy=HI_BOT_CY;b.gaze=0;
  return b;
 }
-/* The grid's rows: Kotaro never draws outside them on Home (he only dozes or sits there). */
+/* ---- his life on a ready tile ----
+ * His clock is the scene clock in ticks of a tenth of a second, his trick's own frame rate (bot_trick). A cycle is
+ * HI_LIFE_CYCLE ticks (12.8 s); in each one of his gentle own things runs, in a fixed order (tail, yawn, stretch,
+ * scratch: four different ones in any four in a row; not the pee or the roll-over), starting 4.0 to 5.2 s into the
+ * cycle, so a trick follows the last by 7.8 to 12 s. Between them he breathes (the Ask page's breath, counted from the
+ * end of his last trick) and blinks (a tick long, one in each 3.2 s with a place of its own). A picture is one of:
+ *   a trick's frame (tick k of trick rt),  rest with his breath in or out and his eyes open or shut.
+ * The step is the tick at which the picture in view began (the clock is quantised to it), a 15-bit number, the top bit
+ * says asleep: 0x8000 + the seconds he has been lying down (four to lie down, then a 20 s round of sleeping breaths
+ * and Zz). The cycle count divides 2^15, so the step wraps without a jump. */
+#define HI_LIFE_HZ 10.f
+#define HI_LIFE_CYCLE 128
+#define HI_LIFE_MASK 0x7fffu
+#define HI_LIFE_ASLEEP 0x8000u
+static inline unsigned hi_hash(unsigned v){v^=v>>16;v*=0x7feb352du;v^=v>>15;v*=0x846ca68bu;v^=v>>16;return v;}
+/* Cycle c's trick: its id, the tick it starts at and its length in ticks. */
+static inline int hi_life_trick(unsigned c,int*at,int*len){
+ static const int own[4]={BOT_RT_TAIL,BOT_RT_YAWN,BOT_RT_STRETCH,BOT_RT_SCRATCH};
+ int rt=own[c&3];
+ *at=40+(int)(hi_hash((c&255u)+77u)%13u);*len=(int)(bot_routine_len[rt]*HI_LIFE_HZ+.5f);
+ return rt;
+}
+/* Tick n (ticks since the clock began): a trick's frame (>0: its number in the cycle, 1-based) or rest (0) with how long
+ * his last trick ended ago, in ticks. */
+static inline int hi_life_where(int64_t n,int*rt,int*since){
+ unsigned c=(unsigned)(n>>7)&255u;int k=(int)(n&(HI_LIFE_CYCLE-1)),at,len;
+ *rt=hi_life_trick(c,&at,&len);
+ if(k>=at&&k<at+len){*since=0;return k-at+1;}
+ if(k>=at+len){*since=k-at-len;return 0;}
+ int pat,plen;hi_life_trick((c+255u)&255u,&pat,&plen);   /* before today's: since the last cycle's */
+ *since=k+HI_LIFE_CYCLE-pat-plen;return 0;
+}
+/* What the picture at tick n is, so that two ticks with the same key look the same: a trick's frame is its own; at rest
+ * the breath and the blink. */
+static inline unsigned hi_life_key(int64_t n){
+ int rt,since,f=hi_life_where(n,&rt,&since);
+ if(f)return 0x100u+(unsigned)(n&(HI_LIFE_CYCLE-1));
+ unsigned c=(unsigned)(n>>7)&255u,q=(unsigned)(n&(HI_LIFE_CYCLE-1))>>5;
+ bool blink=(int)(n&31)==6+(int)(hi_hash(c*4u+q+0x51u)%19u);
+ return (helper_breath_up((float)since*(1.f/HI_LIFE_HZ))?1u:0u)|(blink?2u:0u);
+}
+/* The step for the clock at `time` seconds (scene time) with `idle` seconds since the last touch. */
+static inline uint16_t hi_life_step(float time,float idle){
+ if(idle>=BOT_NAP_S){int m=(int)(idle-BOT_NAP_S);return (uint16_t)(HI_LIFE_ASLEEP|(unsigned)(m<4?m:4+(m-4)%20));}
+ int64_t n=time>0.f?(int64_t)(time*HI_LIFE_HZ):0,at=n;
+ unsigned key=hi_life_key(n);
+ while(at>0&&n-at<64&&hi_life_key(at-1)==key)at--;    /* his picture began here */
+ return (uint16_t)((unsigned)at&HI_LIFE_MASK);
+}
+/* Rest: the blink needs a clock of the Ask page's idle where he is not mid-wag, burst, glance or ear flick at the same
+ * time as the open-eyed one, and the same tail: two clocks a whole number of tail sways apart. */
+#define HI_LIFE_T_OPEN 5.073f
+#define HI_LIFE_T_BLINK 7.49f
+static inline bot_pose hi_bot_life(int ox,unsigned step){
+ bot_pose b=hi_bot_base(ox,false,BOT_IDLE,HI_LIFE_T_OPEN);
+ if(step&HI_LIFE_ASLEEP){                                    /* lying down, then sleeping: the Ask page's nap */
+  unsigned m=step&HI_LIFE_MASK;
+  if(m<4)b.idle_s=BOT_NAP_S+(float)m;
+  else{unsigned q=m-4;b.idle_s=BOT_NAP_S+BOT_LIE_S+(float)(q%5);b.t=b.mood_t=(float)q;}
+  return b;
+ }
+ unsigned n=step&HI_LIFE_MASK;int rt,since,f=hi_life_where((int64_t)n,&rt,&since);
+ if(f){b.routine=rt;b.routine_s=(float)(f-1)*(1.f/HI_LIFE_HZ)+.001f;return b;}
+ unsigned key=hi_life_key((int64_t)n);
+ b.breath_s=key&1u?1.f:0.f;
+ if(key&2u)b.t=b.mood_t=HI_LIFE_T_BLINK;
+ return b;
+}
+/* t: his clock (a loading Ask tile's doze step in seconds; a ready one's life step at HI_LIFE_HZ; a closed one sleeps). */
+static inline bot_pose hi_bot_pose(int ox,int state,float t){
+ if(state==HI_ON)return hi_bot_life(ox,(unsigned)(t*HI_LIFE_HZ)&HI_LIFE_MASK);
+ return hi_bot_base(ox,state==HI_OFF,state==HI_OFF?BOT_SLEEP:BOT_LOADING,state==HI_LOADING?t:.6f);
+}
+/* The grid's rows: Kotaro never draws outside them on Home. */
 #define HI_BOT_Y0 ((int)floorf(HI_BOT_CY+BOT_BOTTOM*HI_BOT_U)-BOT_GH*7)
 #define HI_BOT_Y1 ((int)floorf(HI_BOT_CY+BOT_BOTTOM*HI_BOT_U))
 
@@ -235,7 +314,8 @@ static inline void home_icon_band(int kind,int*y0,int*y1){
 static inline void home_icon_draw(uint16_t*p,int ox,const home_icon_spec*sp){
  hi_ctx k=hi_ctx_of(sp);
  if(k.kind==TILE_ICON_SPARKLES){if(!ox)home_sparkle_still(p,sp->style);}
- else if(k.kind==TILE_ICON_BOTS){bot_pose b=hi_bot_pose(ox,sp->state,(float)sp->step*(1.f/HI_DOZE_HZ));bot_art_draw(p,&b);}
+ else if(k.kind==TILE_ICON_BOTS){
+  bot_pose b=sp->state==HI_ON?hi_bot_life(ox,sp->step):hi_bot_pose(ox,sp->state,(float)sp->step*(1.f/HI_DOZE_HZ));bot_art_draw(p,&b);}
  else if(k.kind==TILE_ICON_SENSORS)hi_house(p,ox,&k,&hi_house_shape);
  else hi_gear(p,ox,&k,&hi_gear_shape);
 }
@@ -304,9 +384,10 @@ static inline bool home_icon_build(uint16_t*frame,int i,const home_icon_spec*sp)
 static inline bool home_icon_ready(int i,const home_icon_spec*sp){
  return home_icon_storage()&&i>=0&&i<HOME_TILES&&home_icon_slot[i].valid&&home_icon_slot[i].key==home_icon_key(sp);
 }
-/* Good enough while the strip moves: the picture is right but for the doze step (a step waits for the strip to rest). */
+/* Good enough while the strip moves or a finger is down (sp->hold): the picture is right but for the step (a step waits
+ * for the strip to rest and the finger to lift). */
 static inline bool home_icon_usable(int i,const home_icon_spec*sp,bool moving){
- return home_icon_ready(i,sp)||(moving&&home_icon_storage()&&i>=0&&i<HOME_TILES&&home_icon_slot[i].valid&&(uint32_t)home_icon_slot[i].key==(uint32_t)home_icon_key(sp));
+ return home_icon_ready(i,sp)||((moving||sp->hold)&&home_icon_storage()&&i>=0&&i<HOME_TILES&&home_icon_slot[i].valid&&(uint32_t)home_icon_slot[i].key==(uint32_t)home_icon_key(sp));
 }
 static inline bool home_icon_visible(int i,int tile,int drag){int x=(i-tile)*HI_W+drag;return x<HI_W&&x+HI_W>0;}
 /* Before a frame is painted: finish the picture of every tile in view. Returns the pictures painted. Never a
@@ -321,7 +402,7 @@ static inline int home_icons_prepare(uint16_t*frame,const home_icon_spec*sp,int 
 static inline int home_icons_idle(uint16_t*canvas,const home_icon_spec*sp,int tile){
  for(int d=0;d<HOME_TILES;d++)for(int sgn=1;sgn>=-1;sgn-=2){
   int i=tile+sgn*d;
-  if(i<0||i>=HOME_TILES||home_icon_usable(i,&sp[i],i==tile))continue;  /* the shown tile's doze is the frame's job */
+  if(i<0||i>=HOME_TILES||home_icon_usable(i,&sp[i],true))continue;  /* a picture right but for its step stays: the shown tile's step is the frame's job, a neighbour's waits */
   return home_icon_build(canvas,i,&sp[i])?i:-1;
  }
  return -1;

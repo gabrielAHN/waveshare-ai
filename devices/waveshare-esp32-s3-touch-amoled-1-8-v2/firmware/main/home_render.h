@@ -427,9 +427,10 @@ static inline void helper_render_page(const home_ui*s,uint16_t*p){
  char reset[28];bots_reset_text(bots_reset_left(&s->bots,s->helper.bot,s->live_now_us),reset,sizeof reset);
  helper_render_view(&s->helper,p,bots_name(&s->bots,helper_header_bot(&s->helper)),bot_look_of(bots_id(&s->bots,s->helper.bot)),reset);
 }
-/* Home Ask tile: just Kotaro, in no clothes (each bot's outfit shows on its Ask page, not here), sitting still
- * in the same style as the Ask page, 7 px cells; dozing in colour while the tile is loading (eyes shut, a slow nod,
- * Zz), greys asleep when it is closed. The page's left edge at x; `time` = his doze clock. home_icons.h draws the same. */
+/* Home Ask tile: just Kotaro, in the Helper's t-shirt whichever bot is selected (the others' outfits show on their
+ * Ask pages), in the same style as the Ask page, 7 px cells; alive while the tile is ready (he breathes, blinks and
+ * plays, home_icons.h hi_life_*), dozing in colour while it is loading (eyes shut, a slow nod, Zz), greys asleep when
+ * it is closed. The page's left edge at x; `time` = his clock in seconds. home_icons.h draws the same. */
 enum {HOME_BOT_TILE_ON=HI_ON,HOME_BOT_TILE_LOADING=HI_LOADING,HOME_BOT_TILE_OFF=HI_OFF};
 static inline void home_bots_tile(uint16_t*p,int x,int state,float time){bot_pose b=hi_bot_pose(x,state,time);bot_art_draw(p,&b);}
 
@@ -1053,6 +1054,7 @@ static inline bool bots_settings_equal(const home_ui*a,const home_ui*b){
  if(memcmp(&a->helper.models,&b->helper.models,sizeof a->helper.models))return false;
  return (a->bots.fails<BOTS_GIVE_UP_FAILS)==(b->bots.fails<BOTS_GIVE_UP_FAILS);
 }
+static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_status*st);
 static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  if(!power_view_equal(&a->power,&b->power))return false;  /* power-off countdown (power_ui.h) */
  if(!low_power_ui_equal(&a->battery,&b->battery))return false;  /* low power icon (low_power_ui.h): only when its look changes */
@@ -1079,7 +1081,12 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
 #if WAVESHARE_AI_PROVIDER_HOME_ASSISTANT
   if(!phone_tile_equal(&a->phone_ha,&b->phone_ha))return false;
 #endif
-  return a->tile==b->tile&&a->drag_offset==b->drag_offset&&phone_tile_equal(&a->phone,&b->phone);
+  if(a->tile!=b->tile||a->drag_offset!=b->drag_offset||!phone_tile_equal(&a->phone,&b->phone))return false;
+  if(a->tile>=0&&a->tile<HOME_TILES&&home_tiles[a->tile].icon==TILE_ICON_BOTS){   /* Kotaro is alive on a ready Ask tile: Home rests exactly while his step does */
+   home_icon_spec sa=home_icon_spec_of(a,a->tile,&ta),sb=home_icon_spec_of(b,b->tile,&tb);
+   if(sa.hold!=sb.hold||(!sa.hold&&sa.step!=sb.step))return false;
+  }
+  return true;
  }
  if(a->page==HELPER)return false; /* glowing orbs stay gently alive */
  /* still page: repaint on new data, a reading going stale, or a sign-in change */
@@ -1094,7 +1101,10 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
   pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((a->settings_tab!=SETTINGS_MENU&&a->settings_tab!=SETTINGS_BOTS&&!home_bot_tab(a->settings_tab))||bots_settings_equal(a,b))&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
 }
 /* What a Home tile looks like now (home_icons.h): its kind, grey or in colour, the theme and the one paper of every
- * tile, the Sparkles style, and for a loading Ask tile the doze step (HI_DOZE_HZ: each step repaints his picture). */
+ * tile, the Sparkles style, and for the Ask tile Kotaro's step: the doze step while it loads (HI_DOZE_HZ), his life step
+ * while it is ready (he is asleep after BOT_NAP_S without a touch: the time since the last touch began is what Home
+ * keeps). Each step repaints his picture. Only the shown tile follows the clock, so a neighbour's cached picture stays
+ * valid; while a finger is down or the strip moves the tile holds the picture that is there. */
 static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_status*st){
  const tile_plugin*tp=&home_tiles[i];
  bool off=st->blocks&&st->state!=TILE_ON;
@@ -1103,6 +1113,10 @@ static inline home_icon_spec home_icon_spec_of(const home_ui*s,int i,const tile_
  if(tp->icon==TILE_ICON_BOTS&&st->state==TILE_LOADING){
   float t=s->input.scene.time;sp.state=HI_LOADING;  /* Kotaro dozes in colour; only the tile the strip is on follows the clock, */
   sp.step=(uint16_t)(i==s->tile&&t>0.f?(unsigned)(t*HI_DOZE_HZ)&0xffffu:0u);  /* so a neighbour's cached picture stays valid */
+ }else if(tp->icon==TILE_ICON_BOTS&&sp.state==HI_ON&&i==s->tile&&s->page==HOME){
+  bool held=s->down||s->drag_offset||s->home_slide_from||home_motion_moving(s);
+  int64_t last=s->track.n?s->track.t[(s->track.head+HOME_TRACK-1)%HOME_TRACK]:s->start_us,since=s->input.stamp_us-last;   /* the last touch sample */
+  sp.hold=held;sp.step=hi_life_step(s->input.scene.time,held||since<0?0.f:(float)since*1e-6f);
  }
  sp.mode=(uint8_t)theme_mode_now();
  if(tp->icon==TILE_ICON_SPARKLES)sp.style=(uint8_t)home_tile_sparkle_style();

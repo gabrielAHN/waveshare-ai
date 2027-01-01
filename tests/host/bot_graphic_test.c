@@ -231,7 +231,7 @@ static void moods_and_looks(void) {
   i.state = HV_INTERRUPTED; bot_only(fr2, &i, 0); assert(changed(fr, fr2, b) > 40);
   assert(helper_bot_mood(&i) == BOT_STOPPED);
   /* every bot's look has its own outfit / colours (the head covers the top of each outfit: 1500 px);
-   * the plain look (no clothes, the Home tile) differs from the collar only by the collar and tag */
+   * the plain look (no clothes) differs from the collar only by the collar and tag */
   i.state = HV_IDLE;
   for (int a = 0; a < BOT_LOOKS; a++)
     for (int c = a + 1; c < BOT_LOOKS; c++) {
@@ -268,8 +268,8 @@ static void moods_and_looks(void) {
   assert(changed(fr, fr2, b) > 40);
   puts("moods: idle breathes/blinks, listening follows the level, working orbits, happy/sad/stopped faces, sleeping greys, loading dozes; 4 looks");
 }
-/* 6. Home Ask tile: one Kotaro in no clothes (in greys while the tile is closed), no mic icon; each
- * bot's outfit shows on its own Ask page only. */
+/* 6. Home Ask tile: one Kotaro in the Helper's t-shirt whichever bot is selected (in greys while the tile is closed),
+ * no mic icon; the other bots' outfits show on their own Ask pages only. */
 static void home_tile(void) {
   home_ui s = (home_ui){.connected = true, .saved = true, .pair = {.state = PAIR_ENROLLED_UNPAIRED, .live_http = 200, .live_ok = true},
                         .phone = {.st = {.valid = true, .state = PH_AUTHORIZED, .flags = PHONE_FLAG_REQUIRED}}};
@@ -277,20 +277,21 @@ static void home_tile(void) {
   assert(home_tiles[s.tile].icon == TILE_ICON_BOTS && !strcmp(home_tiles[s.tile].name, "Ask"));
   assert(home_render(&s, fr, SPARKLES_PIXELS));
   helper_box art = {88, 108, 280, 300};
-  /* one Kotaro (his fur), no outfit colour of any bot */
-  bot_pose any = {.look = BOT_LOOK_HELPER};
-  uint16_t fur = bot_colors_of(&any).fur;
-  int fur_px = count_color(fr, art, fur), cloth_px = 0;
-  for (int k = 0; k < BOT_LOOK_PLAIN; k++)
-    cloth_px += count_color(fr, art, ss_rgb(bot_outfits[k].pal.body)) + count_color(fr, art, ss_rgb(bot_outfits[k].pal.deep));
-  printf("Home tile: fur %d px, outfit %d px\n", fur_px, cloth_px);
-  assert(fur_px > 1500 && cloth_px == 0);  /* Kotaro, scaled to sit in the glass icon */
+  /* one Kotaro (his fur) in the Helper's t-shirt (its mustard and its white stripes), no other bot's outfit colour */
+  bot_pose any = {.look = bot_look_of("helper")};
+  uint16_t fur = bot_colors_of(&any).fur, shirt = bot_colors_of(&any).cloth, stripe = bot_colors_of(&any).cloth2;
+  int fur_px = count_color(fr, art, fur), shirt_px = count_color(fr, art, shirt), stripe_px = count_color(fr, art, stripe), other_px = 0;
+  for (int k = 0; k < BOT_LOOK_PLAIN; k++) if (k != any.look)
+    other_px += count_color(fr, art, ss_rgb(bot_outfits[k].pal.body)) * (ss_rgb(bot_outfits[k].pal.body) != shirt);
+  printf("Home tile: fur %d px, shirt %d px, stripes %d px, other outfits %d px\n", fur_px, shirt_px, stripe_px, other_px);
+  assert(fur_px > 1000 && shirt_px > 300 && stripe_px > 100 && other_px == 0);  /* Kotaro, scaled to sit in the glass icon */
   /* the same picture whichever bot is selected */
   s.helper.bot = 1; assert(home_render(&s, fr2, SPARKLES_PIXELS));
   assert(changed(fr, fr2, art) == 0);
   home_ui off = {0}; off.tile = s.tile;
   assert(home_render(&off, fr, SPARKLES_PIXELS) && count_color(fr, art, fur) == 0 && count_color(fr, art, BOT_RIM) > 300);
-  puts("Home Ask tile: one Kotaro in no clothes, the same for every bot, greys when closed");
+  assert(count_color(fr, art, shirt) == 0);   /* greys: no mustard */
+  puts("Home Ask tile: Kotaro in the Helper's t-shirt, the same for every bot, greys when closed");
 }
 /* Sitting still he is one figure: every pixel drawn hangs together with him, big on Home and on the Ask page, small in the
  * chat, in Light and Dark. Nothing lies loose beside his paws. */

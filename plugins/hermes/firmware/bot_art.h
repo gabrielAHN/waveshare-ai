@@ -19,7 +19,7 @@
  *   helper = his yellow-and-white striped t-shirt,
  *   coding = a coral hoodie with a cream </>,
  *   any other id = a blue collar and tag,
- *   plain = no clothes at all (the Home tile's Kotaro),
+ *   plain = no clothes at all (the tricks' own clock; the Home tile wears the helper's shirt),
  *   your own bots = rows in the git-ignored bot_outfits_local.h (see bot_outfits_local.example.h).
  * A shirt is worn like a dog shirt: it wraps his chest, shoulders and back to just before the tail and
  * down over his belly with a curved hem, the front legs come out of it, stripes run round him; the hood

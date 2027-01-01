@@ -82,6 +82,8 @@ static void press_is_seen(void){
   assert(!memcmp(p,rest,sizeof rest));
  }
 }
+/* A tile that never moves of itself (not the water, and not Kotaro, who lives on the Ask tile). */
+static int quiet_tile(void){for(int i=0;i<HOME_TILES;i++)if(home_tiles[i].icon==TILE_ICON_SETTINGS)return i;return 0;}
 static void still_again(void){
  for(int how=0;how<6;how++){   /* 5: like 0, after four days awake, where a float clock would no longer take 10 ms steps */
   home_ui s=busy(0,0,how==5?345600.f:500.f+100*how,2);s.connected=s.saved=true;s.pair.state=PAIR_ENROLLED_UNPAIRED;s.pair.live_http=200;s.pair.live_ok=true;
@@ -90,7 +92,7 @@ static void still_again(void){
   if(how==0||how==5){s.live.count=0;s.live.received_us+=900000000;}     /* the last session closed */
   if(how==1)s.live.received_us=s.live_now_us-LIVE_TTL_US;        /* the feed went stale */
   if(how==2)s.session_off=true;                                  /* switched off in Settings */
-  if(how==3){s.live.count=0;s.live.received_us+=900000000;s.tile=1;assert(repaints(&s,60)==0);s.tile=0;}   /* while another tile showed */
+  if(how==3){s.live.count=0;s.live.received_us+=900000000;s.tile=quiet_tile();assert(repaints(&s,60)==0);s.tile=0;}   /* while another tile showed */
   if(how==4){s.page=SPARKLES;home_sparkle_entry(&s);assert(home_render(&s,p,SPARKLES_PIXELS));s.live.count=0;s.live.received_us+=900000000;s.page=HOME;}
   repaints(&s,20);assert(repaints(&s,200)==0&&sp_deep_n==0);
  }
