@@ -36,7 +36,8 @@ static void loading_motion_is_sleepy(void) {
 }
 
 /* The Home Ask tile: loading = sleepy and animated (two moments differ), in colour, inside his grid's rows and clear of
- * the status pill; on = still (time does not change it); closed = the grey sleep. */
+ * the status pill; on = alive (a clock of his own: he breathes, blinks and plays; the same moment is the same picture),
+ * in the Helper's t-shirt like the other two; closed = the grey sleep. */
 static int draw_tile(uint16_t *p, int state, float t) {
   for (int i = 0; i < SPARKLES_PIXELS; i++) p[i] = BG;
   home_bots_tile(p, 0, state, t);
@@ -57,8 +58,14 @@ static void home_tile_states(void) {
   draw_tile(a, HOME_BOT_TILE_LOADING, 1.f); draw_tile(b, HOME_BOT_TILE_LOADING, 2.2f);
   assert(diff() > 20);                 /* loading animates */
   assert(warm(a) > 500);               /* in colour, not the grey sleep */
-  draw_tile(a, HOME_BOT_TILE_ON, 1.f); draw_tile(b, HOME_BOT_TILE_ON, 9.f);
-  assert(diff() == 0);                 /* on: the still plain Kotaro */
+  draw_tile(a, HOME_BOT_TILE_ON, 9.f); draw_tile(b, HOME_BOT_TILE_ON, 9.f);
+  assert(diff() == 0);                 /* on: the same moment is the same picture ... */
+  { unsigned moved = 0;                /* ... and over two minutes he moves (breath, blink, his tricks) and never leaves his place */
+    draw_tile(a, HOME_BOT_TILE_ON, 0.f);
+    for (float t = .05f; t < 120.f; t += .1f) { assert(!draw_tile(b, HOME_BOT_TILE_ON, t)); moved += diff() > 0; memcpy(a, b, sizeof a[0] * SPARKLES_PIXELS); }
+    assert(moved > 100); }
+  draw_tile(a, HOME_BOT_TILE_ON, 1.f);
+  assert(warm(a) > 500);               /* in colour */
   draw_tile(a, HOME_BOT_TILE_OFF, 1.f);
   assert(warm(a) < 50);                /* closed: greys */
 }
@@ -74,6 +81,6 @@ int main(void) {
   loading_motion_is_sleepy();
   home_tile_states();
   ask_page_loading();
-  puts("kotaro_sleepy: loading = dozing (eyes shut, drowsy nod, Zz, no spinner) on the Ask page and the Home tile; on = still, closed = grey: PASS");
+  puts("kotaro_sleepy: loading = dozing (eyes shut, drowsy nod, Zz, no spinner) on the Ask page and the Home tile; on = alive, closed = grey: PASS");
   return 0;
 }

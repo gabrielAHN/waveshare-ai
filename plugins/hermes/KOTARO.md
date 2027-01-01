@@ -1,9 +1,9 @@
 # Bot art
 
 The Ask page shows one character for every bot: **Kotaro**, a pixel-art toy poodle. He is the same dog
-for every bot, and only his clothes change. The Home screen's Ask tile shows him without clothes. On
-each bot's Ask page he wears that bot's outfit, and when you swipe to another bot he changes into its
-outfit.
+for every bot, and only his clothes change. The Home screen's Ask tile shows him in the `helper` t-shirt,
+whichever bot is selected. On each bot's Ask page he wears that bot's outfit, and when you swipe to
+another bot he changes into its outfit.
 
 Kotaro is the **reference art**. Use him as he is, dress him for your own bots, or draw your own
 character in his place.
@@ -44,7 +44,7 @@ his back to just before the tail, and down over his belly, with a hem that curve
 front legs come out of the shirt (it overlaps their tops), stripes run round him, and the cloth is
 darker on his back edge and underside. Prints stay on his chest. The hood lies on the back of his
 neck, and the collar is a band that follows his neck. No cloth ever lands on his head, ears, eyes,
-tail, hind leg or paws, in any pose. The Home Ask tile's Kotaro wears nothing.
+tail, hind leg or paws, in any pose. The Home Ask tile's Kotaro wears the `helper` shirt (its picture in the table is from before).
 
 **Moods** follow the Ask page:
 
@@ -58,6 +58,12 @@ tail, hind leg or paws, in any pose. The Home Ask tile's Kotaro wears nothing.
 | stopped / stopping | sleepy |
 | disabled | asleep, in greys |
 | loading | dozes in colour: eyes shut, a slow nod, Zz (Ask page and the Home Ask tile) |
+
+**The Home Ask tile** (`home_icons.h`) plays the same art from a step counter (no state kept): while it is ready he
+breathes, blinks and, 6 to 12 s apart, does one of his gentle own tricks (tail, yawn, stretch, scratch; never the
+pee or the roll-over) at ten pictures a second; a picture is painted only when it changes. After 2 minutes without
+a touch he lies down and sleeps (a picture a second at most); a touch wakes him. A finger down or a swipe holds the
+picture that is there. Closed, he sleeps in greys; loading, he dozes.
 
 **Tricks.** Thirteen, from the quota menu-bar app's Kotaro, drawn live in each bot's own clothes at the
 app's 10 frames a second (from real elapsed time, so they look the same at any frame rate):
@@ -109,7 +115,7 @@ The dog is also the hold-to-talk control. Every pixel stays inside the bot's tou
 A bot's id is its Hermes profile name, as listed in `bridge.json` `providers.hermes.bots`. The art picks
 the outfit row with that id. The repo ships three outfits: `helper` (a striped t-shirt), `coding` (a
 coral hoodie with `</>`), and a blue collar that any other id wears. A fourth, unclothed row is the
-Home tile's.
+plain look (used by tests and the tricks' own clock); the Home tile wears the `helper` row.
 
 Your own bots' outfits stay **out of the repo**:
 
@@ -189,7 +195,8 @@ The tests check the following:
 - every outfit differs visibly from the others;
 - the plain look has no cloth colours;
 - disabled is grey;
-- the Home tile is centred, large (7 px cells) and ends above the status pill.
+- the Home tile is centred, large (7 px cells), wears the Helper's shirt in every state, lives (breath, blink, his
+  gentle tricks, the nap) inside his band and repaints only when his picture changes, and ends above the status pill.
 
 ## Draw your own character
 
