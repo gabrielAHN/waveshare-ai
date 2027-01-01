@@ -26,10 +26,83 @@ static float held(void) {
   for (int i = 0; i < 30; i++) { t += 10000; home_sample(&s, t, false, 0, 0); }
   return swell;
 }
+/* Where the page has a session's light or bubble, how large, and how strongly it is drawn (0: not at all). */
+typedef struct { float x, y, r, a; } mark;
+static mark mark_of(int i) {
+  const uint32_t key = sp_deep_key(s.live.ids[i]);
+  if (s.input.scene.style == SP_DEEP) {
+    for (unsigned k = 0; k < sp_deep_n; k++) if (sp_deep_b[k].key == key)
+      for (int q = 0; q < sp_deep_sprite_n; q++) if (fabsf(sp_deep_sprites[q].cx - sp_deep_b[k].sx) < .01f && fabsf(sp_deep_sprites[q].cy - sp_deep_b[k].sy) < .01f)
+        return (mark){sp_deep_b[k].sx, sp_deep_b[k].sy, sp_deep_b[k].sr, sp_deep_sprites[q].amp};
+  } else for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == key) return (mark){sp_sea->spark[k].x, sp_sea->spark[k].y, sp_sea->spark[k].size, sp_sea->spark[k].amp};
+  return (mark){0};
+}
+static float swell_of(int i) {
+  const uint32_t key = sp_deep_key(s.live.ids[i]);
+  if (s.input.scene.style == SP_DEEP) { for (unsigned k = 0; k < sp_deep_n; k++) if (sp_deep_b[k].key == key) return sp_deep_b[k].swell; }
+  else for (unsigned k = 0; k < sp_sea_n; k++) if (sp_sea->star[k].key == key) return sp_sea->star[k].swell;
+  return 0;
+}
 static void begin(void) {
   s = (home_ui){.connected = true, .saved = true}; t = 1000000;
   s.live = (live_state){.valid = true, .count = 3}; for (int i = 0; i < 3; i++) s.live.ids[i] = 77 + (uint64_t)i;
   run(1);
+}
+
+/* Shown all day and all night: the clock goes back once a day, and nothing on the page notices: not the water, not the
+ * sessions' lights or bubbles, and not what a finger has made or holds (finger: 1 = it wanders over open water, 2 = it holds
+ * a session's). */
+static void day_and_night(int style, int sessions, int finger) {
+  begin(); s.live.count = (uint16_t)sessions; s.live.idle[1] = 1; s.page = SPARKLES; run(1); s.input.scene.style = s.input.scene.style_from = style;
+  int back = 0; float worst = 0, step = 0, jump = 0, far = 0;
+  for (int day = 0; day < 2; day++) {
+    while (s.input.scene.time < SP_CLOCK_DAY - 65) sparkles_advance(&s.input.scene, 1, 0, 0, 0);
+    picture(px); mark at[3] = {{0}}; float held = 0; sp_own own[SP_OWN_MAX]; unsigned owns = 0; int x = 184, y = 224;
+    for (int i = 0; i < 240; i++) {
+      if (finger == 1) { x = (int)(184 + 120 * cosf((float)i * .05f)); y = (int)(240 + 120 * sinf((float)i * .05f)); }
+      else if (finger == 2 && i == 20) { const mark m = mark_of(0); x = (int)m.x; y = (int)m.y; }
+      const float before = s.input.scene.time; t += 33333; home_sample(&s, t, finger && i >= 20 && i < 210, x, y); picture(next);
+      long d = 0; for (int k = 0; k < SPARKLES_PIXELS; k++) d += abs((next[k] >> 5 & 63) - (px[k] >> 5 & 63));
+      const float mean = (float)d / SPARKLES_PIXELS; const bool now = s.input.scene.time < before; back += now;
+      if (now) worst = fmaxf(worst, mean); else if (i > 2) step = fmaxf(step, mean);
+      for (int k = 0; k < sessions; k++) { const mark m = mark_of(k);
+        if (now) assert(m.a > .6f && at[k].a > .6f);                        /* every session still has its own */
+        if (i > 2 && m.a > 0 && at[k].a > 0 && m.y < at[k].y + 60) { const float l = hypotf(m.x - at[k].x, m.y - at[k].y) + fabsf(m.r - at[k].r); if (now) jump = fmaxf(jump, l); else far = fmaxf(far, l); }
+        at[k] = m; }
+      if (now && finger == 2) assert(held > .8f && swell_of(0) > held - .05f);      /* and the finger keeps hold of it */
+      if (now && finger == 1) { unsigned same = 0; assert(owns > 3);              /* what it left behind is still there */
+        for (unsigned j = 0; j < owns; j++) for (unsigned k = 0; k < sp_own_n; k++) if (sp_owns[k].k == own[j].k) { same++; assert(hypotf(sp_owns[k].x - own[j].x, sp_owns[k].y - own[j].y) < 6 && fabsf(sp_owns[k].r - own[j].r) < 3); }
+        assert(same + 1 >= owns); }
+      held = sessions ? swell_of(0) : 0; memcpy(own, sp_owns, sizeof own); owns = sp_own_n; memcpy(px, next, sizeof px);
+    }
+  }
+  printf("%s, %d sessions, finger %d, shown day and night: back %d times; a picture differs %.3f a pixel there, %.3f at most elsewhere; a session's moves %.1f px there, %.1f elsewhere\n", style ? "Deep" : "Sea ", sessions, finger, back, worst, step, jump, far);
+  assert(back == 2 && step > 0 && worst <= step * 1.5f && jump <= far * 1.5f);
+}
+/* Seen, closed for hours, and opened again: that sets the clock back, and every session has its light or bubble at once. */
+static void opened_again(int style) {
+  for (int hours = 1; hours < 20; hours += 9) {
+    begin(); s.page = SPARKLES; run(1); s.input.scene.style = s.input.scene.style_from = style;
+    while (s.input.scene.time < (float)hours * 3600) sparkles_advance(&s.input.scene, 1, 0, 0, 0);
+    for (int i = 0; i < 90; i++) { run(.03f); picture(px); }
+    for (int k = 0; k < 3; k++) assert(mark_of(k).a > .6f);
+    s.page = HOME; s.tile = 1; run(.1f); picture(px);
+    const float left = s.input.scene.time; while (s.input.scene.time < left + 4000) sparkles_advance(&s.input.scene, 1, 0, 0, 0);
+    s.page = SPARKLES; run(.02f); s.input.scene.style = s.input.scene.style_from = style; picture(px);
+    assert(s.input.scene.time < 120);
+    for (int k = 0; k < 3; k++) { const mark m = mark_of(k); assert(m.a > .6f && m.r > 15); }
+  }
+}
+/* Deep's beams never repeat, so they count the rounds: what they change by from one update to the next, in shades over them all. */
+static void beams(double days, int *least, int *most) {
+  sparkles_state b = {.time = 60, .style = SP_DEEP, .style_from = SP_DEEP, .rounds = (unsigned)(days * 86400 / 48)};
+  uint8_t was[SP_DEEP_BEAMS]; *least = 1 << 30; *most = 0;
+  for (int i = 0; i < 80; i++) {
+    b.time += .125f; assert(sparkles_render_direct(&b, px, SPARKLES_PIXELS));
+    int d = 0; for (int k = 0; i && k < SP_DEEP_BEAMS; k++) d += abs(sp_deep_beam[k] - was[k]);
+    if (i) { *least = d < *least ? d : *least; *most = d > *most ? d : *most; }
+    memcpy(was, sp_deep_beam, sizeof was);
+  }
 }
 
 int main(void) {
@@ -48,22 +121,16 @@ int main(void) {
         assert(n == 30 && fabsf(second - 1) < .02f && swell > .9f && s.input.scene.time < SP_CLOCK_DAY);
       }
 
-  /* Shown all day and all night: the clock goes back once a day, by whole rounds of the Sea, so its water stays where it was. */
-  begin(); s.live.count = 0; s.page = SPARKLES; run(1); s.input.scene.style = s.input.scene.style_from = SP_SEA;
-  int back = 0; float worst = 0, step = 0;
-  for (int day = 0; day < 3; day++) {
-    while (s.input.scene.time < SP_CLOCK_DAY - 63) sparkles_advance(&s.input.scene, 1, 0, 0, 0);
-    picture(px);
-    for (int i = 0; i < 200; i++) {
-      const float before = s.input.scene.time; sparkles_advance(&s.input.scene, 1 / 30.f, 0, 0, 0); picture(next);
-      long d = 0; for (int k = 0; k < SPARKLES_PIXELS; k++) d += abs((next[k] >> 5 & 63) - (px[k] >> 5 & 63));
-      const float mean = (float)d / SPARKLES_PIXELS;
-      if (s.input.scene.time < before) { back++; worst = fmaxf(worst, mean); } else step = fmaxf(step, mean);
-      memcpy(px, next, sizeof px);
-    }
+  for (int style = 0; style < SP_STYLES; style++) {
+    day_and_night(style, 0, 0); day_and_night(style, 3, 0); day_and_night(style, 3, 1); day_and_night(style, 3, 2);
+    opened_again(style);
   }
-  printf("shown for three days: the clock went back %d times; a picture differs %.3f a pixel there, %.3f at most elsewhere\n", back, worst, step);
-  assert(back == 3 && worst > 0 && worst <= step * 1.5f);
+
+  for (int days = 0, usual = 0; days <= 4000; days = days ? days * 20 : 10) {
+    int least, most; beams(days, &least, &most); if (!days) usual = most;
+    printf("Deep's beams after %d days: an update changes them by %d to %d shades\n", days, least, most);
+    assert(least > 0 && most < usual * 2);
+  }
 
   /* Going back does not bring an old press to life, nor end one that is still down. */
   sparkles_state p = {.time = 5000}; sparkles_advance(&p, .01f, 0, 0, 1); sparkles_advance(&p, .01f, 0, 0, 0); sparkles_advance(&p, .01f, .5f, 0, 1);

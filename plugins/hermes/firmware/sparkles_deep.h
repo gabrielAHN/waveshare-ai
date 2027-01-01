@@ -35,10 +35,10 @@
  * (1) or idle (0); kick: when it last started to work; swell: 0..1, larger for a finger or a start; sway: how far it
  * is in its sway, 0..2 pi (kept, not worked out of the time: its pace follows the work); sx,sy,sr: where the page last
  * drew it and how large, sr 0 = nowhere. */
-typedef struct {uint32_t key;float x,y,work,gone,born,out;uint32_t form;float want,kick,swell,sway,sx,sy,sr;} sp_deep_bubble;
+typedef struct {uint32_t key;float x,y,work,gone,out;uint32_t form;float want,kick,swell,sway,sx,sy,sr;} sp_deep_bubble;
 static sp_deep_bubble *sp_deep_b;
 static unsigned sp_deep_n;
-static float sp_deep_time=-1;
+static float sp_deep_time=-1,sp_deep_calm;   /* the last step; until when what was pushed aside also keeps clear on its way back */
 static uint16_t *sp_deep_angle;          /* beam index per backdrop cell */
 static uint8_t *sp_deep_glow,*sp_deep_reach,*sp_deep_grid;
 #define SP_DEEP_PAL 512
@@ -157,17 +157,19 @@ static inline void sp_deep_init(void){
  }
  sp_deep_angle=angle;
 }
-static inline float sp_deep_noise1(float x,uint32_t salt){
- float f=floorf(x);uint32_t i=(uint32_t)(int32_t)f;float u=sp_smooth(x-f);
+static inline float sp_deep_noise1(float x,uint32_t from,uint32_t salt){
+ float f=floorf(x);uint32_t i=from+(uint32_t)(int32_t)f;float u=sp_smooth(x-f);
  return sp_random(i*0x9e3779b9u+salt)*(1-u)+sp_random((i+1)*0x9e3779b9u+salt)*u;
 }
-/* Beams: two irregular combs drifting past each other, so shafts brighten, narrow and vanish. */
-static inline float sp_deep_beam_at(int i,float t){
- float a=sp_deep_noise1(i*(1.f/29.f)+t*.10f,11),b=sp_deep_noise1(i*(1.f/14.f)-t*.16f,29),c=sp_deep_noise1(i*(1.f/61.f)+t*.05f,47);
+/* Beams: two irregular combs drifting past each other, so shafts brighten, narrow and vanish. They never repeat: each comb
+ * drifts by whole steps a round of the clock, and the rounds it was set back by count as whole numbers, so they stay exact. */
+static inline float sp_deep_beam_at(int i,float t,unsigned rounds){
+ const float turn=t*(1.f/SP_CLOCK_ROUND);
+ float a=sp_deep_noise1(i*(1.f/29.f)+turn*5,rounds*5,11),b=sp_deep_noise1(i*(1.f/14.f)-turn*8,0-rounds*8,29),c=sp_deep_noise1(i*(1.f/61.f)+turn*2,rounds*2,47);
  float v=a*(.55f+.45f*b)*(.45f+.55f*c);v=sp_clamp((v-.10f)*2.0f,0,1);
  return v*v*(3-2*v);
 }
-static inline void sp_deep_beams(float t){for(int i=0;i<SP_DEEP_BEAMS;i++)sp_deep_beam[i]=(uint8_t)(sp_deep_beam_at(i,t)*255);}
+static inline void sp_deep_beams(float t,unsigned rounds){for(int i=0;i<SP_DEEP_BEAMS;i++)sp_deep_beam[i]=(uint8_t)(sp_deep_beam_at(i,t,rounds)*255);}
 /* The two hot loops. On the board deep_light is a Blood kernel (WAVESHARE_AI_BLOOD_KERNELS, set by the device
  * build); every buffer comes with its length and a short one returns 1 without writing. deep_light_c is the
  * reference: host builds draw with it and sp_deep_kernel_check compares the two on the board. */
@@ -198,11 +200,11 @@ static inline uint32_t deep_row(const uint8_t*top,uint32_t top_n,const uint8_t*b
  return 0;
 }
 #define SP_DEEP_WATER .12f    /* seconds between two beam updates; they drift a fraction of a cell in that time */
-static float sp_deep_water_time=-1;
-static inline void sp_deep_water(float t){
- if(sp_deep_water_time>=0&&t>=sp_deep_water_time&&t-sp_deep_water_time<SP_DEEP_WATER)return;
- sp_deep_water_time=t;
- sp_deep_beams(t);
+static float sp_deep_water_time=-1;static unsigned sp_deep_water_rounds;
+static inline void sp_deep_water(float t,unsigned rounds){
+ if(sp_deep_water_time>=0&&rounds==sp_deep_water_rounds&&t>=sp_deep_water_time&&t-sp_deep_water_time<SP_DEEP_WATER)return;
+ sp_deep_water_time=t;sp_deep_water_rounds=rounds;
+ sp_deep_beams(t,rounds);
  uint32_t bad=deep_light(sp_deep_angle,SP_DEEP_CELLS,sp_deep_glow,SP_DEEP_CELLS,sp_deep_reach,SP_DEEP_CELLS,sp_deep_beam,SP_DEEP_BEAMS,sp_deep_grid,SP_DEEP_CELLS);
  assert(!bad);(void)bad;
 }
@@ -403,7 +405,7 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
    }else b=&sp_deep_b[sp_deep_n++];
    float y=want<=0?sp_deep_depth(key):(fresh?SPARKLES_H*(.20f+.64f*sp_random(key+5)):sp_deep_mouth(key)),since=fresh?now-10:now;
    float x=want<=0?sp_deep_home(key,crowd):sp_deep_way(key,y,wide);
-   *b=(sp_deep_bubble){.key=key,.x=x,.y=y,.work=want,.gone=-1,.born=since,.out=since,.form=form,.want=want,.kick=now-10};
+   *b=(sp_deep_bubble){.key=key,.x=x,.y=y,.work=want,.gone=-1,.out=since,.form=form,.want=want,.kick=now-10};
   }
   if(want>b->want&&b->y>SPARKLES_H*.3f)b->kick=now;       /* not one that is about to leave the picture */
   b->want=want;b->gone=-1;b->work+=(want-b->work)*(1-expf(-dt*1.8f));
@@ -452,9 +454,8 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
   * front hurries on as well. Nothing is ever pushed down, except with a finger on the water (sp_deep_settle). */
  static float reach[SP_DEEP_MAX];
  for(unsigned i=0;i<sp_deep_n;i++)reach[i]=sp_deep_size(&sp_deep_b[i],now,crowd)*1.20f+2*crowd;
- static float calm;                                                     /* what was pushed aside also keeps clear on its way back */
- if(tight||fresh)calm=fresh?now:now+SP_DEEP_BACK;
- if(now<calm){sp_deep_settle(block,blocks,how,reach,now,crowd,dt);return;}
+ if(tight||fresh)sp_deep_calm=fresh?now:now+SP_DEEP_BACK;
+ if(now<sp_deep_calm){sp_deep_settle(block,blocks,how,reach,now,crowd,dt);return;}
  const float ease=sp_clamp(dt*3.f,0,.5f);
  for(int pass=0;pass<(fresh?12:1);pass++)for(unsigned i=0;i<sp_deep_n;i++)for(unsigned j=i+1;j<sp_deep_n;j++){
   sp_deep_bubble*a=&sp_deep_b[i],*b=&sp_deep_b[j];float dy=b->y-a->y,dx=b->x-a->x;
@@ -465,6 +466,12 @@ static inline void sp_deep_move(const uint64_t*ids,const uint8_t*idle,unsigned c
   a->x=sp_clamp(a->x-side*push,22.f,SPARKLES_W-16.f+90.f*sp_deep_going(a));b->x=sp_clamp(b->x+side*push,22.f,SPARKLES_W-16.f+90.f*sp_deep_going(b));
   if(up>0)a->y=fmaxf(a->y-up*a->work,fminf(a->y,SP_DEEP_TOP));else b->y=fmaxf(b->y+up*b->work,fminf(b->y,SP_DEEP_TOP));
  }
+}
+/* The clock was set back by this much (sp_follow). */
+static inline void sp_deep_back(float by){
+ if(sp_deep_time>=0)sp_deep_time-=by;
+ sp_deep_calm-=by;
+ for(unsigned i=0;i<sp_deep_n;i++){sp_deep_b[i].out-=by;sp_deep_b[i].kick-=by;}
 }
 /* Without a finger: the Home tile. */
 static inline void sp_deep_step(const uint64_t*ids,const uint8_t*idle,unsigned count,float now,float crowd){sp_deep_move(ids,idle,count,now,crowd,NULL,NULL,0);}
@@ -484,11 +491,11 @@ static inline sp_deep_shape sp_deep_shape_of(uint32_t k,float t,float size,float
   [SP_DEEP_CAP]={1.18f,.89f,.46f,.13f,.012f,SP_DEEP_FULL,0,.9f},[SP_DEEP_DOME]={1.03f,1.07f,.56f,.04f,.01f,SP_DEEP_FULL,0,.8f},[SP_DEEP_BEAN]={1.15f,.70f,.48f,.29f,.015f,.35f,0,.6f},
   [SP_DEEP_BALL]={1.04f,.94f,.90f,0,0,0,0,.45f},[SP_DEEP_OVAL]={1.20f,.78f,.76f,.02f,0,.08f,0,.8f},[SP_DEEP_DISC]={1.24f,.60f,.54f,.04f,.01f,.20f,0,.7f},[SP_DEEP_PEAR]={1.16f,.80f,.70f,.04f,.02f,.15f,.34f,.8f}};
  sp_deep_shape h={0};h.kind=sp_deep_kind(k);const float own=sp_random(k+20)-.5f,own2=sp_random(k+21)-.5f;h.soft=sp_clamp(soft,0,1);shake=sp_clamp(shake,0,1);
- float big=sp_smooth((size-3.f)*(1.f/9.f)),ph=sp_random(k+9)*6.2831853f,w=1.5f+1.2f*sp_random(k+10);
- float o=sinf(t*w+ph),o2=sinf(t*w*1.37f+ph*2.1f),swing=(.075f+.08f*shake)*o*(.35f+.65f*big)*(1+(form[h.kind].flap-1)*big);
+ float big=sp_smooth((size-3.f)*(1.f/9.f)),ph=sp_random(k+9)*6.2831853f,turns=floorf(12+9*sp_random(k+10));   /* a round: 1.6 to 2.7 radians a second */
+ float o=sinf(t*turns*SP_TURN+ph),o2=sinf(t*floorf(turns*1.37f)*SP_TURN+ph*2.1f),swing=(.075f+.08f*shake)*o*(.35f+.65f*big)*(1+(form[h.kind].flap-1)*big);
  float a=(1.05f+(form[h.kind].a*(1+.10f*own)-1.05f)*big)*(1+swing),up=(.96f+(form[h.kind].up*(1-.10f*own)-.96f)*big)*(1-swing),down=(.92f+(form[h.kind].down*(1+.22f*own2)-.92f)*big)*(1-.6f*swing);
  h.bend=(form[h.kind].bend*(1-.5f*own2)+(.08f+.06f*shake)*o2*form[h.kind].flap)*big;h.full=form[h.kind].full*big;const float hand=sp_random(k+15)<.6f?1.f:-1.f;h.skew=form[h.kind].skew*hand*big;h.taper=form[h.kind].taper*(1+.3f*own)*hand*big;
- float tilt=lean*.45f+(.34f*(sp_random(k+14)-.5f)+(.10f+.30f*shake)*sinf(t*.7f+ph*1.3f))*(.4f+.6f*big);
+ float tilt=lean*.45f+(.34f*(sp_random(k+14)-.5f)+(.10f+.30f*shake)*sinf(t*5*SP_TURN+ph*1.3f))*(.4f+.6f*big);
  h.c=cosf(tilt);h.s=sinf(tilt);h.ia=1/(a*a);h.iu=1/(up*up);h.id=1/(down*down);
  h.lift=.5f*(fmaxf(down,h.bend*a*a+.06f)-up);
  h.heavy=(sp_random(k+18)<.65f?-1.f:1.f)*(.34f+.22f*sp_random(k+19))*big;
@@ -667,7 +674,7 @@ static inline void sp_deep_owns(float now){
 static inline void sp_deep_place(const sp_deep_bubble*b,float now,float r,float*x,float*y,float*alpha){
  float ph=sp_random(b->key+7)*6.2831853f,edge=r*1.36f+3;                /* a flat one reaches this far sideways */
  *x=sp_clamp(b->x+sinf(b->sway+ph)*4.f,edge,SPARKLES_W-edge+(edge+60.f)*sp_deep_going(b));
- *y=b->y+sinf(now*.8f+ph*1.7f)*4.f*(1-b->work);
+ *y=b->y+sinf(now*6*SP_TURN+ph*1.7f)*4.f*(1-b->work);
  *alpha=(.74f+.26f*b->work)*sp_smooth((now-b->out)*(1.f/.7f)+.1f);
 }
 /* How far out of focus: working bubbles are sharp, about half of the idle ones soft. */

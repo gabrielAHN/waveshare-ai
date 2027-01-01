@@ -28,21 +28,24 @@ typedef struct {float time,strength,touch_x,touch_y;
   * point into that frame's live_state. idle[i] = open but not working. */
  const uint64_t*bubble_ids;const uint8_t*bubble_idle;unsigned bubble_count;
  float time_rest;                 /* seconds not yet in `time` (sparkles_advance) */
+ unsigned rounds;                 /* how many SP_CLOCK_ROUND `time` has been set back by in all (sparkles_rewind) */
  sp_press press[SP_PRESSES];unsigned press_n;int pressed;   /* the newest is press[(press_n-1)%SP_PRESSES] */
 } sparkles_state;
 static inline float sp_clamp(float x,float a,float b){return x<a?a:(x>b?b:x);}
 static inline float sp_smooth(float x){x=sp_clamp(x,0,1);return x*x*(3-2*x);}
 static inline uint32_t sp_hash(uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;return x^(x>>16);}
 static inline float sp_random(uint32_t x){return (sp_hash(x)&65535)*(1.f/65535.f);}
-/* The clock is a float, and that gets coarse: 8 ms steps after a day, a whole second after half a year. So it goes back to
- * its first minute whenever nobody can see it (the page opens: home_ui.h; the device slept), and else once a day. What
- * draws takes a clock that went back as a page that just opened. By whole rounds of the Sea: its water stays where it was. */
+/* The clock is a float, and that gets coarse: 8 ms steps after a day, a whole second after half a year. So it is set back to
+ * its first minutes when the page opens (home_ui.h) and after a sleep, and else once a day. Nothing on the water notices:
+ * it is set back by whole rounds, and what swings does so in whole turns a round (SP_TURN); what has come knows when, and
+ * those times are set back with it (sp_follow); and Deep's beams, which never repeat, count the rounds as well. */
 #define SP_CLOCK_DAY 86400.f
-#define SP_CLOCK_ROUND 48.f   /* the Sea's water repeats (sparkles_sea.h) */
+#define SP_CLOCK_ROUND 48.f
+#define SP_TURN (6.2831853f/SP_CLOCK_ROUND)   /* radians a second: one turn a round */
 static inline void sparkles_rewind(sparkles_state*s){
- const float back=floorf(s->time*(1.f/SP_CLOCK_ROUND))*SP_CLOCK_ROUND;
+ const float rounds=floorf(s->time*(1.f/SP_CLOCK_ROUND))-1,back=rounds*SP_CLOCK_ROUND;   /* less one: the last frame's time stays above 0 */
  if(back<3600)return;
- s->time-=back;s->style_at-=back;
+ s->time-=back;s->style_at-=back;s->rounds+=(unsigned)rounds;
  for(int i=0;i<SP_PRESSES;i++){sp_press*p=&s->press[i];p->born-=back;if(p->up>=0)p->up=fmaxf(p->up-back,0);}
 }
 static inline void sparkles_advance(sparkles_state*s,float dt,float x,float y,int down){
@@ -93,11 +96,18 @@ static inline unsigned sp_style_mix(const sparkles_state*s,float t){
  if(s->style==s->style_from)return 256;
  return (unsigned)(sp_smooth((t-s->style_at)/SP_STYLE_FADE)*256);
 }
+/* Whoever draws the page's own scene calls this first (sparkles_render_direct, the live Home tile): when its clock was set
+ * back, so are the times kept of what is on the water. */
+static inline void sp_follow(const sparkles_state*s){
+ static unsigned seen;const float back=(float)(int)(s->rounds-seen)*SP_CLOCK_ROUND;
+ if(back==0)return;
+ seen=s->rounds;sp_own_back(back);sp_deep_back(back);sp_sea_back(back);
+}
 static inline void sp_style_draw(int style,const sparkles_state*s,uint16_t*out,unsigned stride,unsigned mix){
  const float now=s->time;
  if(style==SP_DEEP){
   sp_deep_init();
-  SP_STAMP(0);sp_deep_water(now);
+  SP_STAMP(0);sp_deep_water(now,s->rounds);
   SP_STAMP(1);sp_deep_bubbles(s,now);
   SP_STAMP(2);sp_deep_compose(out,stride,mix);
  }else{
@@ -111,6 +121,7 @@ static inline void sp_style_draw(int style,const sparkles_state*s,uint16_t*out,u
 static inline int sparkles_render_direct(const sparkles_state*s,uint16_t*out,size_t pixels){
  if(!s||!out||pixels<SPARKLES_PIXELS)return 0;
  const unsigned mix=sp_style_mix(s,s->time);
+ sp_follow(s);
  if(mix<256)sp_style_draw(s->style_from,s,out,SPARKLES_W,256);
  sp_style_draw(s->style,s,out,SPARKLES_W,mix);
  return 1;

@@ -23,7 +23,7 @@
 #define SP_SEA_GONE .6f             /* seconds a closed session's sparkle takes to go */
 #define SP_SEA_HELD .6f             /* how brightly one shines in the hand, of a full flash */
 #define SP_SEA_TAU 6.2831853f
-#define SP_SEA_TURN (SP_SEA_TAU/SP_SEA_LOOP)   /* whole multiples of this times the seconds: the loop has no seam */
+#define SP_SEA_TURN SP_TURN         /* whole multiples of this times the seconds: the loop has no seam */
 /* x,y: its place on the water; ox,oy: how far from there a finger has it; work: 1 working .. 0 idle; gone: seconds since
  * closed, <0 = open; kick: when it last started to work; swell: 0..1, larger at a finger; grip: the press that has it, its
  * number + 1, 0 = none; sx,sy,sr: where the page last drew it and how large. */
@@ -263,6 +263,11 @@ static inline void sp_sea_drift(sp_own*o,float now,float dt){
  const float go=sp_smooth(o->loose*(1.f/.9f)),ph=sp_random(o->k+3)*SP_SEA_TAU;
  o->x+=cosf(now*(.8f+.6f*sp_random(o->k+5))+ph)*7.f*go*dt;o->y+=(4.f+4.f*sp_random(o->k+6))*go*dt;
 }
+/* The clock was set back by this much (sp_follow). */
+static inline void sp_sea_back(float by){
+ if(sp_sea_time>=0)sp_sea_time-=by;
+ for(unsigned i=0;i<sp_sea_n;i++){sp_sea->star[i].born-=by;sp_sea->star[i].kick-=by;}
+}
 /* Match the sparkles to the open sessions and move what a finger moves. */
 static inline void sp_sea_sessions(const sparkles_state*s,float now){
  const bool fresh=sp_sea_time<0||now<sp_sea_time||now-sp_sea_time>2.f||s->press_n<sp_sea_looked;   /* the page just opened: everything in its place */
@@ -295,7 +300,7 @@ static inline void sp_sea_sessions(const sparkles_state*s,float now){
   sp_sea_star b=sp_sea->star[i];
   if(b.gone>=0){b.gone+=dt;if(b.gone>=SP_SEA_GONE||fresh)continue;}
   if(fresh||b.grip<=oldest||b.gone>=0)b.grip=0;
-  if(fresh)b.ox=b.oy=b.swell=0;
+  if(fresh){b.ox=b.oy=b.swell=0;b.born=fminf(b.born,since);if(b.kick>now)b.kick=since;}   /* (whatever the clock did meanwhile) */
   const sp_press*p=b.grip?&s->press[(b.grip-1)%SP_PRESSES]:NULL;const bool down=p&&p->up<0;
   const float big=p&&(down||now-p->born<1.1f)?1.f:0.f;                 /* a tap grows it for a moment */
   b.swell+=big>b.swell?fminf((big-b.swell)*4.f,.9f)*dt:(big-b.swell)*(1-expf(-dt*1.7f));

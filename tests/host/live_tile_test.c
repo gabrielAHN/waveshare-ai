@@ -39,8 +39,8 @@ static void confined_to_tile(void){
 }
 /* One bubble per open session, the very ones of the Deep page: opening the tile finds them where they were. */
 static void same_bubbles(void){
- for(unsigned n=0;n<=4;n+=2){
-  home_ui s=busy(0,0,40.f+n*20,2);s.live.count=(uint16_t)n;s.live.idle[1]=true;settle(&s);
+ for(int hours=0;hours<24;hours+=5)for(unsigned n=0;n<=4;n+=2){   /* after an hour awake opening the page sets the clock back */
+  home_ui s=busy(0,0,40.f+n*20+hours*3600,2);s.live.count=(uint16_t)n;s.live.idle[1]=true;settle(&s);
   unsigned open=0;for(unsigned i=0;i<sp_deep_n;i++)open+=sp_deep_b[i].gone<0;
   assert(open==n);fill();home_tile_bubbles(&s,p);assert(n?changed()>0:changed()==0);
   if(!n)continue;

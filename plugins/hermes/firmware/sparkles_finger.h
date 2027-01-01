@@ -25,6 +25,8 @@ static sp_own sp_owns[SP_OWN_MAX];   /* oldest first */
 static unsigned sp_own_n,sp_own_looked;   /* looked: this many presses have been dealt with */
 static float sp_own_time=-1;
 static struct {float x,y,at;unsigned press;} sp_own_way;   /* where and when the last small one was left, and by which press */
+/* The clock was set back by this much (sp_follow). */
+static inline void sp_own_back(float by){if(sp_own_time>=0)sp_own_time-=by;sp_own_way.at-=by;}
 /* The radius after this long at the finger: soon large enough to be seen, then slower and slower. */
 static inline float sp_own_size(float held){float u=sp_clamp(held*(1.f/SP_OWN_GROW),0,1);return 4.f+(SP_OWN_BIG-4.f)*u*(1.5f-.5f*u*u);}
 static inline float sp_own_alpha(const sp_own*o){

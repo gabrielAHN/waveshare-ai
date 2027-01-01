@@ -61,7 +61,7 @@ static bool home_tile_columns(int x,int y,const void*ctx){const int*c=ctx;(void)
 static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
  unsigned count=home_live_points(s);if(s->page!=HOME||!home_live_tile_visible(s))return;
  int tile=home_tile_index(SPARKLES),ox=(tile-s->tile)*368+s->drag_offset;
- float now=s->input.scene.time;
+ float now=s->input.scene.time;sp_follow(&s->input.scene);
  if(home_tile_sparkle_style()!=SP_DEEP){
   if(!count||ox)return;
   sparkles_state sc=s->input.scene;sc.style=sc.style_from=home_tile_sparkle_style();

@@ -216,7 +216,7 @@ static inline bot_pose hi_bot_pose(int ox,int state,float t){
 #define HI_SPARKLE_TIME 21.4f
 static inline int home_tile_sparkle_style(void){return SP_STYLE_OPEN;}
 static inline void home_sparkle_still(uint16_t*p,int style){
- if(style==SP_DEEP){sp_deep_init();sp_deep_water(HI_SPARKLE_TIME);int n=sp_deep_sprite_n;sp_deep_sprite_n=0;sp_deep_compose(p,HI_W,256);sp_deep_sprite_n=n;return;}
+ if(style==SP_DEEP){sp_deep_init();sp_deep_water(HI_SPARKLE_TIME,0);int n=sp_deep_sprite_n;sp_deep_sprite_n=0;sp_deep_compose(p,HI_W,256);sp_deep_sprite_n=n;return;}
  sparkles_state sc;memset(&sc,0,sizeof sc);sc.time=HI_SPARKLE_TIME;sc.style=sc.style_from=style;
  sp_style_draw(style,&sc,p,HI_W,256);
 }
