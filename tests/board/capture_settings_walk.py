@@ -5,9 +5,11 @@
 
 Boot -> first `LIVE_SAMPLE ... http=200` -> WLV1 page 2 (Settings, which opens on its top menu) -> then, one step every
 --gap s (button-a / button-b press the first / second row of a menu, or the first / second control of a page):
-  button-a (row 1: the Device menu), back (WPC1 9: one level up), button-b (row 2: the Sparkles page, or Ask without
-  Hermes), back (to the top menu), phone (WPC1 4: opens the Hermes page and its sign-in QR on a signed-out board; refused
-  on a signed-in one, by design), back (closes the QR), back (leaves the Hermes page for the Accounts menu).
+  button-a (row 1: the Device menu), back (WPC1 9: one level up), button-b (row 2: the Sparkles page; Ask in a build
+  without the Sparkles tile, Home Assistant in one without Hermes), back (to the top menu), phone (WPC1 4: opens the
+  Hermes page and its sign-in QR on a signed-out board; refused on a signed-in one, by design), back (closes the QR),
+  back (leaves the Hermes page for the Accounts menu).
+On a signed-out board Settings opens that QR by itself once: then the walk is on the Hermes page from button-b on.
 No menu scrolls, but the hooks reach only its first two rows: walk the others, and the pages under Device, by hand. WPC1 8
 is retired and rejected. Never presses "Yes, sign out" or changes a setting (the first control of a page may change one,
 so this walk only opens pages). Prints every SETTINGS_SCREEN row plus PHONE_STATUS / BOTS_SAMPLE lines and the per-paint

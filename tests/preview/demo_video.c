@@ -338,7 +338,7 @@ static void emit_frame(void) {
     need(home_compose(&screen, shadow, SPARKLES_PIXELS, &page_snap, last_frame, last_frame_page) != 0, "home_compose");
     back ^= 1;
     last_frame = shadow;
-    last_frame_page = home_page_offset(&screen) == 0 && !home_blob_shown(&screen) && !screen.power.countdown ? (int)screen.page : -1;
+    last_frame_page = home_frame_page(&screen);
     painted = screen; has_painted = true;
     if (screen.page == HELPER) helper_measured(&ui.helper, &screen.helper, helper_scroll_extent);
   }
@@ -445,6 +445,7 @@ static void boot(void) {
   snprintf(ui.status, sizeof ui.status, "Connected to Wi-Fi");  /* home_wifi.c on joining */
   ui.pair.state = PAIR_ENROLLED_UNPAIRED;               /* enrolled with the host bridge */
   helper_restore_bot(&ui.helper, 0);
+  home_settings_slides(true);                           /* both snapshot frames are there: a Settings level slides, and follows a swipe */
   /* The battery poller has been running for 10 minutes on the charger (the time-to-full estimate). */
   battery_estimate_reset(&battery_est);
   for (int i = 0; i < 40; i++) battery_sample(T0 - (40 - i) * BATTERY_POLL_US);

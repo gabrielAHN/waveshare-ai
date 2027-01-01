@@ -6,10 +6,10 @@
  *     Ask       -> one row per bot (2-3 bots); one bot or no list yet: that one page directly   (with Ask built)
  *     Accounts  -> Hermes, Home Assistant (two sign-ins); shared sign-in or one provider: that one page directly
  *
- * Below the top menu every level goes back ONE level by its Back button, a tap on the title strip (y 0..67, full
- * width, a '<' before the title) and a sideways swipe left or right (|dx| >= 56 and |dx| > |dy|, or a flick: >= 24 px
- * at >= 0.35 px/ms); the top menu ignores swipes. The page follows the finger and slides (home_compose); the level
- * changes at the release or the tap, never by the slide. Through the real paths: home_sample, home_tap, home_compose.
+ * Below the top menu every level goes back ONE level by a tap on the title strip (y 0..67, full width, a '<' before the
+ * title), by its Back button on a page (the menus have none) and by a sideways swipe left or right (|dx| >= 56 and
+ * |dx| > |dy|, or a flick: >= 24 px at >= 0.35 px/ms); the top menu ignores swipes. The page follows the finger and
+ * slides (home_compose); the level changes at the release or the tap, never by the slide. Through the real paths: home_sample, home_tap, home_compose.
  * Also built for every plugin combination (tests/run_host_tests.sh MATRIX_SUITES). */
 #include <stdio.h>
 #include <string.h>
