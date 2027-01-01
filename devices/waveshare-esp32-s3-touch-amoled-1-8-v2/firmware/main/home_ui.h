@@ -375,6 +375,13 @@ static inline bots_reason home_bots_signed(const home_ui*s,int64_t now){
 }
 /* The Settings page under the finger gave way to another one by itself: what the finger was doing there ends (the pull Home goes on). */
 static inline void home_touch_void(home_ui*s){if(s->down&&!s->edge&&!s->pull_wait)s->consumed=true;}
+/* A bot's Settings page in a new list: it goes with its bot (SETTINGS_MENU: the bot is not on that list). Other pages stay. */
+static inline int home_bot_tab_in(const bots_data*d,const bots_data*was,int tab){
+ const int i=tab-SETTINGS_BOT0;
+ if(!home_bot_tab(tab)||i>=was->count)return tab;
+ for(int k=0;k<d->count;k++)if(!strcmp(d->b[k].id,was->b[i].id))return SETTINGS_BOT0+k;
+ return SETTINGS_MENU;
+}
 /* A good answer to /v1/bots. When the list itself is another one, what is kept for each bot goes with it (helper_take_bots), and
  * so does its Settings page. Between commands only: a message that is being spoken or answered stays with the list it began
  * with (false), and the bridge is asked again. */
@@ -382,16 +389,13 @@ static inline bool home_bots_take(home_ui*s,const bots_data*d){
  bool same=s->bots.data.valid&&s->bots.data.count==d->count;
  for(int i=0;same&&i<d->count;i++)same=!strcmp(s->bots.data.b[i].id,d->b[i].id);
  if(!same&&!helper_can_switch(&s->helper)){s->bots.refresh=true;return false;}
- char page[BOTS_TEXT]="";const int tab=home_bot_tab(s->settings_tab)?(int)s->settings_tab-SETTINGS_BOT0:-1;
- if(!same&&tab>=0&&tab<s->bots.data.count)snprintf(page,sizeof page,"%s",s->bots.data.b[tab].id);
+ const int tab=home_bot_tab_in(d,&s->bots.data,s->settings_tab);
+ if(s->finger_on.action==SA_OPEN)s->finger_on.page=(signed char)home_bot_tab_in(d,&s->bots.data,s->finger_on.page);   /* (no row opens the menu) */
  s->bots.data=*d;
  if(same)return true;
  if(helper_take_bots(&s->helper,d))s->helper.pref_save=true;
- if(page[0]&&d->count){
-  int to=0;while(to<d->count&&strcmp(d->b[to].id,page))to++;
-  s->settings_tab=to<d->count?SETTINGS_BOT0+to:SETTINGS_MENU;
-  if(to>=d->count)home_touch_void(s);
- }
+ if(tab!=(int)s->settings_tab&&tab==SETTINGS_MENU)home_touch_void(s);
+ s->settings_tab=(settings_page)tab;
  return true;
 }
 static inline void home_bots_sync(home_ui*s,int64_t now){
@@ -1173,12 +1177,13 @@ static inline settings_target home_settings_under(const home_ui*s,int x,int y){
  const int hit=home_settings_hit(&b,x,y);
  return hit<0?none:b.t[hit];
 }
-/* The page can change under a resting finger (a bridge is found, the list of bots comes): is it still the same thing? One of a list
- * (a menu row, a bridge, a choice) goes by its name; the switch of a bot's page is that bot's, wherever it is in the list now. */
+/* The page can change under a resting finger (a bridge is found, the list of bots comes): is it still the same thing? A menu row is the
+ * page it opens (home_bots_take keeps that with its bot; names can be the same), a found bridge or a choice goes by its name too, and
+ * the switch of a bot's page is that bot's, wherever it is in the list now. */
 static inline bool home_settings_same(const settings_target*a,const settings_target*b){
  if(a->action>=SA_BOT0&&a->action<=SA_BOT2)return b->action>=SA_BOT0&&b->action<=SA_BOT2;
- const bool listed=a->action==SA_OPEN||a->action==SA_PICK0||a->action==SA_PICK1||(a->action>=SA_CELL0&&a->action<=SA_CELL5);
- return a->action==b->action&&(!listed||!strcmp(a->label,b->label));
+ const bool named=a->action==SA_PICK0||a->action==SA_PICK1||(a->action>=SA_CELL0&&a->action<=SA_CELL5);
+ return a->action==b->action&&a->page==b->page&&(!named||!strcmp(a->label,b->label));
 }
 static inline void home_tap(home_ui*s,int x,int y){
  if(s->page==HOME&&set_safe_px(x,y)){

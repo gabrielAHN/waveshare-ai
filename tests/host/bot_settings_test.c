@@ -240,6 +240,50 @@ static void picks(void) {
   assert(w.settings_tab == SETTINGS_MENU);
   puts("picks: Thinking and Model change only that bot's choice, save it, return to the page; Default, Custom, no models, models gone");
 }
+/* The models come, change or go while a finger rests on the page: letting go does what the finger came down on, or nothing. */
+static void rest(home_ui *s, int x, int y, const ask_models *next) {
+  sample(s, true, x, y); sample(s, true, x, y);
+  s->helper.models = *next;
+  sample(s, true, x, y); sample(s, false, x, y); sample(s, false, 0, 0);
+}
+static void rest_on(home_ui *s, int action, const ask_models *next) {
+  settings_buttons b = home_settings_buttons(s, t);
+  int k = find(s, action);
+  assert(k >= 0);
+  rest(s, b.t[k].x + b.t[k].w / 2, b.t[k].y + b.t[k].h / 2, next);
+}
+static void models_under_a_finger(void) {
+  const ask_models three = board(3, 3).helper.models, none = {0};
+  ask_models other = three;
+  strcpy(other.b[0].m[0].name, "Other"); strcpy(other.b[0].m[0].arg, "vendor/other");
+  /* A row that only says something else now is still that row. */
+  home_ui s = board(3, 2);
+  strcpy(s.helper.pref[0].model, "vendor/model-2");
+  open_from_menu(&s, 0);
+  assert(drawn(&s, "Custom"));
+  rest_on(&s, SA_BOT_MODEL, &three);
+  assert(s.bot_pick == ASK_PICK_MODEL);
+  press(&s, SA_UP);
+  assert(s.bot_pick == ASK_PICK_NONE && drawn(&s, "Opus 4.5"));
+  /* A cell that is another model now is not picked; one that stayed is, whatever the others became. */
+  press(&s, SA_BOT_MODEL);
+  s.helper.pref_save = false;
+  rest_on(&s, SA_CELL0 + 1, &other);
+  assert(s.bot_pick == ASK_PICK_MODEL && !s.helper.pref_save && !strcmp(s.helper.pref[0].model, "vendor/model-2"));
+  rest_on(&s, SA_CELL0 + 2, &three);
+  assert(s.bot_pick == ASK_PICK_NONE && s.helper.pref_save && !strcmp(s.helper.pref[0].model, "vendor/model-1"));
+  /* The picker closed under the finger: nothing on the page behind it is pressed. */
+  for (int x = 100; x < 300; x += 168) for (int y = 60; y < 420; y += 12) {
+    home_ui g = board(3, 3);
+    open_from_menu(&g, 0); press(&g, SA_BOT_MODEL);
+    assert(g.bot_pick == ASK_PICK_MODEL);
+    const unsigned shown = bots_shown_mask(&g.bots_off, &g.bots);
+    g.helper.pref_save = false;
+    rest(&g, x, y, &none);
+    assert((int)g.settings_tab == SETTINGS_BOT0 && g.bot_pick == ASK_PICK_NONE && !g.helper.pref_save && bots_shown_mask(&g.bots_off, &g.bots) == shown);
+  }
+  puts("models that change under a finger: a tap does what it came down on, or nothing");
+}
 
 /* ---- the last bot that shows ----------------------------------------------------------------------- */
 static void show_rule(void) {
@@ -402,6 +446,7 @@ int main(void) {
   menu();
   pages_and_back();
   picks();
+  models_under_a_finger();
   show_rule();
   refused();
   repaint();

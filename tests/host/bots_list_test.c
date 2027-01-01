@@ -9,13 +9,14 @@
 static int64_t t = 1;
 static home_ui s;
 static void idle(int ms) { for (int i = 0; i < ms / 10; i++) home_sample(&s, t += 10000, false, 0, 0); }
+static bool alike;   /* every bot has the same name, that of an account */
 static bots_data list(const char *ids) {   /* "abc": three bots, bot-a, bot-b, bot-c */
   bots_data d;
   memset(&d, 0, sizeof d);
   d.valid = true; d.received_us = t;
   for (; ids[d.count]; d.count++) {
     bots_entry *e = &d.b[d.count];
-    snprintf(e->id, sizeof e->id, "bot-%c", ids[d.count]); snprintf(e->name, sizeof e->name, "Bot %c", ids[d.count]); e->available = true;
+    snprintf(e->id, sizeof e->id, "bot-%c", ids[d.count]); if (alike) snprintf(e->name, sizeof e->name, "Hermes"); else snprintf(e->name, sizeof e->name, "Bot %c", ids[d.count]); e->available = true;
   }
   return d;
 }
@@ -90,14 +91,15 @@ static void meanwhile(void) {
 /* It comes while a finger is on the page: what the finger began goes on, for the same bot. */
 static void finger(bool down, int x, int y) { home_sample(&s, t += 10000, down, x, y); }
 static void start(bool chat) { begin("abc"); show('b'); if (chat) talk("two"); idle(300); }
-/* Where the menu has the row of this bot (-1: nowhere). */
-static int row_of(char bot) {
-  char name[8]; snprintf(name, sizeof name, "Bot %c", bot);
+/* Where the menu has the row that opens this page (-1: nowhere), and which page is this bot's. */
+static int row_of(int page) {
   const settings_buttons b = home_settings_buttons(&s, t);
-  for (int k = 0; k < b.count; k++) if (b.t[k].action == SA_OPEN && !strcmp(b.t[k].label, name)) return b.t[k].y + b.t[k].h / 2;
+  for (int k = 0; k < b.count; k++) if (b.t[k].action == SA_OPEN && b.t[k].page == page) return b.t[k].y + b.t[k].h / 2;
   return -1;
 }
-static void menu(void) { begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_MENU; idle(100); s.menu_top = 5; }   /* scrolled to the bots */
+static int page_at(int y) { const settings_target at = home_settings_under(&s, 184, y); return at.action == SA_OPEN ? at.page : -1; }   /* the page the row there opens */
+static int page_of(char bot) { for (int i = 0; i < s.bots.data.count; i++) if (s.bots.data.b[i].id[4] == bot) return SETTINGS_BOT0 + i; return -1; }
+static void menu(int top) { begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_MENU; idle(100); s.menu_top = (unsigned char)top; }
 static void under_a_finger(void) {
   for (int chat = 0; chat < 2; chat++) for (int at = 0; at <= 40; at += 8) {   /* a hold */
     start(chat); const int x = chat ? HELPER_CHAT_BOT_X : HELPER_BOT_X, y = chat ? HELPER_CHAT_BOT_Y : HELPER_BOT_Y; int n = 0;
@@ -147,17 +149,21 @@ static void under_a_finger(void) {
     for (int i = 0; i < 20; i++) finger(true, 300 - swipe * i * 7, y);
     assert(s.settings_tab == SETTINGS_MENU); finger(false, 300, y); idle(50); assert(s.settings_tab == SETTINGS_MENU);
   }
-  /* A row of the menu opens the page that was under the finger, or none: never the one the new list put there. */
-  static const char *const lists[] = {"cab", "bac", "acb", "ab", "bc", "abd", "dab", "abc"};
-  int opened = 0;
-  for (int l = 0; l < 8; l++) for (char bot = 'a'; bot <= 'c'; bot++) {
-    menu(); const int y = row_of(bot); assert(y > 0 && answer(lists[l])); const bool stays = row_of(bot) == y;
-    menu();
+  /* A row of the menu opens the page that was under the finger, or none: never the one the new list put there, and were it of the same name
+   * (bots may share one, with each other and with an account). */
+  static const char *const lists[] = {"cab", "bac", "acb", "ab", "bc", "abd", "dab", "abc", "a", "c"};
+  int opened = 0, refused = 0;
+  for (int same = 0; same < 2; same++) for (int top = 4; top < 9; top++) for (int l = 0; l < 10; l++) for (char row = 'a'; row <= 'e'; row++) {
+    alike = same; menu(top);
+    const bool bot = row <= 'c'; const int account = row == 'd' ? SETTINGS_HERMES : SETTINGS_HOME_ASSISTANT;
+    const int y = row_of(bot ? page_of(row) : account); if (y < 0) continue;
+    assert(answer(lists[l])); const bool stays = page_at(y) >= 0 && page_at(y) == (bot ? page_of(row) : account);
+    menu(top);
     finger(true, 184, y); finger(true, 184, y); assert(answer(lists[l])); finger(true, 184, y); finger(false, 184, y); idle(50);
-    if (stays) { assert(home_bot_tab(s.settings_tab) && bots_id(&s.bots, home_bot_of(&s))[4] == bot); opened++; }
-    else assert(s.settings_tab == SETTINGS_MENU);
+    if (stays) { assert((int)s.settings_tab == (bot ? page_of(row) : account)); opened++; }
+    else { assert(s.settings_tab == SETTINGS_MENU); refused++; }
   }
-  assert(opened > 6);
+  alike = false; assert(opened > 30 && refused > 30);
   /* On a bot's page the finger stays on what is that bot's, wherever the bot is in the list now. */
   for (int k = 0; k < 2; k++) {
     begin("abc"); s.page = SETTINGS; s.settings_tab = SETTINGS_BOT0 + 1; idle(100);
