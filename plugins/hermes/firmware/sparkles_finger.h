@@ -39,7 +39,7 @@ static uint32_t sp_own_seed;
 static float sp_own_fall=-1;   /* which way the style's drift goes: -1 up (Deep), 0 none (Sea); pushes are turned to it */
 /* The clock was set back by this much (sp_follow). */
 static inline void sp_own_back(float by){if(sp_own_time>=0)sp_own_time-=by;sp_own_way.at-=by;}
-static inline float sp_own_alpha(const sp_own*o){return o->age<=0?0:sp_smooth(o->age*(1.f/.5f))*(1-sp_smooth(o->gone*1.12f));}   /* (out a little before it is gone) */
+static inline float sp_own_alpha(const sp_own*o){return o->age<=0?0:sp_smooth((o->age+.06f)*(1.f/.5f))*(1-sp_smooth(o->gone*1.12f));}   /* (out a little before it is gone) */
 /* Large ones have room made for them; small ones make room. */
 static inline bool sp_own_large(const sp_own*o){return o->r>=22.f;}
 /* Above the finger; where there is no room above, beside it. */

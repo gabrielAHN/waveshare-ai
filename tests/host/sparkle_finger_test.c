@@ -81,6 +81,14 @@ static void rest(float seconds, float fps) { for (int k = 0; k < (int)(seconds *
 static int born_since(float t) { int n = 0; for (int j = 0; j < logged; j++) n += log_[j].born >= t - 1e-4f; return n; }
 static int by_birth(const void *a, const void *b) { const float x = ((const seen *)a)->born, y = ((const seen *)b)->born; return x < y ? -1 : x > y; }
 
+/* A touch is answered at once: 0.15 s after the finger came down the first one can be seen. */
+static void soon(int style) {
+  page(style, 0);
+  for (int k = 0; k < 15; k++) touch(.01f, 180, 220, true);
+  draw(); float seen_ = 0; for (unsigned i = 0; i < sp_own_n; i++) seen_ = fmaxf(seen_, sp_own_alpha(&sp_owns[i]));
+  assert(seen_ >= .3f);
+  touch(.01f, 180, 220, false); rest(SP_OWN_LIFE + 1, 15);
+}
 /* A tap: 3 to 6 at once, round the fingertip, within about a quarter of a second, each its own way; the largest at least
  * 2.5 times the smallest; no two taps alike; a few seconds later nothing is left. Half of them too short for a frame. */
 static void tap(int style) {
@@ -253,7 +261,7 @@ static void rays(void) {
 }
 
 int main(void) {
-  for (int style = 0; style < SP_STYLES; style++) { tap(style); holds(style); drag(style); budget(style); moments(style); on_a_session(style); }
+  for (int style = 0; style < SP_STYLES; style++) { soon(style); tap(style); holds(style); drag(style); budget(style); moments(style); on_a_session(style); }
   outlines(); rays();
   puts("sparkle_finger: several at once, of all sizes and shapes, moving, within the old cost, in both styles: PASS");
   return 0;
