@@ -21,24 +21,31 @@ static inline uint16_t ask_pack(ask_rgb c, float n) {
   return (uint16_t)((r > 31 ? 31 : r) << 11 | (g > 63 ? 63 : g) << 5 | (b > 31 ? 31 : b));
 }
 
-/* ---- the icons: how much of the pixel (x, y) from the button's middle they cover, 0..1 ---------------------- */
+/* ---- the icons: how much of the pixel (x, y) from the button's middle they cover, 0..1 ----------------------
+ * (A root is a slow call on this chip and the mic is in every frame: each part is measured only for the pixels it can reach.) */
+#define ASK_ICON_REACH 15.1f
 static inline float ask_seg(float x, float y, float ax, float ay, float bx, float by) {   /* distance to the line a-b */
   float vx = bx - ax, vy = by - ay, t = ask_sat(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy));
   float dx = x - ax - vx * t, dy = y - ay - vy * t;
   return sqrtf(dx * dx + dy * dy);
 }
 static inline float ask_cover_mic(float x, float y) {
-  float d = ask_seg(x, y, 0, -8.4f, 0, -2.2f) - 5.7f;             /* the capsule */
-  float below = y + 2.2f, side = fabsf(x) - 10.2f;                /* the cradle: half a ring with round ends */
-  float cradle = below >= 0 ? fabsf(sqrtf(x * x + below * below) - 10.2f) : sqrtf(side * side + below * below);
-  d = fminf(d, cradle - 1.4f);
-  d = fminf(d, ask_seg(x, y, 0, 8.4f, 0, 13.2f) - 1.4f);          /* the stem and the foot */
-  d = fminf(d, ask_seg(x, y, -4.8f, 13.2f, 4.8f, 13.2f) - 1.4f);
+  const float below = y + 2.2f, out = x * x + below * below;
+  float d = .5f, part = .5f;                                      /* as near as the nearest part */
+  x = fabsf(x);                                                   /* the same on both sides */
+  if (x < 6.2f && y < 4) d = ask_seg(x, y, 0, -8.4f, 0, -2.2f) - 5.7f;                                       /* the capsule */
+  if (below >= 0) { if (out > 8.3f * 8.3f && out < 12.1f * 12.1f) part = fabsf(sqrtf(out) - 10.2f) - 1.4f; }   /* the cradle: half a ring ... */
+  else if (x > 8.3f && below > -1.9f) part = sqrtf((x - 10.2f) * (x - 10.2f) + below * below) - 1.4f;          /* ... with round ends */
+  if (part < d) d = part;
+  if (x < 1.9f && y > 6.5f) part = ask_seg(x, y, 0, 8.4f, 0, 13.2f) - 1.4f;                                    /* the stem and the foot */
+  if (part < d) d = part;
+  if (x < 6.7f && y > 11.3f) part = ask_seg(x, y, -4.8f, 13.2f, 4.8f, 13.2f) - 1.4f;
+  if (part < d) d = part;
   return ask_sat(.5f - d);
 }
 static inline float ask_cover_stop(float x, float y) {            /* a square with round corners */
-  float qx = fabsf(x) - 5.f, qy = fabsf(y) - 5.f, ox = fmaxf(qx, 0), oy = fmaxf(qy, 0);
-  return ask_sat(.5f - (sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0) - 3.8f));
+  const float qx = fabsf(x) - 5.f, qy = fabsf(y) - 5.f;
+  return ask_sat(.5f + 3.8f - (qx > 0 && qy > 0 ? sqrtf(qx * qx + qy * qy) : qx > qy ? qx : qy));
 }
 
 /* ---- the button ------------------------------------------------------------------------------------------- */
@@ -56,36 +63,45 @@ typedef struct {
 static inline void ask_draw_button(uint16_t *p, float cx, float cy, const ask_button *b) {
   static const uint8_t grain[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
   const ask_rgb white = {255, 255, 255};
-  const float end = b->r + b->reach + 1, ring_r = b->r + b->reach - 1.6f, r2 = 1 / (b->r * b->r);
-  for (int y = (int)floorf(cy - end); y <= (int)ceilf(cy + end); y++) {
-    if (y < 0 || y >= ASK_BAND_Y) continue;
-    const float fy = y + .5f - cy, high = fy + .70f * b->r;
+  const float end = b->r + b->reach + 1, ring_r = b->r + b->reach - 1.6f, r2 = 1 / (b->r * b->r), fade = 1 / b->reach;
+  const float whole = (b->r - .5f) * (b->r - .5f);      /* nearer than this (squared) the disc covers all of the pixel */
+  const float unit = 1 / b->size, icon = ASK_ICON_REACH * b->size;
+  int x0 = (int)floorf(cx - end), x1 = (int)ceilf(cx + end), y0 = (int)floorf(cy - end), y1 = (int)ceilf(cy + end);
+  if (x0 < 0) x0 = 0;
+  if (x1 > 367) x1 = 367;
+  if (y0 < 0) y0 = 0;
+  if (y1 > ASK_BAND_Y - 1) y1 = ASK_BAND_Y - 1;
+  for (int y = y0; y <= y1; y++) {
+    const float fy = y + .5f - cy, high = fy + .70f * b->r, lift = 1 - high * high * 2.2f * r2;
     const ask_rgb row = ask_mix(b->top, b->low, ask_sat(.5f + .5f * fy / b->r));
-    for (int x = (int)floorf(cx - end); x <= (int)ceilf(cx + end); x++) {
-      if (x < 0 || x >= 368) continue;
-      const float fx = x + .5f - cx, d = sqrtf(fx * fx + fy * fy), in = ask_sat(b->r + .5f - d);
-      if (d >= end) continue;
+    for (int x = x0; x <= x1; x++) {
+      const float fx = x + .5f - cx, dd = fx * fx + fy * fy;
+      if (dd >= end * end) continue;
       uint16_t *q = p + y * 368 + x;
       ask_rgb c = {0, 0, 0};
-      if (in < 1) {
-        float a = b->glow * ask_sat(1 - (d - b->r) / b->reach), ring = 0;
-        a *= a > 0 ? ask_sat(1 - (d - b->r) / b->reach) : 0;
+      float in = 1;
+      if (dd > whole) {   /* the disc's edge, and what is round it */
+        const float d = sqrtf(dd), near = ask_sat(1 - (d - b->r) * fade), a = b->glow * near * near;
+        float ring = 0;
+        in = ask_sat(b->r + .5f - d);
         if (b->ring_a > 0 && fabsf(d - ring_r) < 2.2f) {
           float behind = (b->turn - atan2f(fy, fx)) * .15915494f;
           behind -= floorf(behind);
           ring = b->ring_a * ask_sat(2.2f - fabsf(d - ring_r)) * (.16f + .84f * ask_sat(1 - behind * 1.35f));
         }
         if (in <= 0 && a < .012f && ring < .012f) continue;
-        c = ask_mix(ask_mix(ask_unpack(*q), b->light, a), b->ring, ring);
+        c = ask_mix(ask_unpack(*q), b->light, a);
+        if (ring > 0) c = ask_mix(c, b->ring, ring);
       }
       if (in > 0) {
         ask_rgb f = row;
-        float sheen = ask_sat(1 - (fx * fx * 1.1f + high * high * 2.2f) * r2), ink = 0;
+        const float sheen = lift - fx * fx * 1.1f * r2;
         if (sheen > 0 && b->sheen > 0) f = ask_mix(f, white, .30f * b->sheen * sheen * sheen);
-        if (b->lit > 0) { const float u = 1 - d * d * r2; f = ask_mix(f, b->core, b->lit * ask_sat(u * (2 - u))); }
-        if (fabsf(fx) < 17 * b->size && fabsf(fy) < 17 * b->size)
-          ink = b->icon == ASK_ICON_STOP ? ask_cover_stop(fx / b->size, fy / b->size) : ask_cover_mic(fx / b->size, fy / b->size);
-        if (ink > 0) f = ask_mix(f, b->ink, ink);
+        if (b->lit > 0) { const float u = 1 - dd * r2; f = ask_mix(f, b->core, b->lit * ask_sat(u * (2 - u))); }
+        if (fabsf(fx) < icon && fabsf(fy) < icon) {
+          const float ink = b->icon == ASK_ICON_STOP ? ask_cover_stop(fx * unit, fy * unit) : ask_cover_mic(fx * unit, fy * unit);
+          if (ink > 0) f = ask_mix(f, b->ink, ink);
+        }
         c = in < 1 ? ask_mix(c, f, in) : f;
       }
       *q = ask_pack(c, (grain[y & 3][x & 3] + .5f) * (1.f / 16));

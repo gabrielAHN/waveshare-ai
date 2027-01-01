@@ -316,7 +316,7 @@ static void refused(void) {
   assert(!drawn_red(&s, "not accepted") && !drawn_red(&s, "Hermes"));
   strcpy(s.helper.sess[0].think_note, "Hermes did not accept it");
   assert(drawn(&s, "Hermes did not accept it") && drawn_red(&s, "Hermes did not accept it"));          /* its own words when they fit */
-  strcpy(s.helper.sess[0].think_note, "Unknown reasoning level, use medium, high or max");
+  strcpy(s.helper.sess[0].think_note, "Unknown reasoning level, use medium or high");
   assert(drawn(&s, "Thinking not accepted") && drawn_red(&s, "Thinking not accepted"));             /* too long: short words */
   strcpy(s.helper.sess[0].model_note, "Unknown model");
   assert(drawn_red(&s, "Thinking and Model not accepted"));

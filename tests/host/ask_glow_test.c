@@ -3,13 +3,27 @@
  *    and somebody who shouts does not pin it at the top;
  *  - on press the drifting lights gather round him, softly, and their light follows the voice; on release they drift on;
  *  - the light is round him and nowhere else; no graph, no bars;
- *  - the mic: centred, no outline, brighter with the voice; Stop with a turning ring while Hermes works; grey when off;
+ *  - the mic: centred, no outline, brighter with the voice; Stop with a turning ring while Hermes works; grey when off; cheap;
  *  - another bot's accent comes into the light slowly. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* The chip calls a function for each of these, 30 to 110 instructions long: what is drawn pixel by pixel must not ask for one everywhere. */
+static long calls;
+static inline float count_sqrtf(float v) { calls++; return sqrtf(v); }
+static inline float count_floorf(float v) { calls++; return floorf(v); }
+static inline float count_ceilf(float v) { calls++; return ceilf(v); }
+static inline float count_fminf(float v, float w) { calls++; return fminf(v, w); }
+static inline float count_fmaxf(float v, float w) { calls++; return fmaxf(v, w); }
+static inline float count_atan2f(float v, float w) { calls++; return atan2f(v, w); }
+#define sqrtf count_sqrtf
+#define floorf count_floorf
+#define ceilf count_ceilf
+#define fminf count_fminf
+#define fmaxf count_fmaxf
+#define atan2f count_atan2f
 #include "home_render.h"
 static int64_t t = 1000000;
 static uint16_t fr[SPARKLES_PIXELS], fr2[SPARKLES_PIXELS];
@@ -211,6 +225,30 @@ static void accent(void) {
   printf("another accent: %d frames, biggest step %.0f of 255\n", frames, (double)worst);
   assert(frames >= 10 && worst < 40);
 }
+/* The mic is drawn in every frame. With every part of it measured for every pixel it took a third of the page's time. */
+static void cost(void) {
+  static helper_view h;
+  const struct { helper_state state; int block; const char *name; } looks[] = {{HV_IDLE, 0, "rest"}, {HV_LISTENING, 0, "listening"}, {HV_RUNNING, 0, "working"}, {HV_IDLE, BR_EXHAUSTED, "off"}, {HV_IDLE, BR_LOADING, "loading"}};
+  for (int k = 0; k < 5; k++) {
+    memset(&h, 0, sizeof h); h.state = looks[k].state; h.block = looks[k].block; h.orbs.gather = k == 1; h.orbs.level = .5f; h.orbs.time = 1;
+    calls = 0; ask_draw_mic(fr, &h); const long mic = calls;
+    printf("one mic, %s: %ld math calls\n", looks[k].name, mic);
+    assert(mic < 5000);
+  }
+}
+/* The icons are measured only near their parts. Were one cut short, what they cover would jump there: between two points it
+ * never changes by more than the way from one to the other. */
+static void icons(void) {
+  const float way = .05f; float most = 0;
+  for (int k = 0; k < 2; k++) for (int j = -400; j < 400; j++) for (int i = -400; i < 400; i++) {
+    float (*const cover)(float, float) = k == ASK_ICON_STOP ? ask_cover_stop : ask_cover_mic;
+    const float x = (float)i * way, y = (float)j * way, here = cover(x, y), right = fabsf(cover(x + way, y) - here), down = fabsf(cover(x, y + way) - here);
+    if (right > most) most = right;
+    if (down > most) most = down;
+    if (fabsf(x) >= ASK_ICON_REACH || fabsf(y) >= ASK_ICON_REACH) assert(here == 0);   /* the button does not ask there */
+  }
+  assert(most > way * .9f && most < way * 1.02f);
+}
 /* The caption under him shows as a shape of its own on the bare page and on his light, in both themes, and has no outline. */
 static void caption(void) {
   for (int mode = THEME_LIGHT; mode <= THEME_DARK; mode++) {
@@ -229,6 +267,8 @@ int main(void) {
   voice_over_room();
   round_him();
   mic();
+  cost();
+  icons();
   accent();
   puts("ask_glow: the voice over the room, a soft light round him that follows it, the round mic, the accent: PASS");
   return 0;
