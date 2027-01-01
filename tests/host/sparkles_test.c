@@ -13,8 +13,8 @@ int main(void) {
   for(int i=0;i<10;i++){sparkles_advance(&s,.05f,0,0,0);assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));}
   assert(changed()>1000);printf("style %d: 0.5 s changes %u pixels",style,changed());
   for(int i=0;i<30;i++){sparkles_advance(&s,.05f,.2f,-.1f,1);assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));}
-  assert(sp_own_n==1);sparkles_state bare=s;const unsigned own=sp_own_n;sp_own_n=0;assert(sparkles_render_direct(&bare,a,SPARKLES_PIXELS));   /* the same moment without what the finger made */
-  assert(own==1&&changed()>300);printf(", a finger %u\n",changed());
+  assert(sp_own_n>=6);sparkles_state bare=s;const unsigned own=sp_own_n;sp_own_n=0;assert(sparkles_render_direct(&bare,a,SPARKLES_PIXELS));   /* the same moment without what the finger made: several */
+  assert(own>=6&&changed()>300);printf(", a finger %u\n",changed());
   for(int i=0;i<120;i++){sparkles_advance(&s,.05f,0,0,0);assert(sparkles_render_direct(&s,b,SPARKLES_PIXELS));}
   assert(s.strength<.001f&&sp_own_n==0);
   bare=(sparkles_state){.time=s.time,.style=style,.style_from=style};assert(sparkles_render_direct(&bare,a,SPARKLES_PIXELS)&&changed()==0);

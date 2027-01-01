@@ -224,58 +224,52 @@ static void changes(void) {
 /* What the page drew for the finger's own number i. */
 static const sp_sea_spark *drawn(unsigned i) { for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == sp_owns[i].k) return &sp_sea->spark[k]; return NULL; }
 static float shine(const sp_sea_spark *o) { return sp_sea_flash(o, SP_SEA_TURN * fmodf(s.input.scene.time, SP_SEA_LOOP)); }
+static bool small_only(unsigned most) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 8.5f) return false; return sp_own_n <= most; }   /* a press on a session's: a few small ones */
 
 /* A finger on a sparkle: it grows and goes along, slowly; let go, it returns. */
 static void finger_on_one(void) {
   open_page(); sessions(5, 3); run(3);
   for (int i = 0; i < 8; i += 7) {
     const float home_x = star(i)->x, home_y = star(i)->y, size = star(i)->sr; const int fx = (int)star(i)->sx, fy = (int)star(i)->sy;
-    hold(.1f, fx, fy); assert(star(i)->grip && star(i)->sr < size * 1.25f && sp_own_n == 0);         /* nothing jumps */
+    hold(.1f, fx, fy); assert(star(i)->grip && star(i)->sr < size * 1.25f && small_only(3));         /* nothing jumps */
     hold(1.4f, fx, fy); assert(star(i)->sr > size * 1.1f && star(i)->swell > .7f);
     const int tx = fx > 184 ? fx - 110 : fx + 110, ty = fy > 224 ? fy - 60 : fy + 60; float px0 = star(i)->sx;
     for (int k = 0; k < 75; k++) { frame(true, fx + (tx - fx) * (k < 40 ? k : 40) / 40, fy + (ty - fy) * (k < 40 ? k : 40) / 40); assert(fabsf(star(i)->sx - px0) < 14); px0 = star(i)->sx; }
     assert(fabsf(star(i)->sx - tx) < 16 && star(i)->sy < ty && open_stars() == 8);                 /* above the fingertip, where it can be seen */
     for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == star(i)->key) assert(shine(&sp_sea->spark[k]) > SP_SEA_HELD * .9f);   /* and it shines there */
     run(6); assert(!star(i)->grip || star(i)->swell < .02f); assert(fabsf(star(i)->ox) < 3 && fabsf(star(i)->oy) < 3 && star(i)->x == home_x && star(i)->y == home_y);
-    /* two quick taps between two pictures: both are for it, neither makes a sparkle of the finger's own */
+    /* two quick taps between two pictures: both are for it, and each makes only a few small ones of the finger's own */
     const int qx = (int)star(i)->sx, qy = (int)star(i)->sy; const unsigned before = s.input.scene.press_n;
     for (int k = 0; k < 4; k++) home_sample(&s, now += 10000, k % 2 == 0, qx, qy);
-    frame(false, 0, 0); assert(s.input.scene.press_n == before + 2 && star(i)->grip == before + 2 && sp_own_n == 0); run(6);
+    frame(false, 0, 0); run(.4f); assert(s.input.scene.press_n == before + 2 && star(i)->grip == before + 2 && small_only(6)); run(6);
   }
 }
 
-/* A finger on open water makes sparkles of its own: slowly, larger the longer it stays, small ones on its way; soon after
- * the finger has gone only the sessions' are left. */
+/* A finger on open water makes sparkles of its own, several at once, of all sizes (the numbers: sparkle_finger_test.c);
+ * soon after the finger has gone only the sessions' are left. */
 static void finger_on_water(void) {
   open_page(); sessions(2, 0); run(3);
   int fx = 0, fy = 0; float best = 0;
   for (int y = 150; y < 400; y += 10) for (int x = 60; x < 310; x += 10) { float d = fminf(hypotf(star(0)->sx - x, star(0)->sy - y), hypotf(star(1)->sx - x, star(1)->sy - y)); if (d > best) { best = d; fx = x; fy = y; } }
-  frame(true, fx, fy); frame(false, 0, 0); assert(sp_own_n == 1 && open_stars() == 2);                          /* a tap */
-  run(1); assert(sp_own_n == 1 && sp_owns[0].r > 6 && sp_owns[0].r < 20 && sp_sea_spark_n == 3);
+  frame(true, fx, fy); frame(false, 0, 0); run(.5f); assert(sp_own_n >= 3 && sp_own_n <= 6 && open_stars() == 2);   /* a tap */
+  run(.5f); assert(sp_own_n >= 3 && sp_sea_spark_n == 2 + (int)sp_own_n);
   run(4); assert(sp_own_n == 0 && sp_sea_spark_n == 2);
-  float last = 0; for (int k = 0; k < 90; k++) { frame(true, fx, fy); assert(sp_own_n == 1 && sp_owns[0].r >= last && sp_owns[0].r - last < (k ? 1.5f : 6)); last = sp_owns[0].r; if (k == 6) assert(last < 14); }
-  assert(last > 45); run(SP_OWN_LIFE + .3f); assert(sp_own_n == 0 && open_stars() == 2);                         /* a hold */
+  for (int k = 0; k < 90; k++) frame(true, fx, fy);                                                           /* a hold */
+  assert(sp_own_n >= 12 && sp_own_n <= SP_OWN_MAX); run(SP_OWN_LIFE + .3f); assert(sp_own_n == 0 && open_stars() == 2);
   int most = 0; for (int k = 0; k < 60; k++) { frame(true, 40 + k * 5, 330 - k * 2); if ((int)sp_own_n > most) most = (int)sp_own_n; }
-  assert(most >= 4 && most <= 14); run(SP_OWN_LIFE + 1.f); assert(sp_own_n == 0 && open_stars() == 2 && sp_sea_spark_n == 2);   /* a drag */
+  assert(most >= 10 && most <= SP_OWN_MAX); run(SP_OWN_LIFE + 1.f); assert(sp_own_n == 0 && open_stars() == 2 && sp_sea_spark_n == 2);   /* a drag */
   for (int i = 0; i < 2; i++) assert(fabsf(star(i)->ox) < 4 && fabsf(star(i)->oy) < 4);
-  /* As light as the rest: none is a speck, the one in the hand shines, close above the fingertip, and stays where it is
-   * when it is let go. */
-  float x = 0, y = 0, lit = 0; int held = 0, left = 0;
+  /* As light as the rest: grown in, none is a speck; each glints as it comes, and let go, each goes on its way without a jump. */
+  static float x[SP_OWN_MAX], y[SP_OWN_MAX]; static uint32_t key[SP_OWN_MAX]; int glints = 0; unsigned n = 0;
   for (int k = 0; k < 78; k++) {
     frame(true, fx - 60 + k, fy);
-    for (unsigned i = 0; i < sp_own_n; i++) {
-      const sp_sea_spark *o = drawn(i); if (!o) continue;
-      assert(o->size > 12.5f);
-      if (sp_owns[i].loose >= 0) { left++; continue; }
-      if (sp_owns[i].age > 1.3f) { held++; lit = shine(o); assert(lit >= SP_SEA_HELD - .01f && o->y < fy - 28 && o->y > fy - 32 - o->size && fabsf(o->x - (float)(fx - 60 + k)) < 12); }
-      x = o->x; y = o->y;
-    }
+    for (unsigned i = 0; i < sp_own_n; i++) { const sp_sea_spark *o = drawn(i); if (!o) continue; if (sp_owns[i].age > .8f) assert(o->size > 12.5f); glints += sp_owns[i].age < .4f && o->flash > .3f; }
   }
-  assert(held > 30 && left > 25);
-  unsigned one = 0; for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].r > sp_owns[one].r) one = i;
+  assert(glints > 20);
+  for (unsigned i = 0; i < sp_own_n; i++) { const sp_sea_spark *o = drawn(i); if (o) { x[n] = o->x; y[n] = o->y; key[n++] = o->key; } }
   for (int k = 0; k < 45; k++) {
-    frame(false, 0, 0); const sp_sea_spark *o = drawn(one); assert(o && hypotf(o->x - x, o->y - y) < 4);
-    if (k < 30) { const float now_lit = shine(o); assert(now_lit > lit - .2f); lit = now_lit; } x = o->x; y = o->y;
+    frame(false, 0, 0);
+    for (unsigned j = 0; j < n; j++) for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].k == key[j]) { const sp_sea_spark *o = drawn(i); if (!o) continue; assert(hypotf(o->x - x[j], o->y - y[j]) < 4); x[j] = o->x; y[j] = o->y; }
   }
 }
 
