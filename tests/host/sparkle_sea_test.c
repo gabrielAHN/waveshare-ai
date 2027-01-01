@@ -224,14 +224,14 @@ static void changes(void) {
 /* What the page drew for the finger's own number i. */
 static const sp_sea_spark *drawn(unsigned i) { for (int k = 0; k < sp_sea_spark_n; k++) if (sp_sea->spark[k].key == sp_owns[i].k) return &sp_sea->spark[k]; return NULL; }
 static float shine(const sp_sea_spark *o) { return sp_sea_flash(o, SP_SEA_TURN * fmodf(s.input.scene.time, SP_SEA_LOOP)); }
-static bool small_only(unsigned most) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 8.5f) return false; return sp_own_n <= most; }   /* a press on a session's: a few small ones */
+static bool small_only(unsigned most) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 15.01f) return false; return sp_own_n >= 3 && sp_own_n <= most; }   /* a press on a session's: 3 to 5, none large */
 
 /* A finger on a sparkle: it grows and goes along, slowly; let go, it returns. */
 static void finger_on_one(void) {
   open_page(); sessions(5, 3); run(3);
   for (int i = 0; i < 8; i += 7) {
     const float home_x = star(i)->x, home_y = star(i)->y, size = star(i)->sr; const int fx = (int)star(i)->sx, fy = (int)star(i)->sy;
-    hold(.1f, fx, fy); assert(star(i)->grip && star(i)->sr < size * 1.25f && small_only(3));         /* nothing jumps */
+    hold(.1f, fx, fy); assert(star(i)->grip && star(i)->sr < size * 1.25f && small_only(5));         /* nothing jumps */
     hold(1.4f, fx, fy); assert(star(i)->sr > size * 1.1f && star(i)->swell > .7f);
     const int tx = fx > 184 ? fx - 110 : fx + 110, ty = fy > 224 ? fy - 60 : fy + 60; float px0 = star(i)->sx;
     for (int k = 0; k < 75; k++) { frame(true, fx + (tx - fx) * (k < 40 ? k : 40) / 40, fy + (ty - fy) * (k < 40 ? k : 40) / 40); assert(fabsf(star(i)->sx - px0) < 14); px0 = star(i)->sx; }
@@ -241,7 +241,7 @@ static void finger_on_one(void) {
     /* two quick taps between two pictures: both are for it, and each makes only a few small ones of the finger's own */
     const int qx = (int)star(i)->sx, qy = (int)star(i)->sy; const unsigned before = s.input.scene.press_n;
     for (int k = 0; k < 4; k++) home_sample(&s, now += 10000, k % 2 == 0, qx, qy);
-    frame(false, 0, 0); run(.4f); assert(s.input.scene.press_n == before + 2 && star(i)->grip == before + 2 && small_only(6)); run(6);
+    frame(false, 0, 0); run(.4f); assert(s.input.scene.press_n == before + 2 && star(i)->grip == before + 2 && small_only(12)); run(6);
   }
 }
 

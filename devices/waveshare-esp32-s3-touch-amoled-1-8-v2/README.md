@@ -111,8 +111,9 @@ Settings opens on a short menu with one row per service, each with an icon, a na
 Off), **Ask** (a menu with one row per bot: Show on Ask, Thinking, Model) and **Accounts** (a menu with Hermes and Home
 Assistant; straight to the one account page when the sign-in is shared or only one provider is built). A service with a
 single page opens it directly, so no menu has more than four rows and nothing scrolls. Rows appear only when they apply.
-Below the top menu, **Back**, a tap on the title strip (a `<` stands before the title) and a sideways swipe, left or
-right, each go back one level; the page follows the finger and the menu it came from slides in beside it.
+Below the top menu, a tap on the title strip (a `<` stands before the title) and a sideways swipe, left or right, each
+go back one level, and so does **Back** on a page (the menus have none); the page follows the finger and the menu it
+came from slides in beside it.
 Display lets you tap Theme (Light or Dark) and Accent to change them; Sign out is a red button that still
 asks before it signs out. A board that never had Wi-Fi opens straight on the Wi-Fi page, which explains
 how Wi-Fi is set up. Plugin account/enrollment controls are documented in the

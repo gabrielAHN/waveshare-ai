@@ -182,9 +182,11 @@ static inline __attribute__((always_inline)) void sp_sea_mix(uint16_t*p,int q,ui
 }
 /* How a light looks: rays 0 (a plain glow), 4, 6 or 8; wide: its width across `turn` against along it (a long axis when
  * small); reach: how far out its rays go, of R; fine: how thin they are; core: how small its bright point; sharp: how
- * clearly its rays show when it does not flash; spin: whole turns a loop. A session's is sp_sea_plain. */
-typedef struct {int rays;float wide,reach,fine,core,sharp;int spin;} sp_sea_look;
-static const sp_sea_look sp_sea_plain={4,.88f,1,1,1,0,0};
+ * clearly its rays show when it does not flash; spin: whole turns a loop; soft: how much of the wide glow it has; show: how
+ * bright its rays are (1: full); halo: how bright a soft ring round its point; lean: how much the wave bends it. A session's is
+ * sp_sea_plain. */
+typedef struct {int rays;float wide,reach,fine,core,sharp;int spin;float soft,show,halo,lean;} sp_sea_look;
+static const sp_sea_look sp_sea_plain={4,.88f,1,1,1,0,0,1,.50f,0,1};
 /* One light round (cx,cy) that ends R px away. Out of focus (sharp 0) it is a soft, round glow. As it flashes (.. 1) it comes
  * into focus: a small, round, white point in the middle of that glow, and fine, faint rays (a session's: four, the two along
  * `turn` a little longer than the two across), bent by `lean`. Never a diamond: what is bright is round, and a ray only
@@ -192,13 +194,14 @@ static const sp_sea_look sp_sea_plain={4,.88f,1,1,1,0,0};
  * times that from the middle, 0 along a ray). `glow`, `point`: how bright the wide and the small light are. */
 static inline void sp_sea_light_as(uint16_t*out,unsigned stride,float cx,float cy,float R,float turn,float lean,float glow,float point,float sharp,const uint32_t*ink,const sp_sea_look*look){
  if(!(R>1.2f)||!(glow+point>.01f))return;
- uint8_t spot[128];const float bell=look->core/(.30f-.10f*sharp),wide=look->wide;
+ uint8_t spot[128];const float bell=look->core/(.30f-.10f*sharp),wide=look->wide,ring=look->halo*glow;glow*=look->soft;
  for(int i=0;i<128;i++){
-  const float d=i*(1.f/128),a=1-d,b=fmaxf(1-d*bell,0);
-  spot[i]=(uint8_t)(255*(1-(1-glow*a*a*a)*(1-point*b*b*b*(.6f+.4f*b))));
+  const float d=i*(1.f/128),a=1-d,b=fmaxf(1-d*bell,0);float dark=(1-glow*a*a*a)*(1-point*b*b*b*(.6f+.4f*b));
+  if(ring>0){const float q=(sqrtf(d)-.66f)*(1.f/.26f),h=fmaxf(1-q*q,0);dark*=1-ring*h*h;}
+  spot[i]=(uint8_t)(255*(1-dark));
  }
  const float in=1024/R,ca=cosf(turn)*in/wide,sa=sinf(turn)*in/wide,cb=cosf(turn+lean)*in,sb=sinf(turn+lean)*in;
- const int S=look->rays?(int)(sharp*sharp*.50f*256):0,thin=(int)(8*1024/fmaxf(.013f*1024,.55f*in)*look->fine),du=(int)(cb*64),dv=(int)(-sa*64);
+ const int S=look->rays?(int)fminf(sharp*sharp*look->show*256,255):0,thin=(int)(8*1024/fmaxf(.013f*1024,.55f*in)*look->fine),du=(int)(cb*64),dv=(int)(-sa*64);
  const int end=(int)(look->reach*look->reach*1024),fall=(int)(256*1024/end),rays=look->rays;
  const int y0=cy-R<0?0:(int)(cy-R),y1=cy+R>SPARKLES_H-1?SPARKLES_H-1:(int)(cy+R);
  for(int y=y0;y<=y1;y++){
@@ -226,13 +229,13 @@ static inline void sp_sea_light(uint16_t*out,unsigned stride,float cx,float cy,f
 /* The finger's own, each of its form (sparkles_finger.h) and its own hash. */
 static inline sp_sea_look sp_sea_look_of(uint32_t k){
  static const sp_sea_look form[SP_OWN_FORMS]={
-  {0,1,1,1,1.3f,0,1},             /* a plain round glow, soft */
-  {4,.58f,1,1,1,.90f,2},          /* four rays along one long axis */
-  {6,.92f,.86f,1,1,.95f,3},       /* six even rays */
-  {8,.94f,.66f,1.25f,1,1,2},      /* eight short fine ones */
-  {4,1,1,.75f,1,.85f,4},          /* a soft even cross */
-  {0,1,.6f,1,.45f,0,1},           /* a glow with a large bright point */
-  {6,.66f,1,1.25f,1,.90f,3}};     /* six along one long axis */
+  {0,1,1,1,.75f,0,1,1.25f,0,0,.3f},                 /* a plain round glow, soft */
+  {4,.30f,1,.80f,1.6f,1,2,.30f,1,0,.4f},            /* a needle of light: one long axis, a short one across */
+  {6,1,1,.70f,2.6f,1,3,.08f,1,0,.2f},               /* six even rays, long and thin */
+  {8,1,.58f,.55f,2.4f,1,2,.05f,1,.65f,.2f},         /* a small burst of eight inside a faint ring */
+  {4,1,1,.75f,2.6f,1,4,.05f,1,0,0},                 /* a soft even cross */
+  {0,1,1,1,2.6f,0,1,.2f,0,1.1f,.3f},                /* a point with a halo round it */
+  {0,.40f,1,1,1,0,2,1.2f,0,0,.5f}};                 /* a long soft leaf */
  sp_sea_look l=form[(k&7)%SP_OWN_FORMS];
  l.reach*=.9f+.1f*sp_random(k+60);l.fine*=.85f+.3f*sp_random(k+61);l.spin*=k&16?1:-1;
  return l;
@@ -259,7 +262,7 @@ static inline void sp_sea_sparkle(const sp_sea_spark*o,float time,uint16_t*out,u
  const float glow=.40f+.10f*o->work+.10f*o->w.h,point=.30f+.16f*o->work+.12f*o->w.h;
  if(!o->own){sp_sea_light(out,stride,o->x,o->y,size,round,lean,(glow-.16f*flash)*o->amp,(point+(1-point)*flash)*o->amp,flash,ink);return;}
  const sp_sea_look l=sp_sea_look_of(k);                                 /* the finger's: its own look, and it turns on its own */
- sp_sea_light_as(out,stride,o->x,o->y,size,round+l.spin*turn,lean,(glow-.16f*flash)*o->amp,(point+(1-point)*flash)*o->amp,fmaxf(flash,l.sharp),ink,&l);
+ sp_sea_light_as(out,stride,o->x,o->y,size,round+l.spin*turn,lean*l.lean,(glow-.16f*flash)*o->amp,(point+(1-point)*flash)*o->amp,fmaxf(flash,l.sharp)*sqrtf(o->amp),ink,&l);   /* its rays come and go with it */
 }
 /* The light a sparkle throws on the water round it, on the grid: it lies along the waves and catches on their crests; just
  * outside it the water is a little deeper, so it stands out. */

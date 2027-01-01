@@ -61,6 +61,7 @@ static int find_open(const home_ui *s, int page) {
   return -1;
 }
 static bool tap_open(home_ui *s, int page) {
+  if (home_settings_slide_x(s)) idle(s, 240);   /* a screen on its way in takes no tap */
   settings_buttons b = home_settings_buttons(s, s->live_now_us);
   int k = find_open(s, page);
   if (k < 0) return false;
@@ -68,6 +69,7 @@ static bool tap_open(home_ui *s, int page) {
   return true;
 }
 __attribute__((unused)) static bool tap_action(home_ui *s, int action) {
+  if (home_settings_slide_x(s)) idle(s, 240);   /* a screen on its way in takes no tap */
   settings_buttons b = home_settings_buttons(s, s->live_now_us);
   int k = home_settings_find(&b, action);
   if (k < 0) return false;
@@ -75,6 +77,7 @@ __attribute__((unused)) static bool tap_action(home_ui *s, int action) {
   return true;
 }
 static bool tap_back_button(home_ui *s) {
+  if (home_settings_slide_x(s)) idle(s, 240);   /* a screen on its way in takes no tap */
   settings_buttons b = home_settings_buttons(s, s->live_now_us);
   static const int backs[] = {SA_BACK, SA_SIGNOUT_NO, SA_CANCEL, SA_UP, SA_MENU};
   for (unsigned o = 0; o < sizeof backs / sizeof backs[0]; o++) {
@@ -571,6 +574,34 @@ int main(void) {
       const bool pressed = s.theme_mode != was;
       CHECK(moved == (roll > 14) && pressed == !moved, "up to 14 px a tap and the page stands, from 15 px on the page moves and nothing is pressed");
     }
+  /* ---- 9d. A second tap while the next screen still slides in presses nothing there; a swipe still counts ---- */
+  {
+    home_settings_slides(true);
+    static const int from[] = {SETTINGS_MENU, SETTINGS_DEVICE, SETTINGS_ASK, SETTINGS_DISPLAY, SETTINGS_BATTERY, SETTINGS_SPARKLES};
+    int doubles = 0, swipes = 0;
+    for (unsigned p = 0; p < sizeof from / sizeof *from; p++) {
+      home_ui base = board(); base.settings_tab = (settings_page)from[p]; idle(&base, 20);
+      const settings_buttons b = home_settings_buttons(&base, t);
+      for (int k = 0; k < b.count; k++) {
+        const int x = b.t[k].x + b.t[k].w / 2, y = b.t[k].y + b.t[k].h / 2;
+        home_ui once = base; t += 10000; home_sample(&once, t, true, x, y); t += 40000; home_sample(&once, t, false, 0, 0);
+        if (!home_settings_page(&once) || !home_settings_slide_x(&once)) continue;              /* this one opens no other screen */
+        for (int wait = 20; wait <= 160; wait += 20) {
+          home_ui two = once, still = once; const int64_t at = t;
+          for (int q = 0; q < wait; q += 10) { t += 10000; home_sample(&two, t, false, 0, 0); home_sample(&still, t, false, 0, 0); }
+          if (!home_settings_slide_x(&two)) { t = at; break; }
+          t += 10000; home_sample(&two, t, true, x, y); home_sample(&still, t, false, 0, 0); t += 40000; home_sample(&two, t, false, 0, 0); home_sample(&still, t, false, 0, 0);
+          idle(&two, 300); t -= 300000; idle(&still, 300);
+          CHECK(two.settings_tab == still.settings_tab && two.theme_mode == still.theme_mode && two.accent == still.accent && two.bot_pick == still.bot_pick && two.page == still.page, "a second tap while the next screen slides in presses nothing on it");
+          doubles++; t = at;
+        }
+        { home_ui w = once; t += 30000; home_sample(&w, t, false, 0, 0); const settings_page on = w.settings_tab;                 /* at once swiped back: that counts */
+          if (on != SETTINGS_MENU && home_settings_slide_x(&w)) { t += 10000; home_sample(&w, t, true, 90, 220); for (int q = 1; q <= 8; q++) { t += 10000; home_sample(&w, t, true, 90 + 20 * q, 220); } t += 10000; home_sample(&w, t, false, 0, 0); idle(&w, 300);
+            CHECK(w.settings_tab != on || w.bot_pick != once.bot_pick, "a swipe that begins while it slides in still goes back"); swipes++; } }
+      }
+    }
+    CHECK(doubles > 20 && swipes > 5, "looked at enough of them"); printf("settings_tree: %d second taps, %d swipes during a slide\n", doubles, swipes);
+  }
   /* ---- 10. The '<' and the title ---- */
   {
     home_ui s = board(); s.settings_tab = SETTINGS_DEVICE;

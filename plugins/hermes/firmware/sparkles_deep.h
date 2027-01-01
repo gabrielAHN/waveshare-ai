@@ -647,7 +647,7 @@ static inline void sp_deep_compose(uint16_t*out,unsigned stride,unsigned mix){
 static inline float sp_deep_room(float x,float mid){return sp_clamp((SPARKLES_W-14.f-x)/fmaxf(SPARKLES_W-14.f-mid,60.f),0,1);}
 static inline void sp_deep_drift(sp_own*o,float now,float dt){
  const float mid=sp_deep_path(o->y),go=.6f+.4f*sp_smooth(o->age*(1.f/.9f)),ph=sp_random(o->k+3)*6.2831853f;(void)now;   /* it rises from the start */
- const float rise=(13.f+25.f*(1-sp_clamp(o->y*(1.f/SPARKLES_H),0,1)))*(.85f+.35f*sp_random(o->k+6))*(.7f+o->r*(1.f/28))*go*dt;
+ const float rise=(13.f+25.f*(1-sp_clamp(o->y*(1.f/SPARKLES_H),0,1)))*(.85f+.35f*sp_random(o->k+6))*(.50f+.50f*fminf(o->r*(1.f/26),1))*go*dt;   /* a large one as fast as a session's at most */
  o->x+=(sp_deep_path(o->y-rise)-mid)*sp_deep_room(o->x,mid)+cosf(o->age*(2.f+1.5f*sp_random(o->k+5))+ph)*(16.f-.3f*o->r)*go*dt;o->y-=rise;
  for(unsigned i=0;i<sp_deep_n&&!sp_own_large(o);i++){
   const sp_deep_bubble*b=&sp_deep_b[i];if(b->sr<=0||b->gone>=0)continue;
@@ -655,6 +655,7 @@ static inline void sp_deep_drift(sp_own*o,float now,float dt){
   if(d2>=want*want)continue;
   if(d2<.25f){dx=o->k&1?1.f:-1.f;dy=0;d2=1;}
   const float d=sqrtf(d2),push=fminf(want-d,110.f*dt)/d;o->x+=dx*push;o->y+=dy*push;
+  if(dy>0)o->x+=(dx<0?-1.5f:1.5f)*dy*push;                               /* below it: round it, not held under it */
  }
 }
 static inline void sp_deep_owns(float now){

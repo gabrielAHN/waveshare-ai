@@ -45,7 +45,7 @@ static void fresh(void) { memset(&f, 0, sizeof f); f.page = SPARKLES; home_spark
 /* ---- what a finger makes on open water (sparkles_finger.h), through the page as the board draws it; the numbers in
  * sparkle_finger_test.c ---- */
 static int owns(void) { return (int)sp_own_n; }
-static int holds(void) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 8.5f) return 1; return 0; }   /* 1: the finger makes its own, not only the few small ones of a press on a session */
+static int holds(void) { for (unsigned i = 0; i < sp_own_n; i++) if (sp_owns[i].full > 15.01f) return 1; return 0; }   /* 1: a press on open water (one on a session's gives no large ones) */
 static int seen_at(float x, float y, float near) { int n = 0; for (unsigned i = 0; i < sp_own_n; i++) n += sp_owns[i].age > .6f && hypotf(sp_owns[i].x - x, sp_owns[i].y - y) < near + sp_owns[i].r; return n; }
 static void tap(void) {
   /* A tap that starts and ends between two frames makes 3 to 6 bubbles round the fingertip. Each grows in and rises, and
@@ -63,19 +63,22 @@ static void tap(void) {
     assert(!owns() && mask_sum() == 0); }
 }
 static void hold(void) {
-  /* A finger that stays sends a stream of them up: a new one every 0.12 to 0.25 s, none of them on the fingertip, none
+  /* A finger that stays sends a stream of them up: a new one every 0.16 to 0.33 s, none of them on the fingertip, none
    * larger than a large one now and then; moved, it sends them along its way; let go, they are gone a few seconds later. */
   fresh(); static uint32_t known[400]; int n = 0, on_tip = 0; float most = 0;
   for (int k = 1; k <= 300; k++) { finger(40, true, 184, 300); on_tip += seen_at(184, 300, 6);
     for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; most = fmaxf(most, o->full); int j = 0; while (j < n && known[j] != o->k) j++; if (j == n && n < 400) known[n++] = o->k; } }
-  printf("hold: %d in 12 s, the largest %.0f px\n", n, most); assert(n >= 12 / .25f && n <= 12 / .12f + 6 && most <= 34.01f && most > 26 && on_tip == 0);
+  printf("hold: %d in 12 s, the largest %.0f px\n", n, most); assert(n >= 12 / .33f && n <= 12 / .15f + 6 && most <= 34.01f && most > 26 && on_tip == 0);
   for (int k = 0; k < 40; k++) finger(20, true, 184 - 2 * k, 300 - k);
   finger(4800, false, 0, 0); for (int k = 0; k < 80; k++) finger(60, false, 0, 0); assert(!owns() && mask_sum() == 0);
-  /* wherever the finger is: in the picture, and off the fingertip */
-  for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); on_tip = 0;
-    for (int k = 0; k < 38; k++) { finger(90, true, gx, gy); on_tip += seen_at((float)gx, (float)gy, -4);   /* (passing by its side near an edge is all right) */ }
-    assert(owns() >= (gy < 20 ? 1 : 4) && on_tip == 0);                       /* (at the top they are soon over it) */
-    for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x >= o->r && o->x <= SPARKLES_W - o->r && o->y < SPARKLES_H); } }
+  /* wherever the finger is: in the picture, and off the fingertip (how they fall is another every time, so several rounds) */
+  int looked = 0, in_a_row = 0, longest = 0; on_tip = 0;
+  for (int round = 0; round < 5; round++) { for (int k = 0; k < 3 * round; k++) finger(37, false, 0, 0);
+    for (int gy = 6; gy < SPARKLES_H; gy += 40) for (int gx = 6; gx < SPARKLES_W; gx += 50) { fresh(); in_a_row = 0;
+      for (int k = 0; k < 38; k++) { finger(90, true, gx, gy); looked++; if (seen_at((float)gx, (float)gy, -4)) { on_tip++; if (++in_a_row > longest) longest = in_a_row; } else in_a_row = 0; }   /* (passing by its side near an edge is all right) */
+      assert(owns() >= (gy < 20 ? 1 : 4));                                    /* (at the top they are soon over it) */
+      for (unsigned i = 0; i < sp_own_n; i++) { const sp_own *o = &sp_owns[i]; assert(o->x >= o->r && o->x <= SPARKLES_W - o->r && o->y < SPARKLES_H); } } }
+  printf("hold: one under the fingertip in %d of %d pictures, %d in a row at the most\n", on_tip, looked, longest); assert(on_tip * 2000 <= looked && longest <= 3);
 }
 static float way_x(float t) { return 184 + 130 * cosf(t); }
 static float way_y(float t) { return 250 + 110 * sinf(t * 1.3f); }

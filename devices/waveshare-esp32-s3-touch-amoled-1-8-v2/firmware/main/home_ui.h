@@ -1094,6 +1094,7 @@ static inline void home_settings_swipe(home_ui*s,int64_t now,int dx,int dy){
  * the finger) lets go of the page. */
 static inline void home_settings_slide_sample(home_ui*s,bool down_edge,bool down){
  if(down_edge){
+  if(home_settings_slide_moving(s))s->settings_gesture_cancel=true;       /* it came down on a screen still on its way in: no tap there (a quick second tap), a swipe all the same */
   if(s->set_kind==SET_SLIDE_GO)home_settings_slide_end(s);
   s->set_touch=home_settings_view_now(s);
   if(s->finger_on.action==SA_TITLE&&!s->edge)s->consumed=false;
