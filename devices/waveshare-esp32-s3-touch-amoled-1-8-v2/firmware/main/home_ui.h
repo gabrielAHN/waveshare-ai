@@ -63,10 +63,9 @@ static inline settings_page home_settings_step(settings_page tab,int dir){
  * Home pull zone, HOME_PULL_ZONE_Y below). */
 typedef enum {HOME_NONE,HOME_SAVE,HOME_FORGET} home_action;
 /* Motion (SPEC2 Contract M, home_sample below): the last touch samples (release speeds) and what the
- * touch poller logs: HOME_PULL start when a touch becomes the Home pull (wait_ms = how long it waited
- * to be classified), HOME_GESTURE on its release (kind home = commit / cancel = spring back, offset =
- * downward travel, drag_ms, anim_ms), HOME_PULL end when its drop or spring back has finished (ms),
- * HOME_SLIDE when a carousel settle ends. */
+ * touch poller logs: HOME_PULL start when a touch becomes the swipe back to Home (wait_ms = after how long),
+ * HOME_GESTURE when it is let go (kind home or cancel, offset = the finger's way up, drag_ms, anim_ms), HOME_PULL end
+ * when its circle is done (ms), HOME_SLIDE when a carousel settle ends. */
 #define HOME_TRACK 16
 typedef struct {int64_t t[HOME_TRACK];short x[HOME_TRACK],y[HOME_TRACK],v[HOME_TRACK];unsigned char n,head;} home_track;
 typedef struct {bool gesture,home,slide,pull,done,done_home;int offset,speed_milli,from,to,ms,wait_ms,drag_ms,anim_ms,done_ms;} home_motion_note;
@@ -74,7 +73,6 @@ enum {HOME_MOTION_NONE,HOME_MOTION_DRAG,HOME_MOTION_BACK,HOME_MOTION_OUT,HOME_MO
 /* The centered circular Home-reveal aperture; w == h and n == 2 for every active frame. */
 #define HOME_BLOB_HAS_ALPHA 1
 typedef struct {float cx,cy,w,h,n,alpha;} home_blob;
-#define HOME_PULL_BUF 24   /* bounded samples retained for a reserved pull-zone contact */
 typedef struct {
  direct_input input;
  live_state live;int64_t live_now_us;
@@ -83,17 +81,16 @@ typedef struct {
  int64_t start_us,home_slide_us;
  int home_slide_from;
  bool down,edge,consumed;
- /* The Home pull (W14, home_pull_classify): pull_wait = this touch started in the pull zone of a page
-  * and remains reserved; up to HOME_PULL_BUF samples are retained in pull_t/x/y without capacity
-  * ending its eligibility. edge = it is the Home pull (pull_us: since when). blob = the page's
-  * shape now; blob_from = its shape at the release, blob_ax/ay = where the finger took the page,
-  * blob_f0/dx0 = the travel a spring back starts from. */
- bool pull_wait;unsigned char pull_n;home_page pull_page;
- int64_t pull_t[HOME_PULL_BUF],pull_us;short pull_x[HOME_PULL_BUF],pull_y[HOME_PULL_BUF];
- home_blob blob,blob_from;short blob_ax,blob_ay;float blob_f0,blob_dx0,blob_vf,blob_vx;
+ /* The swipe back to Home (home_pull_watch): pull_wait = this touch started in the lowest quarter of pull_page and can still
+  * become it, whatever the page does with it meanwhile; edge = it has (pull_us: since when), and is not the page's any more. blob = the circle
+  * now, blob_f = how much of the finger's way it shows; blob_from = the circle at the release, blob_ax/ay = where the
+  * finger went down, blob_f0/vf = blob_f and its speed (px/ms) at the release. */
+ bool pull_wait;home_page pull_page;
+ int64_t pull_us;
+ home_blob blob,blob_from;short blob_ax,blob_ay;float blob_f,blob_f0,blob_vf;
  /* Motion. page_y: where the page layer is while a tile opens (448 = still below, 0 = in place; Home
-  * shows above it), moved by slide_kind (the Home pull's finger / spring back / drop: the blob above;
-  * a tile opening: page_y) from slide_y0 at slide_us over slide_len ms (slide_vt = start speed x
+  * shows above it), moved by slide_kind (the swipe back to Home: the circle above; a tile opening:
+  * page_y) from slide_y0 at slide_us over slide_len ms (slide_vt = start speed x
   * length, px); slide_page = the page in that layer; motion_id = new per page motion (the renderer's
   * snapshot key).
   * Carousel settle: from home_slide_from px at home_slide_us over home_slide_len ms, home_slide_vt
@@ -374,7 +371,7 @@ static inline bots_reason home_bots_signed(const home_ui*s,int64_t now){
  return BR_NONE;
 }
 /* The Settings page under the finger gave way to another one by itself: what the finger was doing there ends (the pull Home goes on). */
-static inline void home_touch_void(home_ui*s){if(s->down&&!s->edge&&!s->pull_wait)s->consumed=true;}
+static inline void home_touch_void(home_ui*s){if(s->down&&!s->edge)s->consumed=true;}
 /* A bot's Settings page in a new list: it goes with its bot (SETTINGS_MENU: the bot is not on that list). Other pages stay. */
 static inline int home_bot_tab_in(const bots_data*d,const bots_data*was,int tab){
  const int i=tab-SETTINGS_BOT0;
@@ -832,36 +829,35 @@ static inline void home_open_settings(home_ui*s){
  s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;  /* the menu first; the Wi-Fi page when nothing was ever set up */
  s->menu_top=0;
 }
-/* ---- Motion (SPEC2 Contract M, W14): the Home pull, page slides and the carousel ----
+/* ---- Motion (SPEC2 Contract M): the swipe back to Home, page slides and the carousel ----
  * Every position is a function of the time since its slide started, never a per-sample step: a slow
  * poll or a dropped frame changes how often things are drawn, not where they are.
- * The Home pull (W14): on any page but Home, a touch that starts
- * in the reserved bottom edge (y >= HOME_PULL_ZONE_Y) and, at any time during that contact, travels
- * >= HOME_PULL_DECIDE_PX UP with up > 1.5|dx|. Held, a circle fixed at panel centre reveals real Home
- * and expands with upward distance (home_blob_pull); released far or fast enough it finishes covering
- * the panel within 240 ms. Otherwise it contracts to zero and restores the original page within 220 ms.
- * HOME_PULL_ZONE_Y 420 is the existing rounded-panel safe strip. It reserves taps, holds, sideways
- * and downward drags without sending them to page controls. The former lower-third zone is page-owned:
- *   Ask: the welcome Kotaro's hold box ends at y 291 (HELPER_BOT_Y 208 + 68 x 1.1 + 8 slop) and the chat
- *     bubbles at 298, so holds on the big Kotaro, chat scrolling and the pull-up are above the zone; the
- *     chat layout's compact Kotaro (y 322..418, hold-to-talk and Stop), the link button (374) and the
- *     status row (306) are in it and still get taps and holds (a hold arms at the original down time).
- *   Sparkles: the lower third paints with still, sideways and upward strokes; only a stroke that starts
- *     there and heads DOWN is the pull. Settings: rows 1/2 end at y 276, SET_SLOT_B buttons (336..412)
- *     take taps. Sensor: the lower tiles (from y ~230) take taps. Higher (~250) would put the chat
- *     bubbles and the welcome Kotaro in the zone; lower (~360) leaves the finger < 88 px to travel. */
-#define HOME_PULL_ZONE_Y 420
+ * The swipe back to Home: on any page but Home, from the lowest quarter of the screen (y >= HOME_PULL_ZONE_Y) to its
+ * middle. A finger that goes a little way up (home_pull_need), more up than sideways (up > 1.5|dx|), is that swipe.
+ * The page has the finger from its first moment, so the mic answers at once; the swipe takes it off the page again and
+ * the page does nothing with it. What the page has really begun with it stays the page's (home_pull_need): a recording,
+ * a finger that plays with the water, scrolls a long menu or went down first. The very bottom edge (y >= HOME_PULL_EDGE_Y) lies under every
+ * control: from there it is this swipe however long the finger rested or wandered first.
+ * Meanwhile a circle in the middle of the panel opens on the real Home, a ring of the theme's colour round it
+ * (home_blob_pull, home_render.h home_reveal_draw). It is as far as the finger is, but takes HOME_REVEAL_MS at least for
+ * the whole way: a flick is over in 0.1 s and the panel shows only three pictures in that time.
+ * Let go past HOME_PULL_GO of the way, or quickly upward: Home, and the circle goes on from where it is to the corners
+ * (HOME_EXIT_FINISH_MS). Else it closes and the page is back (HOME_SPRING_MS). */
+#define HOME_PULL_ZONE_Y 336
+#define HOME_PULL_EDGE_Y 420
 #define HOME_PULL_CENTER_Y 224
-#define HOME_PULL_DECIDE_PX 12     /* net travel that promotes a reserved zone touch (= HELPER_ARM_SLOP) */
-#define HOME_PULL_FLICK_SPEED .5f  /* upward speed magnitude (px/ms over HOME_SPEED_US) */
-#define HOME_PULL_FLICK_PX 24
-#define HOME_BLOB_N0 2.f           /* the reveal is circular from its first active frame */
-#define HOME_REVEAL_RADIUS 291.f    /* panel-centre to far pixel corner, plus AA coverage */
+#define HOME_PULL_DECIDE_PX 12     /* = HELPER_ARM_SLOP: a resting thumb trembles less */
+#define HOME_PULL_WATER_US 300000  /* Sparkles: a finger this long on the water plays with it */
+#define HOME_PULL_GO .6f           /* the circle is as wide as the panel then */
+#define HOME_PULL_FLICK_SPEED .5f  /* px/ms over HOME_SPEED_US, ... */
+#define HOME_PULL_FLICK_PX 24      /* ... after this much of the way, ... */
+#define HOME_PULL_STROKE_PX 56     /* ... or this much from above the bottom edge: little strokes there are the page's */
+#define HOME_REVEAL_MS 260
+#define HOME_REVEAL_RADIUS 291.f   /* from the middle to past the farthest corner */
 #define HOME_REVEAL_DIAMETER (2.f*HOME_REVEAL_RADIUS)
-#define HOME_EXIT_FINISH_MS 240     /* a partial flick finishes at centre within this bound */
-#define HOME_SPRING_MS 220         /* spring back: 120..220 ms by the travel, slight overshoot */
+#define HOME_EXIT_FINISH_MS 240
+#define HOME_SPRING_MS 220         /* the circle closes: 120..220 ms by how far it was */
 #define HOME_SPRING_MIN_MS 120
-#define HOME_SPRING_BACK .8f       /* back-ease constant: ~2 % overshoot */
 #define HOME_SPEED_US 80000        /* release speeds: the last 80 ms of the touch */
 #define HOME_OPEN_MS 220           /* a tile's page slides up over Home: 220 ms, cubic ease-out */
 #define HOME_RUBBER .35f           /* carousel: past the first / last tile the strip moves 0.35x */
@@ -979,16 +975,15 @@ static inline bool home_slide_valid(const home_ui*s){
 }
 /* The page layer's offset while a tile opens (the only translated slide). */
 static inline int home_page_offset(const home_ui*s){return home_slide_valid(s)&&s->slide_kind==HOME_MOTION_OPEN?s->page_y:0;}
-/* The Home pull shows the page as a blob: held, springing back or dropping. */
+/* The circle of the swipe back to Home shows: the finger holds it, it closes, or it opens all the way. */
 static inline bool home_blob_shown(const home_ui*s){
  int k=s->slide_kind;
  return home_slide_valid(s)&&(k==HOME_MOTION_DRAG||k==HOME_MOTION_BACK||k==HOME_MOTION_OUT);
 }
 /* Nothing of the page layer moved: a frame is the plain page (a snapshot source, direct_main.c). */
 static inline bool home_layer_rest(const home_ui*s){return !home_page_offset(s)&&!home_blob_shown(s);}
-/* The held pull is travel-only. A circular aperture stays at the physical panel centre and expands
- * from zero to beyond every pixel corner. Only upward distance changes it: x motion and time held do
- * not, and reversing to the same y reproduces the exact same geometry. */
+/* The circle for a finger `f` px up from y = ay: closed at HOME_PULL_DECIDE_PX, past every corner when the finger is in
+ * the middle of the screen. Only that distance counts, so the same way back gives the same circles. */
 static inline home_blob home_blob_pull(int ax,int ay,float f,float dx){
  (void)ax;(void)dx;
  float span=(float)(ay-HOME_PULL_CENTER_Y-HOME_PULL_DECIDE_PX);
@@ -1001,16 +996,13 @@ static inline home_blob home_blob_pull(int ax,int ay,float f,float dx){
  if(u>=1.f){b.w=b.h=HOME_REVEAL_DIAMETER;b.alpha=1.f;}
  return b;
 }
-/* Continue the same distance curve. Hermite carries the measured release velocity into the timed
- * expansion and reaches diagonal corner cover with zero terminal speed. */
+/* Let go to Home: on from the circle at the release, at its speed, to past the corners. */
 static inline home_blob home_blob_finish(const home_ui*s,float t){
  float len=s->slide_len,u=len>0.f?t/len:1.f;
  if(u<0)u=0;
  if(u>1)u=1;
- float target=(float)(s->blob_ay-HOME_PULL_CENTER_Y);
- float f=target+home_settle_at(s->blob_f0-target,s->blob_vf*len,u);
- float dx=home_settle_at(s->blob_dx0,s->blob_vx*len,u);
- home_blob b=home_blob_pull(s->blob_ax,s->blob_ay,f,dx);
+ const float target=(float)(s->blob_ay-HOME_PULL_CENTER_Y);
+ home_blob b=home_blob_pull(s->blob_ax,s->blob_ay,target+home_settle_at(s->blob_f0-target,s->blob_vf*len,u),0.f);
  /* Cubic settling can round travel/easing to its exact float endpoint one or more samples early.
   * Keep an active unfinished reveal one ULP interior; the exact terminal sample remains unchanged. */
  if(t<len&&s->blob_from.w<HOME_REVEAL_DIAMETER){
@@ -1028,17 +1020,15 @@ static inline float home_blob_settle(float from,float velocity,float target,floa
  float one=1.f-u,p1=from+velocity*len/3.f;
  return one*one*one*from+3.f*one*one*u*p1+u*u*(3.f*one+u)*target;
 }
-/* Return every visible field from its exact held value to the zero aperture. Field-space Hermite
- * carries the measured finger tangent through release and reaches the endpoint only at completion,
- * with zero endpoint tangent and no early outgoing-only plateau. */
+/* Let go too early: the circle closes, from where it was and at its speed, and is gone only at the very end. */
 static inline home_blob home_blob_back(const home_ui*s,float t){
  float len=s->slide_len,u=len>0.f?t/len:1.f;
  if(u<0)u=0;
  if(u>1)u=1;
  const float dt=.25f;
  home_blob target=home_blob_pull(s->blob_ax,s->blob_ay,(float)HOME_PULL_DECIDE_PX,0.f);
- home_blob before=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,s->blob_dx0-s->blob_vx*dt);
- home_blob after=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,s->blob_dx0+s->blob_vx*dt);
+ home_blob before=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,0.f);
+ home_blob after=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,0.f);
  home_blob out;
 #define HOME_BACK_FIELD(field) out.field=home_blob_settle(s->blob_from.field,(after.field-before.field)*.5f/dt,target.field,len,u)
  HOME_BACK_FIELD(cx);HOME_BACK_FIELD(cy);HOME_BACK_FIELD(w);HOME_BACK_FIELD(h);HOME_BACK_FIELD(n);HOME_BACK_FIELD(alpha);
@@ -1051,8 +1041,8 @@ static inline home_blob home_blob_back(const home_ui*s,float t){
 static inline float home_blob_back_len(const home_ui*s,float len){
  const float dt=.25f;
  home_blob target=home_blob_pull(s->blob_ax,s->blob_ay,(float)HOME_PULL_DECIDE_PX,0.f);
- home_blob before=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,s->blob_dx0-s->blob_vx*dt);
- home_blob after=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,s->blob_dx0+s->blob_vx*dt);
+ home_blob before=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0-s->blob_vf*dt,0.f);
+ home_blob after=home_blob_pull(s->blob_ax,s->blob_ay,s->blob_f0+s->blob_vf*dt,0.f);
 #define HOME_BACK_LIMIT(field,low,high) do { \
   float v=(after.field-before.field)*.5f/dt; \
   if(fabsf(v)>1e-6f){ \
@@ -1063,16 +1053,9 @@ static inline float home_blob_back_len(const home_ui*s,float len){
  } while(0)
  HOME_BACK_LIMIT(cx,0.f,368.f);HOME_BACK_LIMIT(cy,0.f,448.f);
  HOME_BACK_LIMIT(w,0.f,HOME_REVEAL_DIAMETER);HOME_BACK_LIMIT(h,0.f,HOME_REVEAL_DIAMETER);
- HOME_BACK_LIMIT(n,2.f,HOME_BLOB_N0);HOME_BACK_LIMIT(alpha,0.f,1.f);
+ HOME_BACK_LIMIT(alpha,0.f,1.f);
 #undef HOME_BACK_LIMIT
  return len;
-}
-/* Spring back, u = 0..1 of its length: 0 -> 1 with a back ease (~2 % overshoot past the page's place). */
-static inline float home_spring_at(float u){
- if(u>=1)return 1.f;
- if(u<=0)return 0.f;
- float w=u-1.f,c=HOME_SPRING_BACK;
- return 1.f+(c+1.f)*w*w*w+c*w*w;
 }
 static inline void home_pull_end(home_ui*s,int64_t now){
  if(s->slide_kind==HOME_MOTION_OUT||s->slide_kind==HOME_MOTION_BACK){
@@ -1099,72 +1082,69 @@ static inline void home_slide_tick(home_ui*s,int64_t now){
 static inline bool home_motion_moving(const home_ui*s){
  return (s->page==HOME&&(s->home_slide_from||s->land_us))||(home_slide_valid(s)&&s->slide_kind!=HOME_MOTION_DRAG);
 }
-/* A touch that started in the pull zone (down samples are retained up to HOME_PULL_BUF). It is the
- * Home pull once its net travel reaches HOME_PULL_DECIDE_PX up with up > 1.5|dx| (edge, the blob
- * starts: a new motion id, so a new snapshot). Time, retained-sample capacity and earlier direction
- * do not end eligibility; an unqualified lift is consumed by the reserved strip. */
-static inline bool home_pull_classify(home_ui*s,int64_t now,bool down,int x,int y){
- if(down&&s->pull_n<HOME_PULL_BUF){int k=s->pull_n++;s->pull_t[k]=now;s->pull_x[k]=(short)x;s->pull_y[k]=(short)y;}
- int dx=x-s->start_x,dy=y-s->start_y,up=-dy;
- bool same=s->page==s->pull_page;
- if(down&&same&&!s->consumed){
-  if(up>=HOME_PULL_DECIDE_PX&&2*up>3*abs(dx)){
-   s->pull_wait=false;s->edge=true;
-   s->slide_kind=HOME_MOTION_DRAG;s->slide_page=s->page;s->motion_id++;s->page_y=0;
-   s->pull_us=now;s->blob_ax=(short)s->start_x;s->blob_ay=(short)s->start_y;
-   s->note.pull=true;s->note.wait_ms=(int)((now-s->start_us)/1000);
-  }
-  return false;
- }
- s->pull_wait=false;
- s->consumed=true;
- return false;
+/* How far up a finger must go to be the swipe. Above the bottom edge: further than a tap may roll. What the page has
+ * really begun with it: a finger that plays with the water or scrolls a long menu stays there, and a recording ends only
+ * for a quick swipe from the bottom edge, longer than the flick of a thumb that leaves the mic. */
+static inline int home_pull_need(const home_ui*s,int64_t now){
+ const bool edge=s->start_y>=HOME_PULL_EDGE_Y;
+ if(s->page==HELPER&&s->helper.press_us>=s->start_us)
+  return edge&&-home_track_speed(&s->track,1)>=HOME_PULL_FLICK_SPEED?HOME_PULL_STROKE_PX:448;
+ if(edge)return HOME_PULL_DECIDE_PX;
+ if(home_menu_scrolls(s))return 448;
+ return s->page==SPARKLES&&now-s->start_us>HOME_PULL_WATER_US?448:SETTINGS_CANCEL_PX+1;
 }
-/* Release of the Home pull: at centre, or >= HOME_PULL_FLICK_SPEED px/ms up (last
- * 80 ms) after >= HOME_PULL_FLICK_PX = Home, live at once while the circular reveal finishes expanding;
- * otherwise it restores the page. A touch that broke off (consumed) always
- * springs back. The note: offset = downward travel, drag_ms, anim_ms. */
+/* Every sample of a touch that can still become the swipe: once it does, it is not the page's any more (edge), and the
+ * circle starts (a new motion id: new pictures of the page and of Home, home_render.h home_compose). */
+static inline void home_pull_watch(home_ui*s,int64_t now,bool down,int x,int y){
+ const int dx=x-s->start_x,up=s->start_y-y;
+ if(s->page!=s->pull_page)s->consumed=true;   /* switched under the finger (USB): this touch is nobody's */
+ if(!down||s->page!=s->pull_page||(up<-HOME_PULL_DECIDE_PX&&s->start_y<HOME_PULL_EDGE_Y)){s->pull_wait=false;return;}
+ if(up<HOME_PULL_DECIDE_PX||2*up<=3*abs(dx)||up<home_pull_need(s,now))return;
+ s->pull_wait=s->consumed=false;s->edge=true;
+ if(s->page==HELPER)helper_leave(&s->helper);   /* what the finger began there is dropped, a recording too */
+ s->slide_kind=HOME_MOTION_DRAG;s->slide_page=s->page;s->motion_id++;s->page_y=0;
+ s->pull_us=now;s->blob_ax=(short)s->start_x;s->blob_ay=(short)s->start_y;s->blob_f=(float)HOME_PULL_DECIDE_PX;
+ s->note.pull=true;s->note.wait_ms=(int)((now-s->start_us)/1000);
+}
+/* The circle's highest speed, in px of the finger's way per ms: all of it in HOME_REVEAL_MS. */
+static inline float home_blob_pace(const home_ui*s){return (float)(s->blob_ay-HOME_PULL_CENTER_Y-HOME_PULL_DECIDE_PX)/HOME_REVEAL_MS;}
+/* The finger is `up` px up, `dt` us after the last sample: the circle goes there, no faster than that. */
+static inline void home_blob_follow(home_ui*s,int64_t dt,int up){
+ const float step=home_blob_pace(s)*(float)dt/1000.f,low=(float)HOME_PULL_DECIDE_PX,high=(float)(s->blob_ay-HOME_PULL_CENTER_Y);
+ float f=(float)up<low?low:((float)up>high?high:(float)up);
+ if(f>s->blob_f+step)f=s->blob_f+step;
+ if(f<s->blob_f-step)f=s->blob_f-step;
+ s->blob_f=f;s->blob=home_blob_pull(s->blob_ax,s->blob_ay,f,0.f);
+}
+/* Let go: Home (live at once, while the circle opens the rest of the way over it) or back to the page. A touch that
+ * broke off (consumed) always goes back. The note: offset = the finger's way up, drag_ms, anim_ms. */
 static inline void home_pull_release(home_ui*s,int64_t now){
- int up=s->start_y-s->last_y,dx=s->last_x-s->start_x;
- float v=-home_track_speed(&s->track,1);   /* upward speed magnitude, px/ms */
- bool centre=s->last_y<=HOME_PULL_CENTER_Y;
- bool go=!s->consumed&&(centre||(up>=HOME_PULL_FLICK_PX&&v>=HOME_PULL_FLICK_SPEED));
+ const int up=s->start_y-s->last_y;
+ const float v=-home_track_speed(&s->track,1),way=(float)(s->blob_ay-HOME_PULL_CENTER_Y),pace=home_blob_pace(s);
+ const int quick=s->start_y>=HOME_PULL_EDGE_Y?HOME_PULL_FLICK_PX:HOME_PULL_STROKE_PX;
+ const bool go=!s->consumed&&v>-HOME_PULL_FLICK_SPEED&&((float)up>=HOME_PULL_GO*way||(up>=quick&&v>=HOME_PULL_FLICK_SPEED));
  s->note.gesture=true;s->note.home=go;s->note.offset=up;s->note.speed_milli=home_round(v*1000);
  s->note.drag_ms=(int)((now-s->pull_us)/1000);
- s->blob_from=s->blob;
+ /* It goes on at its own speed: the finger's, or its highest while it is still behind the finger. */
+ const float behind=((float)up<way?(float)up:way)-s->blob_f;
+ s->blob_from=s->blob;s->blob_f0=s->blob_f;
+ s->blob_vf=behind>1.f||v>pace?pace:(behind<-1.f||v<-pace?-pace:v);
  if(go){
   if(s->page==HELPER)helper_leave(&s->helper);
   s->page=HOME;home_phone_close(s);s->pair.confirm_forget=false;
-  if(s->blob.w<1.f||s->blob.h<1.f){
-   s->slide_kind=HOME_MOTION_NONE;s->page_y=0;s->note.anim_ms=0;
-   s->note.done=true;s->note.done_home=true;s->note.done_ms=0;
-   return;
-  }
-  if(s->blob.w>=HOME_REVEAL_DIAMETER&&s->blob.h>=HOME_REVEAL_DIAMETER){
-   s->blob_f0=(float)(s->blob_ay-HOME_PULL_CENTER_Y);s->blob_dx0=0.f;
-   s->blob_vf=s->blob_vx=0.f;
-   home_slide_begin(s,HOME_MOTION_OUT,now,1.f,0.f);s->note.anim_ms=1;
-   return;
-  }
-  s->blob_f0=(float)up;s->blob_dx0=(float)dx;s->blob_vf=v;s->blob_vx=home_track_speed(&s->track,0);
-  float remain=(float)(s->blob_ay-HOME_PULL_CENTER_Y)-s->blob_f0;
-  float ms=HOME_EXIT_FINISH_MS;
-  if(v>0.f&&3.f*remain/v<ms)ms=3.f*remain/v;
+  const float left=way-s->blob_f0;
+  float ms=left>0.f?HOME_EXIT_FINISH_MS:1.f;
+  if(s->blob_vf>0.f&&3.f*left/s->blob_vf<ms)ms=3.f*left/s->blob_vf;
   if(ms<1.f)ms=1.f;
   home_slide_begin(s,HOME_MOTION_OUT,now,ms,0);
   s->note.anim_ms=(int)ms;
   return;
  }
- s->blob_f0=up>0?(float)up:0.f;s->blob_dx0=(float)dx;
- s->blob_vf=v;s->blob_vx=home_track_speed(&s->track,0);
- if(s->blob_f0<=(float)HOME_PULL_DECIDE_PX){
-  s->blob=home_blob_pull(s->blob_ax,s->blob_ay,(float)HOME_PULL_DECIDE_PX,0.f);
+ if(s->blob_f0<=(float)HOME_PULL_DECIDE_PX){   /* nothing of it shows yet */
   s->slide_kind=HOME_MOTION_NONE;s->page_y=0;s->note.anim_ms=0;
   s->note.done=true;s->note.done_home=false;s->note.done_ms=0;return;
  }
- float d=s->blob_f0>(float)abs(dx)?s->blob_f0:(float)abs(dx);
- if(d<=0){s->slide_kind=HOME_MOTION_NONE;s->page_y=0;s->note.anim_ms=0;return;}
- float ms=HOME_SPRING_MIN_MS+(HOME_SPRING_MS-HOME_SPRING_MIN_MS)*(d>100.f?1.f:d/100.f);
+ float ms=HOME_SPRING_MIN_MS+(HOME_SPRING_MS-HOME_SPRING_MIN_MS)*(s->blob_f0>100.f?1.f:s->blob_f0/100.f);
  ms=home_blob_back_len(s,ms);
  home_slide_begin(s,HOME_MOTION_BACK,now,ms,0);
  s->note.anim_ms=(int)ms;
@@ -1223,25 +1203,19 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   s->start_x=x;s->start_y=y;s->start_us=now;s->max_move=0;s->caught=false;s->drag_base=0;s->track.n=0;
   /* A touch ends a page slide at once: the finger lands on the final layout (during a drop: Home). */
   if(s->slide_kind!=HOME_MOTION_NONE){s->slide_kind=HOME_MOTION_NONE;s->page_y=0;}
-  /* The Home pull (W14): a touch that starts in the pull zone of any page but Home waits, unclassified, until home_pull_classify decides: the pull (it never
-   * reaches the page: no tap, paint, scroll or button) or the page's (it gets every sample, at its own
-   * time and place, preserving holds, taps, swipes and scrolls). */
-  s->edge=false;s->pull_n=0;s->pull_page=s->page;
-  s->pull_wait=s->page!=HOME&&y>=HOME_PULL_ZONE_Y;
+  /* It can become the swipe back to Home; the page has it from now on all the same. */
+  s->edge=false;s->pull_page=s->page;s->pull_wait=s->page!=HOME&&y>=HOME_PULL_ZONE_Y;
   /* Home still settling: the finger catches the strip where it is (a drag, never a tap). */
   if(s->page==HOME&&s->home_slide_from){s->caught=true;s->home_slide_from=0;s->drag_base=home_round(home_unrubber(s->tile,s->drag_offset));}
-  s->consumed=home_settings_page(s)&&!s->pull_wait&&!set_safe_px(x,y);s->settings_gesture_cancel=false;s->menu_base=s->menu_top;
+  s->consumed=home_settings_page(s)&&!set_safe_px(x,y);s->settings_gesture_cancel=false;s->menu_base=s->menu_top;
   s->finger_on=home_settings_under(s,x,y);
  }
- /* replay: the waiting samples (all down, the current one last when down) go to the page now. */
- bool replay=s->pull_wait&&home_pull_classify(s,now,down,x,y);
- bool page_touch=!s->edge&&!s->consumed&&!s->pull_wait;
+ if(s->pull_wait)home_pull_watch(s,now,down,x,y);
+ bool page_touch=!s->edge&&!s->consumed;
  if(s->page==HELPER){
-  /* The page's replay keeps the original hold timing while Home classifies the contact. */
   helper_tick(&s->helper,now);
   home_bots_sync(s,now);
-  if(replay)for(int i=0;i<s->pull_n;i++)helper_touch(&s->helper,s->pull_t[i],i==0,true,false,s->pull_x[i],s->pull_y[i]);
-  if(page_touch&&!(replay&&down))helper_touch(&s->helper,now,down_edge,down,up_edge,x,y);
+  if(page_touch)helper_touch(&s->helper,now,down_edge,down,up_edge,x,y);
   else if(up_edge&&!page_touch){if(s->helper.holding)helper_release(&s->helper,now);helper_let_go(&s->helper);}
   home_bots_sync(s,now); /* a committed swipe shows the new bot's gate in the same frame */
  }
@@ -1251,18 +1225,13 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   int move=abs(dx)>abs(dy)?abs(dx):abs(dy);if(move>s->max_move)s->max_move=move;
   /* Home: the strip follows the finger 1:1, with rubber-band resistance past the first/last tile. */
   if(s->page==HOME&&!s->consumed)s->drag_offset=home_rubber(s->tile,(float)(s->drag_base+dx));
-  /* The Home pull, held: the centered circle follows upward travel and reverses from the same geometry. */
-  if(s->edge&&!s->consumed&&s->slide_kind==HOME_MOTION_DRAG&&s->page==s->slide_page)
-   s->blob=home_blob_pull(s->start_x,s->start_y,dy<0?(float)-dy:0.f,(float)dx);
+  if(s->edge&&!s->consumed&&s->slide_kind==HOME_MOTION_DRAG&&s->page==s->slide_page)home_blob_follow(s,since,-dy);
   if(home_settings_page(s)&&page_touch&&abs(dx)>SETTINGS_CANCEL_PX)s->settings_gesture_cancel=true;
   if(home_settings_page(s)&&page_touch&&s->settings_tab==SETTINGS_MENU)home_menu_drag(s,s->menu_base,dx,dy);  /* the menu list scrolls, a row at a time */
   home_track_add(&s->track,now,x,y,s->page==HOME?s->drag_offset:s->page_y);
  }
- /* The Home pull never reaches the water; a Sparkles touch that waited gets its
-  * waiting points now (at this sample's time: the scene clock cannot go back). */
- if(replay&&s->page==SPARKLES)for(int i=0;i<s->pull_n-(down?1:0);i++)direct_sample(&s->input,now,true,(unsigned)s->pull_x[i],(unsigned)s->pull_y[i]);
  direct_sample(&s->input,now,down&&s->page==SPARKLES&&page_touch,(unsigned)x,(unsigned)y);
- /* The Home pull decides on release, even a broken-off touch (it springs back). */
+ /* The swipe back to Home decides on release, a touch that broke off too (it goes back). */
  if(up_edge&&s->edge&&s->slide_kind==HOME_MOTION_DRAG)home_pull_release(s,now);
  if(up_edge&&!s->consumed&&!s->edge){
   int dx=s->last_x-s->start_x,dy=s->last_y-s->start_y;

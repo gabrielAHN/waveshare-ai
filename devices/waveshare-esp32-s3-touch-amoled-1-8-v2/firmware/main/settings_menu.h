@@ -140,6 +140,12 @@ static inline int home_menu_max_top(const settings_list*l){
 static inline int home_menu_clamp(const settings_list*l,int top){int m=home_menu_max_top(l);return top<0?0:(top>m?m:top);}
 /* The list as the page shows it now (the stored scroll position, clamped to a list that may have changed). */
 static inline int home_menu_top(const home_ui*s,const settings_list*l){return home_menu_clamp(l,s->menu_top);}
+/* The menu is longer than the screen: a finger that goes up or down on its rows scrolls it (home_ui.h home_pull_need). */
+static inline bool home_menu_scrolls(const home_ui*s){
+ if(s->page!=SETTINGS||s->settings_tab!=SETTINGS_MENU)return false;
+ settings_list l;home_menu_items(s,&l);
+ return home_menu_max_top(&l)>0;
+}
 /* A finger dragged dy px (down is positive) since the touch began at scroll position `base`. */
 static inline void home_menu_drag(home_ui*s,int base,int dx,int dy){
  if(abs(dy)<=SETTINGS_CANCEL_PX||abs(dy)<=abs(dx))return;

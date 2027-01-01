@@ -189,9 +189,9 @@ typedef struct {
   bool cont, scrolling;
   helper_log log;
   int scroll, scroll0, scroll_max;
-  /* Gesture: armed = finger on the mic, not yet recording; swiping = dragged sideways (another bot),
-   * pulling = dragged down (a new chat). move = where the chat is on its way, to = the bot that comes. */
-  bool touching, armed, swiping, pulling;
+  /* Gesture: armed = finger on the mic, not yet recording; on_stop = a tap on Stop, which acts when it is let go;
+   * swiping = dragged sideways (another bot), pulling = dragged down (a new chat). move = where the chat is on its way, to = the bot that comes. */
+  bool touching, armed, on_stop, swiping, pulling;
   int tx0, ty0, tdx, tdy;
   int64_t t0;
   ask_move move;
@@ -340,7 +340,7 @@ static inline void helper_stop(helper_view *h) {
 
 /* The finger is gone, or this touch is not the page's any more: what it dragged goes back. */
 static inline void helper_let_go(helper_view *h) {
-  h->touching = h->armed = h->swiping = h->pulling = h->scrolling = false;
+  h->touching = h->armed = h->on_stop = h->swiping = h->pulling = h->scrolling = false;
   if (h->move.phase == ASK_DRAG) ask_move_back(&h->move);
 }
 static inline void helper_settle(helper_view *h);
@@ -710,23 +710,24 @@ static inline void helper_tick(helper_view *h, int64_t now) {
   if (h->state == HV_LISTENING && now - h->press_us >= HELPER_MAX_US) helper_begin_send(h);
 }
 
-/* Touch on the Ask page (not the Home pull), called for every poller sample (a touch that started in
- * the Home pull zone arrives once it turned out not to be the pull, every sample at its own time).
- * Down on the working bot (Stop badge) = stop at once. Down on the bot arms it; staying within
- * HELPER_ARM_SLOP px for HELPER_ARM_US starts recording. What a drag does: "Gesture disambiguation" above. */
+/* Touch on the Ask page, called for every poller sample until the finger is gone or turns out to swipe back to Home
+ * (home_ui.h: helper_leave). Down on the mic or the bot arms it; staying within HELPER_ARM_SLOP px for HELPER_ARM_US starts
+ * recording. While Hermes works a tap on them is Stop (when it is let go: a swipe that starts there stops nothing).
+ * What a drag does: "Gesture disambiguation" above. */
 static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, bool down, bool up_edge, int x, int y) {
   if (down_edge) {
     helper_settle(h);
     h->touching = true;
-    h->armed = h->swiping = h->pulling = h->scrolling = false;
+    h->swiping = h->pulling = h->scrolling = false;
     h->tx0 = x; h->ty0 = y; h->tdx = h->tdy = 0; h->t0 = now;
-    if (helper_stop_hit(h, x, y)) { helper_stop(h); h->touching = false; }
-    else if (helper_hold_hit(h, x, y) && helper_can_record(h) && !h->block) h->armed = true;
+    h->on_stop = helper_stop_hit(h, x, y);
+    h->armed = helper_hold_hit(h, x, y) && helper_can_press_mic(h);
   }
   if (down && h->touching) {
     int dx = x - h->tx0, dy = y - h->ty0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     h->tdx = dx; h->tdy = dy;
-    if (h->armed && (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP)) h->armed = false;
+    if (ax > HELPER_ARM_SLOP || ay > HELPER_ARM_SLOP) h->armed = false;
+    if (ax > HELPER_SCROLL_SLOP || ay > HELPER_SCROLL_SLOP) h->on_stop = false;   /* a tap may roll that far */
     if (h->armed && now - h->t0 >= HELPER_ARM_US) { h->armed = false; helper_press(h, now); }
     if (!h->holding && !h->swiping && !h->pulling && !h->scrolling) {   /* what this drag is: settled once */
       if (ax > HELPER_ARM_SLOP && ax > ay) h->swiping = helper_can_switch(h);
@@ -743,6 +744,7 @@ static inline void helper_touch(helper_view *h, int64_t now, bool down_edge, boo
   if (up_edge) {
     const float per_s = 1e6f / (float)(now - h->t0 > 1000 ? now - h->t0 : 1000);
     if (h->holding) helper_release(h, now);
+    else if (h->on_stop) helper_stop(h);
     else if (h->swiping) {
       if (h->tdx <= -HELPER_SWIPE_PX || h->tdx >= HELPER_SWIPE_PX)
         helper_swipe(h, h->tdx < 0 ? HELPER_SWIPE_NEXT : HELPER_SWIPE_PREV, fabsf((float)h->tdx) * per_s);

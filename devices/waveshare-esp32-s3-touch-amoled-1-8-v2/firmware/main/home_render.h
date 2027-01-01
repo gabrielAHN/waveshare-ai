@@ -1056,8 +1056,8 @@ static inline bool bots_settings_equal(const home_ui*a,const home_ui*b){
 static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  if(!power_view_equal(&a->power,&b->power))return false;  /* power-off countdown (power_ui.h) */
  if(!low_power_ui_equal(&a->battery,&b->battery))return false;  /* low power icon (low_power_ui.h): only when its look changes */
- /* Page slides, the Home pull's blob and the carousel settle (home_ui.h): repaint while they move,
-  * never at rest (a finger holding the blob still is no repaint). */
+ /* Page slides, the circle of the swipe back to Home and the carousel settle (home_ui.h): repaint while they move,
+  * never at rest (a finger holding the circle still is no repaint). */
  if(home_motion_moving(a)||home_motion_moving(b)||!home_layer_equal(a,b))return false;
  if(a->theme_mode!=b->theme_mode||a->accent!=b->accent)return false;  /* Settings > Display: every page repaints */
  if(a->page!=b->page)return false;
@@ -1175,9 +1175,9 @@ static inline int home_render(const home_ui*s,uint16_t*p,size_t pixels){
  return 1;
 }
 /* ---- Page slides and the circular Home reveal ----
- * Tile OPEN uses the page snapshot for its translated slide. A Home pull uses that same PSRAM frame
- * as the untransformed outgoing source and the second frame as real Home: the expanding circle selects
- * Home inside and the outgoing page outside, with semantic TA_FILL only on its narrow AA edge. */
+ * Tile OPEN uses the page snapshot for its translated slide. The swipe back to Home uses that same PSRAM frame
+ * as the page it leaves and the second frame as the real Home: each is drawn once, and a frame of the circle
+ * only copies from them: Home inside, the page outside, a ring of TA_FILL between them. */
 typedef struct {uint16_t*px;unsigned motion;int page;bool valid;uint16_t*home;unsigned home_motion,home_key;bool home_valid;} home_snapshot;
 /* One owner-scoped frame is enough to compose the reveal when both optional snapshot buffers are
  * absent. Firmware installs PSRAM storage from direct_main; host probes use static test storage. */
@@ -1217,8 +1217,13 @@ static inline float home_blob_cover(float cx,const float*half,int k,int X){
  return c/(float)k;
 }
 static inline int home_clampi(int v,int lo,int hi){return v<lo?lo:(v>hi?hi:v);}
-/* Select Home through the circular aperture. The edge coverage blends the two real frames; a weak
- * semantic-accent tint is applied only to partial-coverage pixels, never to the aperture interior. */
+/* The circle of the swipe back to Home: the real Home inside, the page outside, and along the inside of its edge a ring of
+ * the theme's colour, solid at the edge and gone HOME_RING_PX further in. A small circle is nothing but ring, so it
+ * starts as a dot of that colour; once it is wider than the panel the ring fades, and the full circle is plain Home. */
+#define HOME_RING_PX 24.f
+#define HOME_RING_STEPS 12
+#define HOME_RING_FADE 184.f   /* the ring's own fading starts at this radius ... */
+#define HOME_RING_GONE 280.f   /* ... and ends here, before the circle is full */
 static inline void home_reveal_draw(uint16_t*p,const uint16_t*outgoing,const uint16_t*home,
                                     const home_blob*b,uint16_t accent){
  if(!p||!outgoing)return;
@@ -1233,6 +1238,13 @@ static inline void home_reveal_draw(uint16_t*p,const uint16_t*outgoing,const uin
  if(home_alias){
   if(y0>0)memcpy(p,outgoing,(size_t)y0*368*sizeof *p);
   if(y1<448)memcpy(p+(size_t)y1*368,outgoing+(size_t)y1*368,(size_t)(448-y1)*368*sizeof *p);
+ }
+ /* tint[k] = how much of the theme's colour (of 32) the ring has in its step k, from the edge inwards */
+ unsigned tint[HOME_RING_STEPS];
+ const float g=hh<=HOME_RING_FADE?1.f:(hh>=HOME_RING_GONE?0.f:(HOME_RING_GONE-hh)/(HOME_RING_GONE-HOME_RING_FADE));
+ for(int k=0;k<HOME_RING_STEPS;k++){
+  float a=1.6f*(1.f-(float)k/HOME_RING_STEPS);
+  tint[k]=(unsigned)((a>1.f?1.f:a)*g*32.f+.5f);
  }
  float edge_top=home_blob_half(b,(float)y0);
  for(int Y=y0;Y<y1;Y++){
@@ -1259,12 +1271,21 @@ static inline void home_reveal_draw(uint16_t*p,const uint16_t*outgoing,const uin
    if(X==ia&&ib>ia){X=ib-1;continue;}
    unsigned a=(unsigned)(home_blob_cover(b->cx,half,k,X)*32.f+.5f);
    if(a>32)a=32;
-   uint16_t base=a>=32?hr[X]:(!a?orow[X]:home_mix565(orow[X],hr[X],a));
-   unsigned peak=a<=16?a:32-a;
-   unsigned edge=(unsigned)((float)peak*.5f*b->alpha+.5f);
-   o[X]=edge?home_mix565(base,accent,edge):base;
+   const uint16_t in=tint[0]?home_mix565(hr[X],accent,tint[0]):hr[X];
+   o[X]=a>=32?in:(!a?orow[X]:home_mix565(orow[X],in,a));
   }
-  if(!home_alias&&ib>ia)memcpy(o+ia,hr+ia,(size_t)(ib-ia)*sizeof *p);
+  /* The ring, step by step from both ends of the row, then Home between them. */
+  const float dy=(float)Y+.5f-b->cy;
+  int l=ia,e=ib;
+  for(int j=0;j<HOME_RING_STEPS&&tint[j]&&e>l;j++){
+   const float r=hh-HOME_RING_PX*(float)(j+1)/HOME_RING_STEPS,w=r>0.f?r*r-dy*dy:0.f;
+   int nl=(l+e)/2,ne=nl;
+   if(w>0.f){const float half_in=sqrtf(w);nl=home_clampi((int)ceilf(b->cx-half_in),l,e);ne=home_clampi((int)floorf(b->cx+half_in),nl,e);}
+   for(int X=l;X<nl;X++)o[X]=home_mix565(hr[X],accent,tint[j]);
+   for(int X=ne;X<e;X++)o[X]=home_mix565(hr[X],accent,tint[j]);
+   l=nl;e=ne;
+  }
+  if(!home_alias&&e>l)memcpy(o+l,hr+l,(size_t)(e-l)*sizeof *p);
   if(home_alias){
    if(ea>0)memcpy(o,orow,(size_t)ea*sizeof *p);
    if(eb<368)memcpy(o+eb,orow+eb,(size_t)(368-eb)*sizeof *p);

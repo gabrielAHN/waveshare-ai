@@ -13,8 +13,8 @@ int main(void){
  unsigned presses=s.input.scene.press_n;
  sample(&s,true,180,300);sample(&s,true,180,200);sample(&s,false,180,200);
  assert(s.page==SPARKLES&&s.input.scene.press_n==presses+1);presses++;
- sample(&s,true,180,440);sample(&s,true,184,224);sample(&s,false,184,224);  /* bottom-UP Home: never reaches the water */
- assert(s.page==HOME&&s.input.scene.press_n==presses);
+ sample(&s,true,180,440);sample(&s,true,184,224);sample(&s,false,184,224);  /* bottom-UP Home: the water had only its first touch */
+ assert(s.page==HOME&&s.input.scene.press_n==presses+1&&!s.input.down);
  sample(&s,true,280,200);sample(&s,true,80,200);assert(s.drag_offset<0);
  sample(&s,false,80,200);assert(s.tile==1&&s.page==HOME);
  /* Four tiles: Sparkles / Helper / Sensor / Settings. */

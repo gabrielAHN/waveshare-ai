@@ -64,6 +64,7 @@ static void corner_cover(void) {
   touch(3000000, true, 335, 447);
   touch(3100000, true, 335, 435);
   touch(3200000, true, 10, HOME_PULL_CENTER_Y);
+  touch(3500000, true, 10, HOME_PULL_CENTER_Y);   /* the circle is where the finger is */
   circle(s.blob);
   float farthest = hypotf(183.5f, 223.5f);
   assert(s.blob.w * .5f >= farthest + 1.f);
@@ -106,6 +107,7 @@ static void reverse_full_cover(void) {
       touch(t += 40000, true, x, y - HOME_PULL_DECIDE_PX);
       touch(t += 40000, true, 368 - x, 100);
       touch(t += 80000, true, x, HOME_PULL_CENTER_Y - beyond);
+      touch(t += 300000, true, x, HOME_PULL_CENTER_Y - beyond);
       assert(s.slide_kind == HOME_MOTION_DRAG && s.blob.w == HOME_REVEAL_DIAMETER);
       home_snapshot snap = {.px = snapshot_pixels, .home = home_pixels};
       assert(home_compose(&s, frame, SPARKLES_PIXELS, &snap, outgoing_pixels, SETTINGS));

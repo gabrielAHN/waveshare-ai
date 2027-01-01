@@ -1,20 +1,17 @@
-/* The Home pull (W14, SPEC7) through the real touch path (home_sample), one section per contract:
- *  A  zone: on Sparkles / Ask / Sensor / Settings an UP drag from y >= 420 goes Home; the former
- *     lower-third DOWN gesture is page-owned, while bottom taps/holds/sideways/down are reserved.
- *  B  classification: >= 12 px up with up > 1.5|dx| = the pull; other bottom-strip input is consumed.
- *  C  conflicts: Kotaro hold-to-talk (armed at the ORIGINAL down time), Stop, Kotaro tap, bot swipes,
- *     chat scrolling, the pull-up and top pull new chat, the link button, Sparkles painting (still,
- *     sideways, upward strokes below the retired lower-third boundary), the
- *     Sparkles flick, every Settings button in the zone, Settings tab swipes, Sensor taps.
- *  D  release: centre, or >= 0.5 px/ms up (last 80 ms) after >= 24 px = Home, else spring back.
- *  E  held: a fixed-center circle expands from classification to diagonal corner cover.
- *  F  commit: Home is live inside it and a partial flick finishes expanding continuously within
- *     240 ms; a touch during it is Home's.
+/* The swipe back to Home through the real touch path (home_sample), one section per contract (home_return_test.c: the
+ * same swipe as its owner sees it):
+ *  A  zone: on Sparkles / Ask / Sensor / Settings an UP drag from y >= 336 goes Home; a drag from above it, DOWN
+ *     and sideways drags and taps are the page's.
+ *  B  classification: >= 12 px up with up > 1.5|dx| = the swipe; until then the page has the finger.
+ *  C  conflicts: Kotaro hold-to-talk, Stop, Kotaro tap, bot swipes, chat scrolling, the top pull = new chat,
+ *     Sparkles painting (still, sideways) and its flick, every Settings button in the zone, Settings tab swipes, Sensor taps.
+ *  D  release: six tenths of the way to the middle, or >= 0.5 px/ms up (last 80 ms) after >= 24 px = Home, else back.
+ *  E  held: a circle with a fixed centre, from nothing to past every corner.
+ *  F  commit: Home is live at once and a partial flick finishes opening within 240 ms; a touch during it is Home's.
  *  G  cancel: <= 220 ms, bounded contraction to zero, then the page in place.
  *  H  elapsed time: the same moment gives the same shape whatever the sample gaps.
- *  I  log notes (HOME_PULL start / HOME_GESTURE / HOME_PULL end) and WGS1 3 (the pull), 5, 1, 15.
- * `home_pull_test <section>` runs one section. -DPULL_BASE_ONLY builds only the sections that need no
- * new API (A, C, D), to show them failing against the old bottom-edge swipe-up (RED). */
+ *  I  log notes (HOME_PULL start / HOME_GESTURE / HOME_PULL end) and WGS1 3 (the swipe), 5, 1, 15.
+ * `home_pull_test <section>` runs one section. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -65,9 +62,10 @@ static inline home_ui with_chat(void) {
 static inline bool new_chat(const home_ui *s) { return !s->helper.cont && !s->helper.chat && !s->helper.log.used && !strcmp(s->helper.note, "New chat"); }
 static const home_page pages[] = {SPARKLES, HELPER, SENSORS, SETTINGS};
 #define PAGES (int)(sizeof pages / sizeof pages[0])
-#define ZONE 420   /* the literal contract (HOME_PULL_ZONE_Y) */
+#define ZONE 336   /* the literal contract: HOME_PULL_ZONE_Y, ... */
+#define EDGE 420   /* ... HOME_PULL_EDGE_Y */
 
-/* ---- A. The zone: UP from the bottom edge goes Home; the retired lower third belongs to pages. ---- */
+/* ---- A. The zone: UP from the lowest quarter goes Home; everything else is the page's. ---- */
 static void zone(void) {
   for (int k = 0; k < PAGES; k++) {
     home_page p = pages[k];
@@ -81,24 +79,23 @@ static void zone(void) {
     s = ready(p); path(&s, 184, 440, 184, 447, 7, 10000, 0); idle(&s, 600);
     assert(s.page == p);                                      /* 7 px of room: never a pull */
     s = ready(p); path(&s, 184, 330, 184, 410, 9, 10000, 0); idle(&s, 600);
-    assert(s.page == p);                                      /* retired lower-third DOWN is page-owned */
+    assert(s.page == p);                                      /* DOWN is the page's */
     s = ready(p); path(&s, 60, 440, 300, 430, 9, 10000, 0); idle(&s, 600);
-    assert(s.page == p);                                      /* sideways in bottom strip is reserved */
+    assert(s.page == p);                                      /* sideways along the bottom too */
     s = ready(p); path(&s, 184, 20, 184, 200, 9, 10000, 0); idle(&s, 600);
     assert(s.page == p);                                      /* a swipe down from the top */
   }
   home_ui h = ready(HOME); h.tile = 1; path(&h, 184, 440, 184, 224, 18, 10000, 0); idle(&h, 600);
   assert(h.page == HOME && h.tile == 1 && h.slide_kind == HOME_MOTION_NONE);   /* Home has no pull */
-  puts("A zone: bottom-edge UP = Home; y<420 is page-owned; bottom tap/down/sideways reserved");
+  puts("A zone: UP from the lowest quarter = Home; from above it, down, sideways = the page");
 }
 
 /* ---- C. Conflicts: controls in or near the zone keep their normal behavior. ---- */
 static void conflicts_ask(void) {
-  /* Kotaro hold-to-talk on the chat layout's compact Kotaro (y 322..418, in the zone): recording starts
-   * exactly 400 ms after the ORIGINAL down (the touch waited 150 ms to be classified). */
+  /* Kotaro hold-to-talk on the chat layout's compact Kotaro (partly in the zone): recording starts exactly 400 ms
+   * after the finger went down. */
   home_ui s = with_chat();
   int bx = HELPER_CHAT_BOT_X, by = HELPER_CHAT_BOT_Y;
-  assert(by < ZONE);
   sample(&s, true, bx, by); int64_t t0 = t;
   while (t - t0 < 390000) { sample(&s, true, bx, by); assert(s.helper.state != HV_LISTENING); }
   sample(&s, true, bx, by);
@@ -112,7 +109,7 @@ static void conflicts_ask(void) {
   /* Stop on the working (compact) Kotaro */
   s = with_chat(); s.helper.state = HV_RUNNING; strcpy(s.helper.id, "c0ffee"); tap(&s, bx, by);
   assert(s.page == HELPER && s.helper.state == HV_STOPPING && s.helper.want_stop);
-  /* the welcome layout's big Kotaro (above the zone): the hold arms at once, as always */
+  /* the welcome layout's big Kotaro */
   s = ready(HELPER); sample(&s, true, HELPER_BOT_X, HELPER_BOT_Y); t0 = t;
   while (t - t0 < 400000) sample(&s, true, HELPER_BOT_X, HELPER_BOT_Y);
   assert(s.helper.state == HV_LISTENING && s.helper.press_us == t0 + 400000);
@@ -127,7 +124,7 @@ static void conflicts_ask(void) {
   /* chat scrolling (older messages) in the chat, above the zone */
   s = with_chat(); s.helper.scroll_max = 500; path(&s, 184, 150, 184, 290, 10, 10000, 0); idle(&s, 100);
   assert(s.page == HELPER && s.helper.scroll > 0 && s.helper.cont && s.helper.chat);
-  /* a drag up reads newer messages, also when it starts in the zone: never a new chat, never Home */
+  /* a drag up from above the zone reads newer messages: never a new chat, never Home */
   s = with_chat(); unsigned used = s.helper.log.used; path(&s, 184, 280, 184, 150, 8, 10000, 0); idle(&s, 600);
   assert(s.page == HELPER && s.helper.cont && s.helper.log.used == used);
   s = with_chat(); path(&s, 184, 330, 184, 180, 8, 10000, 0); idle(&s, 600);
@@ -138,37 +135,35 @@ static void conflicts_ask(void) {
   /* a bottom-edge pull is Home: nothing recorded, the chat kept */
   s = with_chat(); path(&s, bx, 440, bx, 224, 18, 10000, 0);
   assert(s.page == HOME && s.helper.log.used == used && !s.helper.want_record && s.helper.state == HV_DONE);
-  puts("C Ask: zone hold arms at the original down (400 ms), tap, Stop, swipes, scroll, top pull");
+  puts("C Ask: the hold (400 ms), tap, Stop, swipes, scroll, top pull");
 }
 static void conflicts_sparkles(void) {
-  /* a still finger in the zone paints once it is classified (<= 150 ms); its first point is where the
-   * finger went down */
+  /* a still finger in the zone paints from its first moment, where it went down */
   home_ui s = ready(SPARKLES); sample(&s, true, 100, 360);
   for (int k = 0; k < 20; k++) sample(&s, true, 100, 360);
   assert(s.page == SPARKLES && s.input.down && s.input.scene.strength > 0 && s.input.scene.press_n == 1);
   { const sp_press *p0 = &s.input.scene.press[0]; assert(fabsf(p0->x - 100) < 1 && fabsf(p0->y - 360) < 1); }
   lift(&s);
-  /* sideways and upward strokes from the zone reach the water */
+  /* sideways strokes from the zone and upward ones from above it are the water's */
   s = ready(SPARKLES); path(&s, 40, 380, 320, 390, 14, 10000, 0);
   assert(s.page == SPARKLES && s.input.scene.press_n == 1);
-  s = ready(SPARKLES); path(&s, 184, 419, 184, 200, 11, 10000, 0);
+  s = ready(SPARKLES); path(&s, 184, ZONE - 1, 184, 120, 11, 10000, 0);
   assert(s.page == SPARKLES && s.input.scene.press_n == 1);
-  /* the waiting points reach it too: the press of a finger that jumps 80 px sideways right after going down
-   * still starts where it went down, not where it was classified */
+  /* the press of a finger that jumps 80 px sideways right after going down still starts where it went down */
   s = ready(SPARKLES); sample(&s, true, 40, 380); sample(&s, true, 120, 380); sample(&s, true, 140, 380);
   assert(s.page == SPARKLES && s.input.scene.press_n == 1 && s.input.scene.press[0].x <= 70);
   lift(&s);
   /* above the zone and in the top band the stroke is there from its first sample */
   s = ready(SPARKLES); sample(&s, true, 90, 200); assert(s.input.down && s.input.scene.press_n == 1); lift(&s);
   s = ready(SPARKLES); sample(&s, true, 90, 2); assert(s.input.down); lift(&s);
-  /* bottom-edge UP is Home: the water never sees it */
+  /* the swipe takes the finger off the water: one press, let go */
   s = ready(SPARKLES);
   path(&s, 120, 440, 184, 224, 18, 10000, 0);
-  assert(s.page == HOME && s.input.scene.strength == 0 && s.input.scene.press_n == 0);
+  assert(s.page == HOME && !s.input.down && s.input.scene.press_n == 1 && s.input.scene.press[0].up >= 0);
   /* the quick sideways flick still changes the style, also from the zone */
   s = ready(SPARKLES); path(&s, 284, 360, 134, 362, 8, 10000, 0);
   assert(s.page == SPARKLES && s.input.scene.style == (SP_STYLE_OPEN + 1) % SP_STYLES);
-  puts("C Sparkles: former lower-third strokes paint from the first point; bottom-edge UP = Home");
+  puts("C Sparkles: strokes paint from their first point; the swipe Home takes the finger off the water");
 }
 /* What a Settings action changes (the fields home_settings_do writes). */
 static inline bool settings_effect_equal(const home_ui *a, const home_ui *b) {
@@ -190,7 +185,7 @@ static void conflicts_settings_sensor(void) {
     settings_buttons b = home_settings_buttons(&base, base.live_now_us);
     for (int k = 0; k < b.count; k++) {
       int cx = b.t[k].x + b.t[k].w / 2, cy = b.t[k].y + b.t[k].h / 2;
-      if (cy < 300 || cy >= ZONE) continue;
+      if (cy < 300 || cy >= EDGE) continue;
       found++;
       /* a tap on a button in the zone does exactly what the button does */
       home_ui a = base, r = base; int64_t ta = base.input.stamp_us + 20000;
@@ -198,7 +193,7 @@ static void conflicts_settings_sensor(void) {
       home_sample(&r, ta, false, 0, 0); home_sample(&r, ta + 30000, false, 0, 0); home_sample(&r, ta + 60000, false, 0, 0);
       (void)home_settings_do_target(&r, &b.t[k]);
       assert(settings_effect_equal(&a, &r));
-      /* a vertical drag from the former lower third stays page-owned and does not press the button */
+      /* a drag down from it is the page's and does not press the button */
       home_ui g = base, n = base; int64_t tg = base.input.stamp_us + 20000;
       for (int s = 0; s <= 6; s++) home_sample(&g, tg + s * 10000, true, cx, cy + 10 * s + (s ? 4 : 0));
       home_sample(&g, tg + 70000, false, 0, 0);
@@ -215,15 +210,19 @@ static void conflicts_settings_sensor(void) {
   s = ready(SENSORS); tap(&s, 184, 330); assert(s.page == SENSORS && s.sensors.refresh);
   s = ready(SENSORS); path(&s, 184, 330, 184, 410, 9, 10000, 0); assert(s.page == SENSORS && !s.sensors.refresh);
   s = ready(SENSORS); path(&s, 184, 440, 184, 224, 18, 10000, 0); assert(s.page == HOME && !s.sensors.refresh);
-  printf("C Settings: %d former lower-third buttons keep taps; tab swipes; Sensor routing preserved\n", found);
+  printf("C Settings: %d buttons low on the screen keep their taps; tab swipes; Sensor taps\n", found);
 }
 
-/* ---- D. Release thresholds: centre, or 0.5 px/ms UP over the last 80 ms after 24 px. ---- */
+/* ---- D. Release thresholds: .6 of the way, or 0.5 px/ms UP over the last 80 ms after 24 px. ---- */
 static void thresholds(void) {
   home_ui s = ready(SETTINGS); path(&s, 184, 440, 184, 400, 40, 10000, 10); idle(&s, 600);
   assert(s.page == SETTINGS);                                /* short, slow, still at the end: back */
   s = ready(SETTINGS); path(&s, 184, 440, 184, 224, 54, 10000, 10); idle(&s, 600);
-  assert(s.page == HOME);                                    /* centre commits even slowly */
+  assert(s.page == HOME);                                    /* the middle, however slowly */
+  s = ready(SETTINGS); path(&s, 184, 440, 184, 310, 54, 10000, 10); idle(&s, 600);
+  assert(s.page == HOME);                                    /* 130 of 216 px: .6 of the way */
+  s = ready(SETTINGS); path(&s, 184, 440, 184, 312, 54, 10000, 10); idle(&s, 600);
+  assert(s.page == SETTINGS);                                /* 128 px: back */
   s = ready(SETTINGS); path(&s, 184, 440, 184, 416, 2, 10000, 0); idle(&s, 600);
   assert(s.page == HOME);                                    /* a short flick: 24 px at 1.2 px/ms */
   s = ready(SETTINGS); path(&s, 184, 440, 184, 417, 2, 10000, 0); idle(&s, 600);
@@ -241,19 +240,18 @@ static void thresholds(void) {
   /* a diagonal bottom pull commits by upward travel */
   s = ready(SETTINGS); path(&s, 150, 440, 190, 224, 24, 10000, 10); idle(&s, 600);
   assert(s.page == HOME);
-  /* ...a 45 degree bottom motion is reserved but not Home */
+  /* ...a 45 degree one is not the swipe */
   s = ready(SETTINGS); path(&s, 150, 440, 230, 360, 16, 10000, 10); idle(&s, 600);
   assert(s.page == SETTINGS);
   /* a touch that broke off (a read error: consumed) springs back even from far down */
   s = ready(SETTINGS); hold_path(&s, 184, 440, 184, 300, 12, 10000, 0); s.consumed = true; lift(&s); idle(&s, 600);
   assert(s.page == SETTINGS);
-  puts("D release: centre or >= 0.5 px/ms UP after >=24 px = Home; slow short reversals cancel");
+  puts("D release: .6 of the way or >= 0.5 px/ms UP after >=24 px = Home; slow short reversals cancel");
 }
 
-#ifndef PULL_BASE_ONLY
-/* ---- B. Classification: 12 px up with up > 1.5|dx| = pull; other bottom input is reserved. ---- */
+/* ---- B. Classification: 12 px up with up > 1.5|dx| = the swipe; the page has the finger until then. ---- */
 static void classification(void) {
-  assert(HOME_PULL_ZONE_Y == ZONE && HOME_PULL_DECIDE_PX == 12);
+  assert(HOME_PULL_ZONE_Y == ZONE && HOME_PULL_EDGE_Y == EDGE && HOME_PULL_DECIDE_PX == 12);
   for (int k = 0; k < PAGES; k++) {
     home_ui s = ready(pages[k]);
     sample(&s, true, 184, 440); assert(s.pull_wait && !s.edge && s.slide_kind == HOME_MOTION_NONE);
@@ -268,34 +266,34 @@ static void classification(void) {
   assert(!s.pull_wait && s.edge);                                               /* 12 up, 7 across */
   lift(&s); idle(&s, 400);
   s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 192, 428);
-  assert(s.pull_wait && !s.edge && !s.consumed);                                /* diagonal: still reserved */
+  assert(s.pull_wait && !s.edge);                                               /* diagonal: not yet */
   sample(&s, true, 184, 400); assert(!s.pull_wait && s.edge);                    /* later net UP qualifies */
   lift(&s); idle(&s, 100);
   s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 196, 439);
-  assert(s.pull_wait && !s.edge && !s.consumed);                                /* 12 across: still reserved */
+  assert(s.pull_wait && !s.edge);                                               /* 12 across: not yet */
   sample(&s, true, 184, 400); assert(!s.pull_wait && s.edge); lift(&s);           /* later net UP qualifies */
   s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 184, 447);
   assert(s.pull_wait && !s.edge); lift(&s);                                     /* short down then lift */
   s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 195, 429);
-  assert(s.pull_wait); sample(&s, true, 196, 429); assert(s.pull_wait && !s.edge && !s.consumed);
+  assert(s.pull_wait); sample(&s, true, 196, 429); assert(s.pull_wait && !s.edge);
   sample(&s, true, 184, 400); assert(s.edge); lift(&s);
   /* a fast first upward sample classifies at once */
   s = ready(SETTINGS); sample(&s, true, 184, 440); sample(&s, true, 190, 400); assert(s.edge); lift(&s); idle(&s, 600);
-  /* Elapsed time does not expire a reserved contact; it can qualify later. */
+  /* From the bottom edge it can take as long as it likes. */
   s = ready(SETTINGS); sample(&s, true, 184, 440); int64_t t0 = t;
   while (t - t0 < 140000) { sample(&s, true, 184, 440 - (int)((t - t0) / 30000)); assert(s.pull_wait); }
-  sample(&s, true, 184, 436); assert(t - t0 == 150000 && s.pull_wait && !s.edge && !s.consumed);
+  sample(&s, true, 184, 436); assert(t - t0 == 150000 && s.pull_wait && !s.edge);
   sample(&s, true, 184, 400); assert(s.edge && s.slide_kind == HOME_MOTION_DRAG);
   lift(&s); idle(&s, 300); assert(s.page == SETTINGS);                         /* qualified, but slow/partial release cancels */
-  /* a lift while waiting is reserved and does not tap Sensor */
-  s = ready(SENSORS); sample(&s, true, 184, 440); lift(&s); assert(!s.pull_wait && !s.sensors.refresh);
-  /* a page switched (USB) while the touch waits: the touch is spent, neither the pull nor the page's */
+  /* let go without going anywhere: a tap, the page's */
+  s = ready(SENSORS); sample(&s, true, 184, 440); lift(&s); assert(!s.pull_wait && s.sensors.refresh);
+  /* a page switched (USB) under the finger: the touch is spent, neither the swipe nor the new page's */
   s = ready(SETTINGS); sample(&s, true, 184, 440); s.page = SPARKLES; sample(&s, true, 184, 425);
   assert(!s.pull_wait && !s.edge && s.consumed && s.slide_kind == HOME_MOTION_NONE && !s.input.down);
   lift(&s); assert(s.page == SPARKLES && s.input.scene.press_n == 0);
   /* Home never waits */
   s = ready(HOME); sample(&s, true, 184, 440); assert(!s.pull_wait); lift(&s);
-  puts("B classify: 12 px UP & up > 1.5|dx| = pull; other bottom input stays reserved");
+  puts("B classify: 12 px UP & up > 1.5|dx| = the swipe; until then it is the page's");
 }
 
 /* ---- E. Held: centre-normalised circular radius, opacity, reverse and stationary hold. ---- */
@@ -312,7 +310,7 @@ static void held(void) {
   const int ys[] = {428,400,360,320,280,240,224};
   for (size_t k=0;k<sizeof ys/sizeof ys[0];k++) {
     int y=ys[k],up=ay-y,dx=(184-ax)*up/(ay-HOME_PULL_CENTER_Y);
-    sample(&s, true, ax + dx, y);
+    at(&s, 300000, true, ax + dx, y);
     assert(s.edge && home_blob_shown(&s) && s.page == SETTINGS);
     const home_blob *b = &s.blob;
     assert(b->cx == 184.f && b->cy == 224.f && b->w == b->h && b->n == 2.f);
@@ -321,10 +319,10 @@ static void held(void) {
   }
   assert(s.blob.w == HOME_REVEAL_DIAMETER && s.blob.h == HOME_REVEAL_DIAMETER);
   home_ui still = s; sample(&s, true, 184, 224); assert(home_visual_equal(&still, &s));
-  sample(&s, true, ax + 20, 320); home_blob reverse = s.blob;
-  home_ui q = ready(SETTINGS); sample(&q, true, ax, ay); at(&q, 140000, true, ax + 20, 320);
+  at(&s, 300000, true, ax + 20, 320); home_blob reverse = s.blob;
+  home_ui q = ready(SETTINGS); sample(&q, true, ax, ay); at(&q, 140000, true, ax + 20, 320); at(&q, 300000, true, ax + 20, 320);
   assert(!memcmp(&reverse, &q.blob, sizeof reverse));
-  sample(&s, true, 184, 224); lift(&s);
+  at(&s, 300000, true, 184, 224); lift(&s);
   at(&s, 2000, false, 0, 0); assert(s.page == HOME && !home_blob_shown(&s));
   puts("E held: monotonic centre-normalised geometry/opacity, reverse, stationary hold");
 }
@@ -353,7 +351,8 @@ static void drop(void) {
   assert(s.page == HOME && s.slide_kind == HOME_MOTION_NONE && !home_blob_shown(&s) && home_layer_rest(&s));
   assert(s.note.done && s.note.done_home && s.note.done_ms == HOME_EXIT_FINISH_MS);
   home_ui e = ready(SETTINGS); path(&e, 184, 440, 184, 224, 18, 10000, 0);
-  at(&e, 2000, false, 0, 0); assert(e.page == HOME && e.slide_kind == HOME_MOTION_NONE);  /* cover edge is off-panel */
+  assert(e.page == HOME && e.slide_kind == HOME_MOTION_OUT);  /* the finger was quicker than the circle: it opens the rest of the way */
+  at(&e, HOME_EXIT_FINISH_MS * 1000, false, 0, 0); assert(e.page == HOME && e.slide_kind == HOME_MOTION_NONE);
   /* any new touch during the finish is Home's: the reveal ends and the carousel takes it */
   home_ui h = ready(SPARKLES); h.tile = 0; path(&h, 184, 440, 184, 416, 2, 10000, 0);
   at(&h, 50000, false, 0, 0); assert(h.slide_kind == HOME_MOTION_OUT);
@@ -422,25 +421,25 @@ static void notes_wgs1(void) {
   for (int k = 1; k <= 20; k++) sample(&s, true, 184, 420 - 10 * k);
   lift(&s);
   assert(s.note.gesture && s.note.home && s.note.offset == 220 && s.note.speed_milli >= 950 && s.note.speed_milli <= 1050);
-  assert(s.note.drag_ms == 210 && s.note.anim_ms <= 1);
-  memset(&s.note, 0, sizeof s.note); idle(&s, 200);
-  assert(!s.note.gesture && s.note.done && s.note.done_home);  /* its reveal edge was already off-panel */
+  assert(s.note.drag_ms == 210 && s.note.anim_ms > 1 && s.note.anim_ms <= HOME_EXIT_FINISH_MS);   /* the finger was there first */
+  int out_ms = s.note.anim_ms;
+  memset(&s.note, 0, sizeof s.note); idle(&s, 300);
+  assert(!s.note.gesture && s.note.done && s.note.done_home && s.note.done_ms >= out_ms && s.note.done_ms <= out_ms + 10);
   s = ready(SETTINGS); path(&s, 184, 440, 184, 400, 40, 10000, 10);
   assert(s.note.gesture && !s.note.home && s.note.offset == 40 && s.note.speed_milli == 0 && s.note.anim_ms >= 120 && s.note.anim_ms <= 220);
   int back_ms = s.note.anim_ms; memset(&s.note, 0, sizeof s.note); idle(&s, 400);
   assert(s.note.done && !s.note.done_home && s.note.done_ms == back_ms);
   s = ready(SETTINGS); tap(&s, 184, 440);
-  assert(!s.note.gesture && !s.note.pull);                    /* reserved bottom tap: no Home note */
-  /* WGS1 3 = the pull from every page (Ask with its chat kept, nothing painted);  */
+  assert(!s.note.gesture && !s.note.pull);                    /* a tap at the bottom: no Home note */
+  /* WGS1 3 = the swipe from every page (Ask with its chat kept) */
   for (int k = 0; k < PAGES; k++) {
     home_ui w = k == 1 ? with_chat() : ready(pages[k]);
     unsigned used = w.helper.log.used;
     replay(&w, GESTURE_HOME);
-    assert(w.page == HOME && w.note.pull && w.note.gesture && w.note.home && w.note.anim_ms <= 1);
-    at(&w,2000,false,0,0);assert(w.slide_kind==HOME_MOTION_NONE);
-    idle(&w, 200);
+    assert(w.page == HOME && w.note.pull && w.note.gesture && w.note.home && w.note.anim_ms <= HOME_EXIT_FINISH_MS);
+    idle(&w, 300); assert(w.slide_kind == HOME_MOTION_NONE);
     assert(w.page == HOME && home_layer_rest(&w) && w.helper.log.used == used);
-    assert(w.input.scene.strength == 0 && w.input.scene.press_n == 0);
+    assert(!w.input.down && w.input.scene.press_n == (pages[k] == SPARKLES));
   }
   /* WGS1 5 unchanged: Home tile swipes + tap reopen Ask with the same chat */
   for (int from = 0; from < HOME_TILES; from++) {
@@ -453,14 +452,11 @@ static void notes_wgs1(void) {
   q = with_chat(); replay(&q, GESTURE_TOP_NEW); idle(&q, 600); assert(q.page == HELPER && new_chat(&q));
   puts("I notes: HOME_PULL start wait_ms, HOME_GESTURE offset/speed/drag_ms/anim_ms, HOME_PULL end ms; WGS1 3/5/1/15");
 }
-#endif
 
 int main(int argc, char **argv) {
   static const struct { const char *name; void (*run)(void); } sections[] = {
     {"A", zone}, {"C", conflicts_ask}, {"CS", conflicts_sparkles}, {"CT", conflicts_settings_sensor}, {"D", thresholds},
-#ifndef PULL_BASE_ONLY
     {"B", classification}, {"E", held}, {"F", drop}, {"G", spring}, {"H", elapsed}, {"I", notes_wgs1},
-#endif
   };
   int ran = 0;
   for (size_t k = 0; k < sizeof sections / sizeof sections[0]; k++) {

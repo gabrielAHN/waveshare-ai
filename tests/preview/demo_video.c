@@ -404,8 +404,7 @@ static void gif_out(void) {
   gif_start = -1;
 }
 
-/* Go Home: pull UP from the bottom edge. A fixed-center circle reveals Home and finishes expanding
- * from a partial flick; the current theme accent is confined to its narrow edge. */
+/* Go Home: a flick up from the bottom edge. A circle with a ring of the theme's colour opens on Home. */
 static void demo_go_home(void) {
   note("Home gesture: centered circle expands to reveal Home");
   touch_down(184, 440);

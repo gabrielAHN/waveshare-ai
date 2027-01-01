@@ -21,12 +21,12 @@ int main(void){
  const sp_press*p=s.input.scene.press;assert(s.input.scene.touch_y==1&&s.input.scene.press_n==1&&p[0].up<0);   /* one press all the way */
  float tail=s.input.scene.strength;
  sample(&s,false,0,0);assert(!s.input.down&&s.input.scene.strength<tail&&s.input.scene.touch_y==1&&p[0].up>p[0].born);
- /* UP from the bottom edge is the Home pull: the water never sees it (it decides on release). */
- sample(&s,true,180,440);sample(&s,true,184,224);
- assert(!s.input.down&&s.input.scene.press_n==1);
+ /* UP from the bottom edge is the swipe back to Home: the water has the finger until then, and not any more after. */
+ sample(&s,true,180,440);assert(s.input.down&&s.input.scene.press_n==2);sample(&s,true,184,224);
+ assert(!s.input.down&&s.input.scene.press_n==2);
  sample(&s,false,184,224);
- assert(s.page==HOME&&!s.input.down&&s.input.scene.press_n==1);
+ assert(s.page==HOME&&!s.input.down&&s.input.scene.press_n==2);
  /* A new normal touch does not bridge old coordinates. */
- s.page=SPARKLES;sample(&s,true,350,50);assert(s.input.scene.press_n==2&&fabsf(p[1].x-350)<1&&fabsf(p[1].y-50)<1);
+ s.page=SPARKLES;sample(&s,true,350,50);assert(s.input.scene.press_n==3&&fabsf(p[2].x-350)<1&&fabsf(p[2].y-50)<1);
  puts("continuous full-screen drag/reverse/vertical routing and bottom Home: PASS");
 }

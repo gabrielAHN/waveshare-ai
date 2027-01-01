@@ -16,11 +16,6 @@ static uint32_t rng = 12345;
 static int64_t now_us = 1000000;
 static uint32_t rnd(void) { rng = rng * 1664525u + 1013904223u; return rng >> 8; }
 static float frand(float lo, float hi) { return lo + (hi - lo) * (float)(rnd() & 0xffff) / 65535.f; }
-static float level(const home_blob *b, int x, int y) {
-  float ux = fabsf(((float)x + .5f - b->cx) / (b->w * .5f));
-  float uy = fabsf(((float)y + .5f - b->cy) / (b->h * .5f));
-  return powf(ux, b->n) + powf(uy, b->n);
-}
 
 static void bounds(void) {
   for (int i = 0; i < N; i++) home[i] = (uint16_t)rnd();
@@ -105,20 +100,21 @@ static void helpers565(void) {
 
 static void solid(void) {
   for (int i = 0; i < N; i++){home[i]=(uint16_t)rnd();ref[i]=(uint16_t)rnd();}
-  const home_blob shapes[] = {{184,224,368,448,12,1},{150,300,250,250,2,1},{220,180,156,156,2,1},{184,380,40,40,2.5f,1}};
+  const home_blob shapes[] = {{184,224,520,520,2,1},{150,300,250,250,2,1},{220,180,156,156,2,1},{184,380,40,40,2,1}};
   for (size_t k = 0; k < sizeof shapes / sizeof shapes[0]; k++) {
     uint16_t accent = (uint16_t)(0x1234 + k * 0x1111);
     memcpy(f1,ref,sizeof ref);home_accent_draw(f1,home,&shapes[k],accent);
     memcpy(f2,ref,sizeof ref);home_reveal_draw(f2,ref,home,&shapes[k],accent);
     assert(!memcmp(f1, f2, sizeof f1)); int in = 0, out = 0;
     for (int y = 0; y < 448; y++) for (int x = 0; x < 368; x++) {
-      float q = level(&shapes[k], x, y);
-      if (q <= .75f) { assert(f1[y * 368 + x] == home[y * 368 + x]); in++; }
-      if (q >= 1.25f) { assert(f1[y * 368 + x] == ref[y * 368 + x]); out++; }
+      float deep = shapes[k].w * .5f - hypotf((float)x + .5f - shapes[k].cx, (float)y + .5f - shapes[k].cy);   /* inside its edge */
+      if (deep > HOME_RING_PX + 2) { assert(f1[y * 368 + x] == home[y * 368 + x]); in++; }
+      if (deep > 2 && deep < HOME_RING_PX / 4 && shapes[k].w < 2 * HOME_RING_FADE) assert(f1[y * 368 + x] == accent);   /* the ring is solid at the edge */
+      if (deep < -2) { assert(f1[y * 368 + x] == ref[y * 368 + x]); out++; }
     }
-    assert(in > 100 && out > 100);
+    assert((in > 100 || shapes[k].w < 2 * HOME_RING_PX) && out > 100);
   }
-  puts("N aperture: safe interior is exact Home, safe exterior exact outgoing; paths match");
+  puts("N circle: Home inside, a ring of the accent along the edge, the page outside; paths match");
 }
 
 static home_ui ready(home_page page, int mode, int accent) {
