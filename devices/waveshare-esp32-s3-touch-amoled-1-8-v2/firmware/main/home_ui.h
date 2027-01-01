@@ -387,6 +387,7 @@ static inline bool home_bots_take(home_ui*s,const bots_data*d){
  if(page[0]&&d->count){
   int to=0;while(to<d->count&&strcmp(d->b[to].id,page))to++;
   s->settings_tab=to<d->count?SETTINGS_BOT0+to:SETTINGS_MENU;
+  if(to>=d->count&&s->down&&!s->edge&&!s->pull_wait)s->consumed=true;   /* letting go was meant for the page that is gone, not for the menu (the pull Home goes on) */
  }
  return true;
 }

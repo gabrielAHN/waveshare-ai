@@ -1,7 +1,7 @@
 /* The Ask page under anything that can happen to it, in any order: holds, swipes, pulls and taps that begin and end anywhere,
  * answers that come at any time, Stop, bots hidden and shown, a list of bots that changes, pages painted while all that goes
  * on, a clock that jumps. After every step: what a bot shows was said to it or by it, nothing it was told is lost unless a new
- * chat was pulled, only a hold records, and the page comes to rest.
+ * chat was pulled, only a hold records, every hold does, and for the bot that was pressed, and the page comes to rest.
  *   ask_page_events_test [seed] [steps]      one long run instead of the short ones */
 #include <assert.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@ static uint32_t rs;
 static long step;
 static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 static int rr(int n) { return (int)(rnd() % (unsigned)n); }
-static struct { long records, sends, answers, renders, swipes, news, lists, waits, leaves, rests; } n_;
+static struct { long records, holds, sends, answers, renders, swipes, news, lists, waits, leaves, rests; } n_;
 static int who(int place) { return H.pref[place].bot[0] ? H.pref[place].bot[4] - 'a' : -1; }
 static int open_one(void) { return who(H.bot); }
 #define FAIL(...) do { \
@@ -146,18 +146,24 @@ static void passes(void) {
   worker();
   if (!rr(4)) { if (painting) paint_ends(); else paint_begins(); }
 }
-static struct { int x, y, far; int64_t since; bool on_him; } f;
+static struct { int x, y, far, bot; int64_t since; bool on_him, held; } f;   /* held: a hold that has to record, for this bot */
 static void quiet(void) { const helper_state was = H.state; helper_tick(&H, now); sync(); if (was != HV_LISTENING && H.state == HV_LISTENING) FAIL("nobody touched it, and it records"); }
 static void finger(bool pressed, bool down, bool up, int x, int y) {
   quiet();
   if (pressed) { f.x = x; f.y = y; f.far = 0; f.since = now; f.on_him = helper_hold_hit(&H, x, y); }
   if (down) { const int dx = abs(x - f.x), dy = abs(y - f.y), d = dx > dy ? dx : dy; if (d > f.far) f.far = d; }
   const helper_state was = H.state; const bool pulling = H.pulling, new_chat = up && H.pulling && H.tdy >= HELPER_DOWN_PX && helper_can_switch(&H); const int bot = open_one();
-  helper_touch(&H, now, pressed, down, up, x, y); sync();
+  const bool may = helper_can_record(&H) && !H.block;
+  helper_touch(&H, now, pressed, down, up, x, y);
+  if (pressed) { f.bot = open_one(); f.held = f.on_him && H.armed; }
+  if (open_one() != f.bot) f.held = false;                                                     /* (it is off the list, or hidden: another one opened) */
+  if (f.held && down && f.far <= HELPER_ARM_SLOP && now - f.since >= HELPER_ARM_US && may) { if (H.state != HV_LISTENING) FAIL("held for %d ms, and it does not record", (int)((now - f.since) / 1000)); f.held = false; n_.holds++; }
+  sync();
   /* From the middle of a chat a pull is for reading it, whenever the picture on the panel shows that it scrolls, or shows another one. */
   if (!pulling && H.pulling && H.ty0 >= HELPER_TOP_BAND && H.chat && (seen != open_one() || seen_extent > 0)) FAIL("a new chat is pulled out of one that scrolls (%d px, bot %c on the panel)", seen_extent, 'a' + seen);
   if (was != HV_LISTENING && H.state == HV_LISTENING) {
     if (!down || !f.on_him || f.far > HELPER_ARM_SLOP || now - f.since < HELPER_ARM_US) FAIL("it records, and that was no hold: from %d,%d moved %d", f.x, f.y, f.far);
+    if (open_one() != f.bot) FAIL("it records for bot %c, and bot %c was pressed", 'a' + open_one(), 'a' + f.bot);
     if (!helper_bot_shown(&H, H.bot) && !H.net_busy) FAIL("it records for a bot that is hidden");   /* (hidden while it answers, it stays until it is done) */
   }
   if (new_chat) { pulled = bot; pulled_at = now; }
@@ -212,8 +218,8 @@ static void play(uint32_t seed, long steps) {
 int main(int argc, char **argv) {
   if (argc > 1) play((uint32_t)strtoul(argv[1], NULL, 10), argc > 2 ? atol(argv[2]) : 60000);
   else for (uint32_t seed = 1; seed <= 6; seed++) play(seed, 2000);
-  printf("%ld recordings, %ld sent, %ld answered, %ld swipes, %ld new chats, %ld new lists (%ld had to wait), %ld pictures, %ld times to rest\n", n_.records, n_.sends, n_.answers, n_.swipes, n_.news, n_.lists, n_.waits, n_.renders, n_.rests);
-  assert(argc > 1 || (n_.answers > 50 && n_.news > 10 && n_.lists > 100 && n_.waits > 20 && n_.rests > 50));
-  puts("the Ask page under anything, in any order: every word stays with its bot, only a hold records, it comes to rest: PASS");
+  printf("%ld recordings (%ld holds), %ld sent, %ld answered, %ld swipes, %ld new chats, %ld new lists (%ld had to wait), %ld pictures, %ld times to rest\n", n_.records, n_.holds, n_.sends, n_.answers, n_.swipes, n_.news, n_.lists, n_.waits, n_.renders, n_.rests);
+  assert(argc > 1 || (n_.holds > 50 && n_.answers > 50 && n_.news > 10 && n_.lists > 100 && n_.waits > 20 && n_.rests > 50));
+  puts("the Ask page under anything, in any order: every word stays with its bot, only a hold records, and every hold does, it comes to rest: PASS");
   return 0;
 }

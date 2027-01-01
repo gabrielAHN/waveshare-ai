@@ -420,12 +420,13 @@ static inline bool helper_select(helper_view *h, int index) {
   h->bot_save = true;
   return true;
 }
-/* The selected bot was hidden in Settings: go to the nearest one that shows (once its command has ended). */
+/* The selected bot was hidden in Settings: go to the nearest one that shows (once its command has ended). What a finger was
+ * doing just then was meant for the hidden one: a hold does not record for another bot. */
 static inline void helper_leave_hidden(helper_view *h) {
   if (helper_bot_shown(h, h->bot)) return;
   int to = helper_next_bot(h, -1);
   if (to < 0) to = helper_next_bot(h, 1);
-  if (to >= 0) helper_select(h, to);
+  if (to >= 0 && helper_select(h, to)) helper_let_go(h);
 }
 /* ---- the bridge's list ------------------------------------------------------------------------------
  * It can change its order or its length while the board is on. What is kept for a bot (its chat, its Thinking / Model
@@ -447,13 +448,14 @@ static inline bool helper_listed(const bots_data *d, const char *id) {
   for (int i = 0; i < d->count; i++) if (!strcmp(d->b[i].id, id)) return true;
   return false;
 }
-/* The list as it is now, taken between two commands (helper_can_switch). The open bot stays open wherever it went; when it
- * is not on the list any more, the one that stands in its place opens. true = something moved: save the choices. */
+/* The list as it is now, taken between two commands (helper_can_switch). The open bot stays open wherever it went, and a
+ * finger on its page goes on with what it began; when it is not on the list any more, that ends, and the one that stands in
+ * its place opens. true = something moved: save the choices. */
 static inline bool helper_take_bots(helper_view *h, const bots_data *d) {
   bool same = h->bot < d->count;
   for (int i = 0; i < d->count; i++) same = same && !strcmp(h->pref[i].bot, d->b[i].id);
   if (!d->valid || !d->count || same) return false;
-  helper_leave(h);                                   /* a swipe on its way arrives first: it was meant for the old list */
+  helper_settle(h);                                  /* a swipe on its way arrives first: it was meant for the old list */
   helper_memo_save(h);
   const int was = h->bot;
   const bool gone = h->pref[was].bot[0] && !helper_listed(d, h->pref[was].bot);
@@ -472,6 +474,7 @@ static inline bool helper_take_bots(helper_view *h, const bots_data *d) {
     helper_swap_places(h, i, k);
   }
   if (gone || h->bot >= d->count) {
+    helper_leave(h);
     h->bot = was < d->count ? was : d->count - 1;
     helper_memo_load(h);
   }
