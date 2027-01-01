@@ -148,14 +148,14 @@ static void page(void) {
     press(&s, SA_BOT1);
     assert(s.bots_save && bots_shown_mask(&s.bots_off, &s.bots) == 3u);
   }
-  /* The menu has a row per bot, with its name, and is repainted when one is hidden. */
+  /* The Ask sub-menu has a row per bot, with its name, and is repainted when one is hidden. */
   home_ui s = board(3);
-  s.settings_tab = SETTINGS_MENU;
+  s.settings_tab = SETTINGS_ASK;
   settings_list l;
   home_menu_items(&s, &l);
   char value[3][64] = {"", "", ""};
   int rows = 0;
-  for (int k = 0; k < l.n; k++) if (!l.it[k].head && l.it[k].page >= SETTINGS_BOT0 && l.it[k].page <= SETTINGS_BOT2) { snprintf(value[l.it[k].page - SETTINGS_BOT0], 64, "%s|%s", l.it[k].name, l.it[k].value); rows++; }
+  for (int k = 0; k < l.n; k++) if (l.it[k].page >= SETTINGS_BOT0 && l.it[k].page <= SETTINGS_BOT2) { snprintf(value[l.it[k].page - SETTINGS_BOT0], 64, "%s|%s", l.it[k].name, l.it[k].value); rows++; }
   printf("BOTS_ROWS %s / %s / %s items=%d\n", value[0], value[1], value[2], l.n);
   assert(rows == 3 && l.n <= SET_MENU_MAX);
   assert(!strncmp(value[0], "Helper|", 7) && !strncmp(value[1], "Atlas|", 6) && !strncmp(value[2], "Coding|", 7));

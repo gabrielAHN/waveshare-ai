@@ -44,7 +44,7 @@ static inline void home_art(uint16_t*p,int x,int y,int w,int h,const uint16_t*ar
  }
 }
 /* The open sessions that Sparkles shows, one bubble or sparkle each: large while it works, small while it is idle. None
- * when the feed is stale, and none with Settings > Sound > Sparkles on Off: then only the water moves. Home Assistant
+ * when the feed is stale, and none with Settings > Sparkles on Off: then only the water moves. Home Assistant
  * fills the same live view from the sensor readings (home_sparkle_view), so everything below draws it unchanged. */
 static inline unsigned home_live_points(const home_ui*s){return WAVESHARE_AI_PLUGIN_SPARKLES&&(s->page==HOME||s->page==SPARKLES)&&!s->session_off&&live_fresh(&s->live,s->live_now_us)?s->live.count:0;}
 static inline bool home_live_tile_visible(const home_ui*s){
@@ -571,11 +571,14 @@ static inline int set_signin_line(uint16_t*p,int y,const phone_view*v,bool ha){
  const char*what=ok?"ready":(v->st.state==PH_REFUSED?"not for this account":(ha?"sign in to use Sensor":"sign in to use Ask"));
  return set_status(p,y,ha?"Home Assistant":"Hermes",what,ok?HH_MUTED:HH_ERROR)+4;
 }
-/* The page title: left aligned, scale 2 when it fits left of the low power icon (low_power_ui.h, x 286), else scale 1.
- * (Settings no longer has page dots: the menu is the map, and every page has a Back.) */
+/* The page title: left aligned, scale 2 when it fits left of the low power icon (low_power_ui.h, x 286), else scale 1. Below
+ * the top menu a '<' stands before it (set_title_back, settings_render): a tap on the title strip goes back one level. */
+static bool set_title_back;
 static inline void set_title(uint16_t*p,const char*title){
- size_t n=strlen(title);int scale=(int)n*18<=SET_TITLE_W?2:1;
- set_draw(p,SET_TITLE_X,scale==2?SET_TITLE_Y:SET_TITLE_Y+8,title,n,scale,HH_TEXT,(int)n*9*scale>SET_TITLE_W);
+ int x=SET_TITLE_X,w=SET_TITLE_W;
+ if(set_title_back){set_draw(p,x,SET_TITLE_Y,"<",1,2,theme_c(TA_TEXT),false);x+=SET_LT_W;w-=SET_LT_W;}
+ size_t n=strlen(title);int scale=(int)n*18<=w?2:1;
+ set_draw(p,x,scale==2?SET_TITLE_Y:SET_TITLE_Y+8,title,n,scale,HH_TEXT,(int)n*9*scale>w);
 }
 static inline void set_ring(uint16_t*p,int y){home_rect(p,148,y,72,72,36,theme_c(TC_DOT));home_rect(p,166,y+18,36,36,18,PHONE_BG);}
 #include "power_ui.h"  /* power-off countdown overlay + the Battery hint line (needs the text helpers above) */
@@ -644,9 +647,15 @@ static inline bool home_qr_page(const home_ui*s){
  const phone_view*ph=s->page==SETTINGS?home_tab_phone_c(s,s->settings_tab):NULL;
  return ph&&home_settings_screen(s)==SS_QR&&phone_display(ph,s->live_now_us)==PH_PENDING&&ph->qr_ok;
 }
-#include "settings_menu_render.h"  /* the Settings menu: icons, rows, scroll bar */
+#include "settings_menu_render.h"  /* the Settings menus: icons, rows */
+static inline void settings_render_screen(const home_ui*s,uint16_t*p);
 static inline void settings_render(const home_ui*s,uint16_t*p){
  {uint16_t bg=PHONE_BG;for(int i=0;i<SPARKLES_PIXELS;i++)p[i]=bg;}
+ set_title_back=s->settings_tab!=SETTINGS_MENU&&home_settings_under(s,SET_TITLE_X,SET_TITLE_Y).action==SA_TITLE;
+ settings_render_screen(s,p);
+ set_title_back=false;
+}
+static inline void settings_render_screen(const home_ui*s,uint16_t*p){
  /* The open provider tab's own sign-in (Hermes or Home Assistant); unused on the core tabs. */
  const phone_view*ph=home_tab_phone_c(s,s->settings_tab);
  if(!ph)ph=&s->phone;
@@ -654,7 +663,7 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
  settings_screen m=home_settings_screen(s);
  settings_buttons b=home_settings_buttons(s,s->live_now_us);
  const char*hint[SETTINGS_MAX_BUTTONS]={0};
- if(s->settings_tab==SETTINGS_MENU){settings_menu_render(s,p,&b);return;}
+ if(home_settings_menu(s->settings_tab)){settings_menu_render(s,p,&b);return;}
  bool enrolled=s->pair.state>=PAIR_ENROLLED_UNPAIRED,offline=s->pair.live_http&&s->pair.live_http!=200;
  char wifi_name[40];
  const char*wifi=s->connected?(s->credentials.ssid[0]?set_ascii_name(s->credentials.ssid,wifi_name,sizeof wifi_name):"connected"):(s->saved?"connecting...":"not set up");
@@ -695,7 +704,8 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
   if(m==SS_NO_WIFI||m==SS_JOINING)shown=SETTINGS_WIFI;
   int bi=home_bot_of(s);
   if(home_bot_tab(shown))set_title(p,m==SS_PICK?(s->bot_pick==ASK_PICK_THINK?"Thinking":"Model"):(bi>=0&&bi<home_bots_rows(s)?s->bots.data.b[bi].name:"Bot"));
-  else set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":(shown==SETTINGS_BOTS?"Bots":home_provider_label(shown)))));
+  else set_title(p,shown==SETTINGS_WIFI?"Wi-Fi":(shown==SETTINGS_SOUND?"Sound":(shown==SETTINGS_DISPLAY?"Display":(shown==SETTINGS_BOTS?"Bots":
+   (shown==SETTINGS_SPARKLES?"Sparkles":home_provider_label(shown))))));
   switch(m){
    case SS_NO_WIFI:{
     int y=set_para(p,76,"No Wi-Fi yet",2,1,HH_TEXT)+12;
@@ -750,7 +760,10 @@ static inline void settings_render(const home_ui*s,uint16_t*p){
     if(s->settings_tab==SETTINGS_DISPLAY){
      set_para(p,SET_NOTE_Y,"Dark is easier at night and saves battery.",1,2,HH_MUTED);
     }else if(s->settings_tab==SETTINGS_SOUND){
-     set_para(p,SET_NOTE_Y,s->connected?"A soft click when a reply is done.":"A soft click when a reply is done. Sparkles need Wi-Fi.",1,2,HH_MUTED);
+     set_para(p,SET_NOTE_Y,"A soft click when a reply is done.",1,2,HH_MUTED);
+    }else if(s->settings_tab==SETTINGS_SPARKLES){
+     if(s->connected)set_para(p,SET_BOT_NOTE_Y,"What makes them move",1,1,HH_MUTED);
+     else{int y=set_para(p,76,"Needs Wi-Fi",2,1,HH_TEXT)+12;set_para(p,y,"Sparkles follow Hermes sessions or Home Assistant through your computer.",1,3,HH_MUTED);}
     }else if(s->settings_tab==SETTINGS_BOTS){
      int n=home_bots_rows(s);   /* this page exists while the list has not come: each bot has its own page after */
      if(!n){
@@ -1097,8 +1110,8 @@ static inline bool home_visual_equal(const home_ui*a,const home_ui*b){
  return b->page==a->page&&home_settings_screen(a)==home_settings_screen(b)&&a->settings_tab==b->settings_tab&&a->sound_off==b->sound_off&&home_sparkle_mode(a)==home_sparkle_mode(b)&&a->busy==b->busy&&
   a->saved==b->saved&&a->connected==b->connected&&!strcmp(a->credentials.ssid,b->credentials.ssid)&&
   a->hotspot_saved==b->hotspot_saved&&a->on_hotspot==b->on_hotspot&&!strcmp(a->hotspot_ssid,b->hotspot_ssid)&&!memcmp(a->status,b->status,sizeof a->status)&&
-  a->signin_shared==b->signin_shared&&a->menu_top==b->menu_top&&  /* one account row/tab instead of two; the menu's scroll position */
-  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((a->settings_tab!=SETTINGS_MENU&&a->settings_tab!=SETTINGS_BOTS&&!home_bot_tab(a->settings_tab))||bots_settings_equal(a,b))&&(a->settings_tab==SETTINGS_MENU?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menu's Battery row show the charge */
+  a->signin_shared==b->signin_shared&&home_settings_slide_x(a)==home_settings_slide_x(b)&&  /* one account row/page instead of two; the page under the finger */
+  pair_visual_equal(&a->pair,&b->pair)&&phone_visual_equal(a,b)&&((!home_settings_menu(a->settings_tab)&&a->settings_tab!=SETTINGS_BOTS&&!home_bot_tab(a->settings_tab))||bots_settings_equal(a,b))&&(home_settings_menu(a->settings_tab)?battery_row_equal(&a->battery,&b->battery):(a->settings_tab!=SETTINGS_BATTERY||battery_visual_equal(&a->battery,&b->battery)));  /* the Battery page and the menus' Battery / Device rows show the charge */
 }
 /* What a Home tile looks like now (home_icons.h): its kind, grey or in colour, the theme and the one paper of every
  * tile, the Sparkles style, and for the Ask tile Kotaro's step: the doze step while it loads (HI_DOZE_HZ), his life step
@@ -1333,9 +1346,48 @@ static inline bool home_outgoing_snapshot(home_ui*s,home_snapshot*snap,
  }
  return snap->valid;
 }
+/* ---- The Settings slide (home_ui.h home_settings_slide_*): two Settings screens side by side ----
+ * Each is drawn ONCE per slide into one of the two snapshot frames (free: the swipe Home and a slide never run at the same
+ * time; a new touch ends a slide), the open level in frame set_front; every frame then only copies rows. */
+static inline void home_settings_view_use(home_ui*s,settings_shown v){
+ s->settings_tab=(settings_page)v.tab;s->bot_pick=v.pick;
+ phone_view*ph=home_tab_phone(s,v.tab);
+ if(ph){ph->showing=v.flow==SET_FLOW_QR;ph->confirm_signout=v.flow==SET_FLOW_SIGNOUT;}
+}
+static inline int home_settings_still(home_ui*s,settings_shown v,uint16_t*p){
+ settings_shown now=home_settings_view_now(s);
+ phone_view keep_h,*ph=home_tab_phone(s,v.tab);if(ph)keep_h=*ph;
+ unsigned char kind=s->set_kind;s->set_kind=SET_SLIDE_NONE;
+ home_settings_view_use(s,v);
+ int ok=home_render_page(s,p,SPARKLES_PIXELS);
+ home_settings_view_use(s,now);if(ph)*ph=keep_h;s->set_kind=kind;
+ return ok;
+}
+static inline int home_settings_compose(home_ui*s,uint16_t*p,home_snapshot*snap){
+ const int x=home_settings_slide_x(s);
+ uint16_t*f[2]={snap->px,snap->home};
+ if(snap->page!=-2||snap->motion!=s->set_id||!snap->valid){   /* both pictures of this slide, once */
+  snap->page=-2;snap->motion=s->set_id;snap->home_valid=false;
+  snap->valid=home_settings_still(s,home_settings_view_now(s),f[s->set_front&1])&&home_settings_still(s,s->set_other,f[!(s->set_front&1)]);
+  if(!snap->valid)return home_render(s,p,SPARKLES_PIXELS);
+ }
+ const uint16_t*open=f[s->set_front&1],*other=f[!(s->set_front&1)];
+ const int ox=x>0?x-368:x+368,a=x>0?x:0,b=x>0?368:368+x;   /* the open picture covers columns a..b-1 */
+ for(int y=0;y<448;y++){
+  uint16_t*row=p+y*368;
+  memcpy(row+a,open+y*368+(a-x),(size_t)(b-a)*sizeof *p);
+  if(x>0)memcpy(row,other+y*368+(0-ox),(size_t)x*sizeof *p);
+  else memcpy(row+b,other+y*368+(b-ox),(size_t)(368-b)*sizeof *p);
+ }
+ theme_use(s->theme_mode,s->accent);
+ power_ui_draw(&s->power,p);
+ low_power_ui_draw(home_qr_page(s)?NULL:&s->battery,p);
+ return 1;
+}
 static inline int home_compose(home_ui*s,uint16_t*p,size_t pixels,home_snapshot*snap,const uint16_t*last,int last_page){
  int y=home_page_offset(s);bool blob=home_blob_shown(s);
  if(!p||pixels<SPARKLES_PIXELS)return 0;
+ if(home_settings_slide_x(s)&&snap&&snap->px&&snap->home)return home_settings_compose(s,p,snap);
  if(!y&&!blob)return home_render(s,p,pixels);
  if(blob){
   const uint16_t*outgoing=NULL,*home=NULL;

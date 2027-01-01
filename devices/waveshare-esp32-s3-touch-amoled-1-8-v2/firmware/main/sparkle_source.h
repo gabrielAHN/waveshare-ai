@@ -1,5 +1,5 @@
 #pragma once
-/* What drives the Sparkles (Settings > Sound, one row, tap to change): Hermes sessions (the default),
+/* What drives the Sparkles (Settings > Sparkles, one cell each, the current one marked): Hermes sessions (the default),
  * Home Assistant (the sensor readings) or Off. Pure C, host-tested (tests/host/sparkle_source_test.c).
  *
  * home_ui keeps session_off (Off) and session_src (zero-init = Hermes sessions), so a board that never

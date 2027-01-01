@@ -87,43 +87,48 @@ int main(void){
   assert(home_live_tile_visible(&u)==(bool)S);
  }
 
- /* 7. Settings swipes visit only enabled pages; Wi-Fi first, then Display (core), Sound, Battery (core),
-  *    Bots (Ask), then one tab per provider built (Hermes, Home Assistant). */
+ /* 7. The Settings menus reach only enabled pages, each once: Wi-Fi, Display (core), Sound (Ask), Battery (core) under Device;
+  *    Sparkles; Bots (Ask); one page per provider built (Hermes, Home Assistant). A sideways swipe goes back one level. */
  {
-  home_ui u=ready();u.page=SETTINGS;u.settings_tab=SETTINGS_WIFI;
-  int visited=1,expect=1+1+(A||S)+1+A+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT;
-  for(int k=0;k<6;k++){
-   settings_page before=u.settings_tab;
-   for(int j=0;j<=8;j++)home_sample(&u,t+=10000,true,300-24*j,200);
-   home_sample(&u,t+=10000,false,108,200);
-   assert(home_settings_tab_enabled(u.settings_tab));
-   if(u.settings_tab!=before)visited++;
-   assert(home_render(&u,p+1,SPARKLES_PIXELS));
+  home_ui u=ready();u.page=SETTINGS;u.settings_tab=SETTINGS_MENU;
+  int expect=1+1+A+1+A+S+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT,reached=0;
+  bool seen[SETTINGS_LEVELS]={0};
+  int stack[8]={SETTINGS_MENU},n=1;
+  while(n>0){
+   home_ui m=u;m.settings_tab=(settings_page)stack[--n];
+   settings_list l;home_menu_items(&m,&l);assert(l.n<=SET_MENU_MAX);
+   for(int i=0;i<l.n;i++){
+    const int pg=l.it[i].page;assert(!seen[pg]&&home_settings_tab_enabled(pg));seen[pg]=true;
+    if(home_settings_menu(pg)){assert(n<8);stack[n++]=pg;}else reached++;
+    home_ui v=m;assert(home_settings_open(&v,pg)&&(int)v.settings_tab==pg&&home_render(&v,p+1,SPARKLES_PIXELS));
+    for(int j=0;j<=8;j++)home_sample(&v,t+=10000,true,300-24*j,200);
+    home_sample(&v,t+=10000,false,108,200);
+    assert(v.settings_tab==m.settings_tab);   /* back one level, to the menu it came from */
+   }
   }
-  assert(visited==expect);
+  assert(reached==expect);
   /* A disabled tab is never kept (e.g. restored state). */
   u.settings_tab=SETTINGS_SOUND;home_sample(&u,t+=10000,false,0,0);assert(home_settings_tab_enabled(u.settings_tab));
   u.settings_tab=SETTINGS_HERMES;home_sample(&u,t+=10000,false,0,0);assert(home_settings_tab_enabled(u.settings_tab));
   assert(u.settings_tab==(WAVESHARE_AI_PROVIDER_HERMES?SETTINGS_HERMES:SETTINGS_WIFI));
   u.settings_tab=SETTINGS_HOME_ASSISTANT;home_sample(&u,t+=10000,false,0,0);assert(home_settings_tab_enabled(u.settings_tab));
   assert(u.settings_tab==(WAVESHARE_AI_PROVIDER_HOME_ASSISTANT?SETTINGS_HOME_ASSISTANT:SETTINGS_WIFI));
-  /* Sound page rows: completion sound (AI) and the Sparkles source (Sparkles) only. */
-  if(A||S){
+  /* The Sound page: the completion sound (AI) only; the Sparkles page (Sparkles): one cell per source -- Hermes sessions, Home
+   * Assistant (with its plugin), Off; without the Home Assistant plugin a stored Home Assistant choice runs as Hermes. */
+  if(A){
    u.settings_tab=SETTINGS_SOUND;settings_buttons b=home_settings_buttons(&u,0);
-   assert(home_settings_content_count(&b)==A+S);  /* the two switches; Back is the third target */
-   assert(home_settings_find(&b,SA_SOUND)>=0==(bool)A&&home_settings_find(&b,SA_SPARKLE)>=0==(bool)S);
-   assert(b.t[0].y==SET_ROW1_Y);
-   /* The Sparkles row steps Hermes sessions -> Home Assistant -> Off -> Hermes; without the Home Assistant plugin it
-    * is Hermes <-> Off, and a stored Home Assistant choice runs as Hermes. */
-   if(S){
-    home_ui c=u;c.session_off=false;c.session_src=SPARKLE_SRC_HERMES;
-    assert(home_sparkle_mode(&c)==SPARKLE_HERMES);
-    if(H){assert(home_settings_do(&c,SA_SPARKLE)&&home_sparkle_mode(&c)==SPARKLE_HA);}
-    assert(home_settings_do(&c,SA_SPARKLE)&&home_sparkle_mode(&c)==SPARKLE_OFF);
-    assert(home_settings_do(&c,SA_SPARKLE)&&home_sparkle_mode(&c)==SPARKLE_HERMES&&c.session_save);
-    home_ui f=u;f.session_off=false;f.session_src=SPARKLE_SRC_HA;assert(home_sparkle_mode(&f)==(H?SPARKLE_HA:SPARKLE_HERMES));
-    f.session_off=true;assert(home_sparkle_mode(&f)==SPARKLE_OFF);
-   }
+   assert(home_settings_content_count(&b)==1&&home_settings_find(&b,SA_SOUND)==0&&b.t[0].y==SET_ROW1_Y);
+  }
+  assert(home_settings_tab_enabled(SETTINGS_SPARKLES)==(bool)S&&home_settings_tab_enabled(SETTINGS_SOUND)==(bool)A);
+  if(S){
+   home_ui c=u;c.settings_tab=SETTINGS_SPARKLES;c.session_off=false;c.session_src=SPARKLE_SRC_HERMES;
+   settings_buttons b=home_settings_buttons(&c,0);
+   assert(home_settings_content_count(&b)==2+H&&home_sparkle_mode(&c)==SPARKLE_HERMES);
+   if(H){assert(home_settings_do(&c,SA_CELL0+1)&&home_sparkle_mode(&c)==SPARKLE_HA);}
+   assert(home_settings_do(&c,SA_CELL0+1+H)&&home_sparkle_mode(&c)==SPARKLE_OFF);
+   assert(home_settings_do(&c,SA_CELL0)&&home_sparkle_mode(&c)==SPARKLE_HERMES&&c.session_save);
+   home_ui f=u;f.session_off=false;f.session_src=SPARKLE_SRC_HA;assert(home_sparkle_mode(&f)==(H?SPARKLE_HA:SPARKLE_HERMES));
+   f.session_off=true;assert(home_sparkle_mode(&f)==SPARKLE_OFF);
   }
  }
  /* 8. A shared sign-in (flag 8, SPEC3 Contract S) folds the account tabs into one only when BOTH sign-ins
@@ -134,7 +139,7 @@ int main(void){
   home_ui u=ready();u.page=SETTINGS;u.phone_ha.st.flags|=PHONE_FLAG_SHARED;
   bool fold=A&&H;
   assert(home_signin_shared(&u)==fold&&home_settings_tab_reachable(&u,SETTINGS_HOME_ASSISTANT)==!fold);
-  assert(home_settings_tabs(&u)==1+1+(A||S)+1+A+WAVESHARE_AI_PROVIDER_HERMES+WAVESHARE_AI_PROVIDER_HOME_ASSISTANT-(fold?1:0));
+  assert(home_settings_tab_reachable(&u,SETTINGS_ACCOUNTS)==(WAVESHARE_AI_PROVIDER_HERMES&&!fold));   /* two sign-ins: the Accounts sub-menu */
   u.settings_tab=SETTINGS_HOME_ASSISTANT;home_sample(&u,t+=10000,false,0,0);
   assert(u.settings_tab==(fold?SETTINGS_HERMES:SETTINGS_HOME_ASSISTANT));
  }

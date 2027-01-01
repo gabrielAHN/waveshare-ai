@@ -542,22 +542,34 @@ static void storyboard(void) {
   wait_s(.8f);
   demo_go_home(); wait_s(.5f);
 
-  /* 5. Settings: the menu; a bot's own page (Thinking); Battery (charging); Display: Light -> Dark and a
-   * couple of accents; go Home in the new theme; Ask in it, and a pull down for a new chat. */
+  /* 5. Settings: the top menu; Device > Battery (charging), back by a sideways swipe; Ask > a bot's own page (Thinking), back
+   * by a tap on the title; Device > Display: Light -> Dark and a couple of accents; go Home in the new theme; Ask in it, and a
+   * pull down for a new chat. */
   section(CAP_SETTINGS);
   carousel(+1); wait_s(.4f);
   open_tile(SETTINGS); note("tap: Settings opens on its menu");
   need(ui.settings_tab == SETTINGS_MENU, "Settings opens on the menu");
   wait_s(1.0f);
+  press(SA_OPEN, SETTINGS_DEVICE, "the Device row"); need(ui.settings_tab == SETTINGS_DEVICE, "the row opens Device");
+  note("tap: Device"); wait_s(.8f);
   press(SA_OPEN, SETTINGS_BATTERY, "the Battery row"); need(ui.settings_tab == SETTINGS_BATTERY, "the row opens Battery");
   note("tap: Battery (charging)"); wait_s(1.8f);
-  press(SA_MENU, -1, "Back"); need(ui.settings_tab == SETTINGS_MENU, "back to the menu"); wait_s(.5f);
-  press(SA_OPEN, SETTINGS_BOT0, "Helper's row"); need(ui.settings_tab == SETTINGS_BOT0, "the row opens the bot's page");
+  swipe(120, 220, 300, 224, 220); note("swipe: back to Device"); wait_s(.6f);
+  need(ui.settings_tab == SETTINGS_DEVICE, "a swipe goes back one level");
+  swipe(120, 220, 300, 224, 220); wait_s(.5f); need(ui.settings_tab == SETTINGS_MENU, "and one more to the top menu");
+  const int ask = home_settings_tab_reachable(&ui, SETTINGS_ASK) ? SETTINGS_ASK : SETTINGS_BOT0;
+  press(SA_OPEN, ask, "the Ask row"); need((int)ui.settings_tab == ask, "the row opens Ask");
+  if (ask == SETTINGS_ASK) { note("tap: Ask, one row per bot"); wait_s(.8f); press(SA_OPEN, SETTINGS_BOT0, "Helper's row"); }
+  need(ui.settings_tab == SETTINGS_BOT0, "the row opens the bot's page");
   note("tap: Helper's own page"); wait_s(1.0f);
   press(SA_BOT_THINK, -1, "Thinking"); wait_s(.8f);
   press(SA_CELL0 + 2, -1, "High"); need(ui.helper.pref[0].think == 2, "Thinking: High"); note("tap: Thinking, High"); wait_s(1.2f);
-  press(SA_MENU, -1, "Back"); need(ui.settings_tab == SETTINGS_MENU, "back to the menu"); wait_s(.4f);
-  swipe(184, 180, 184, 380, 260); wait_s(.3f);
+  const int up = home_settings_parent(&ui, SETTINGS_BOT0);
+  touch_down(184, 30); advance(60); touch_up(); note("tap the title: back"); wait_s(.6f);
+  need((int)ui.settings_tab == up, "the title goes back one level");
+  if (up != SETTINGS_MENU) { swipe(300, 220, 120, 224, 220); wait_s(.3f); }
+  need(ui.settings_tab == SETTINGS_MENU, "back to the top menu"); wait_s(.4f);
+  press(SA_OPEN, SETTINGS_DEVICE, "the Device row"); wait_s(.4f);
   press(SA_OPEN, SETTINGS_DISPLAY, "the Display row"); need(ui.settings_tab == SETTINGS_DISPLAY, "the row opens Display");
   note("tap: Display"); wait_s(.7f);
   gif_in();

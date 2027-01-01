@@ -29,32 +29,28 @@ static inline bool home_page_enabled(int page){
   default:return false;
  }
 }
-/* Settings pages: Wi-Fi, Display (colour theme) and Battery are core; Sound holds the AI completion
- * sound and the Sparkles session toggle; each bot of the bridge's list has a page (show on Ask, Thinking, Model; until that list
- * has come, the Bots page waits for it); each provider built adds its own sign-in tab (Contract D: Hermes, Home Assistant). */
+/* Settings levels in this build (settings_ui.h): Device (Wi-Fi, Display, Battery, and Sound: the AI completion click, with
+ * Ask built); Sparkles (what drives them, with its tile built); Ask (one page per bot of the bridge's list: show on Ask, Thinking,
+ * Model; until that list has come, the Bots page waits for it); Accounts (each provider built has its own sign-in page, Contract
+ * D: Hermes, Home Assistant; a sub-menu only when both are built). */
 static inline bool home_settings_tab_enabled(int tab){
  switch(tab){
-  case SETTINGS_MENU:return true;
+  case SETTINGS_MENU:case SETTINGS_DEVICE:return true;
   case SETTINGS_WIFI:return true;
   case SETTINGS_DISPLAY:return true;
-  case SETTINGS_SOUND:return WAVESHARE_AI_PLUGIN_AI||WAVESHARE_AI_PLUGIN_SPARKLES;
+  case SETTINGS_SOUND:return WAVESHARE_AI_PLUGIN_AI;
   case SETTINGS_BATTERY:return true;
-  case SETTINGS_BOTS:case SETTINGS_BOT0:case SETTINGS_BOT1:case SETTINGS_BOT2:return WAVESHARE_AI_PLUGIN_AI;
+  case SETTINGS_SPARKLES:return WAVESHARE_AI_PLUGIN_SPARKLES;
+  case SETTINGS_ASK:case SETTINGS_BOTS:case SETTINGS_BOT0:case SETTINGS_BOT1:case SETTINGS_BOT2:return WAVESHARE_AI_PLUGIN_AI;
   case SETTINGS_HERMES:return WAVESHARE_AI_PROVIDER_HERMES;
   case SETTINGS_HOME_ASSISTANT:return WAVESHARE_AI_PROVIDER_HOME_ASSISTANT;
+  case SETTINGS_ACCOUNTS:return WAVESHARE_AI_PROVIDER_HERMES&&WAVESHARE_AI_PROVIDER_HOME_ASSISTANT;
   default:return false;
  }
 }
-/* Next enabled Settings page in direction dir (+1/-1); stays put at either end. */
-static inline settings_page home_settings_step(settings_page tab,int dir){
- for(int next=(int)tab+dir;next>=SETTINGS_WIFI&&next<SETTINGS_TABS;next+=dir)
-  if(home_settings_tab_enabled(next))return (settings_page)next;
- return tab;
-}
-/* Settings is horizontally swiped full-screen pages (Wi-Fi, Display, Sound, Battery, Bots, then one per provider:
- * Hermes, Home Assistant; one for both when they share a sign-in; Bots is one page per bot once the list is there), with no text entry: Wi-Fi arrives with the flash (.env -> tools/flash.sh -> USB), the
- * bridge is found by mDNS (or handed over USB, tools/pair_usb.py), and each provider's sign-in is a
- * phone QR. Every control is a LARGE full-width target (>= SET_BTN_MIN_H tall).
+/* Settings is a short top menu with a sub-menu per service (settings_ui.h, settings_menu.h), with no text entry: Wi-Fi
+ * arrives with the flash (.env -> tools/flash.sh -> USB), the bridge is found by mDNS (or handed over USB, tools/pair_usb.py),
+ * and each provider's sign-in is a phone QR. Every control is a LARGE full-width target (>= SET_BTN_MIN_H tall).
  *
  * Safe-area rule (tests/host/settings_ui_test.c checks every pixel, text box and target of every state):
  * nothing is drawn closer than SET_EDGE px to a panel edge, closer than SET_EDGE px to the rounded
@@ -70,6 +66,11 @@ typedef enum {HOME_NONE,HOME_SAVE,HOME_FORGET} home_action;
 typedef struct {int64_t t[HOME_TRACK];short x[HOME_TRACK],y[HOME_TRACK],v[HOME_TRACK];unsigned char n,head;} home_track;
 typedef struct {bool gesture,home,slide,pull,done,done_home;int offset,speed_milli,from,to,ms,wait_ms,drag_ms,anim_ms,done_ms;} home_motion_note;
 enum {HOME_MOTION_NONE,HOME_MOTION_DRAG,HOME_MOTION_BACK,HOME_MOTION_OUT,HOME_MOTION_OPEN};
+/* A Settings screen as the slide draws it (home_settings_slide_*): its level, its open picker (bot_pick) and its open sign-in
+ * flow (SET_FLOW_*: the QR, the sign-out question). */
+enum {SET_FLOW_NONE,SET_FLOW_QR,SET_FLOW_SIGNOUT};
+enum {SET_SLIDE_NONE,SET_SLIDE_DRAG,SET_SLIDE_GO};
+typedef struct {signed char tab;unsigned char pick,flow;} settings_shown;
 /* The centered circular Home-reveal aperture; w == h and n == 2 for every active frame. */
 #define HOME_BLOB_HAS_ALPHA 1
 typedef struct {float cx,cy,w,h,n,alpha;} home_blob;
@@ -114,13 +115,19 @@ typedef struct {
  /* iPhone Personal Hotspot fallback (wifi_choice.h): its name only, never its password. */
  bool hotspot_saved,on_hotspot;char hotspot_ssid[33];
  bool auto_scan,auto_qr;       /* once per Settings visit: search for the bridge / open the phone QR */
- settings_page settings_tab;   /* SETTINGS_MENU = the menu (settings_menu.h); reset to it whenever Settings is not on screen */
+ settings_page settings_tab;   /* the open level: SETTINGS_MENU = the top menu (settings_menu.h); reset to it whenever Settings is not on screen */
  bool settings_gesture_cancel;
- settings_target finger_on;    /* what the finger came down on (SA_NONE: nothing); a tap does that, or nothing */
- unsigned char menu_top,menu_base;  /* the menu's first visible item; menu_base = where the touch in progress began */
+ settings_target finger_on;    /* what the finger came down on (SA_NONE: nothing; SA_TITLE: the title strip); a tap does that, or nothing */
+ /* The Settings slide (home_settings_slide_*): set_kind DRAG = the page follows the finger, GO = it slides to rest. set_x = where the
+  * open level's picture is (0 = in place); the other picture (set_other) is beside it, left when set_x > 0, right when < 0. It
+  * belongs to set_tab: a level changed by anything else ends it. GO: from set_x0 at set_us over set_len ms (set_vt = start speed x
+  * length). set_id = new per slide (the renderer's key), set_front = which snapshot frame holds the open level. */
+ unsigned char set_kind,set_front;short set_x,set_x0;settings_page set_tab;settings_shown set_other;
+ settings_shown set_touch;   /* the Settings screen the finger came down on: a swipe goes back from that one only */
+ float set_len,set_vt;int64_t set_us;unsigned set_id;
  unsigned char bot_pick;       /* a bot's page: which picker is open (ask_controls.h ASK_PICK_*), 0 = the page itself; reset by every other screen */
  bool sound_off,sound_save;    /* completion click preference only; playback is owned elsewhere */
- /* What drives the Sparkles (Settings > Sound, sparkle_source.h): session_off = Off; else session_src
+ /* What drives the Sparkles (Settings > Sparkles, sparkle_source.h): session_off = Off; else session_src
   * (SPARKLE_SRC_HERMES / SPARKLE_SRC_HA). Zero-init = Hermes sessions (the product default).
   * session_save asks the low-priority Wi-Fi/NVS worker to persist; any change also clears the live
   * roster/level immediately. */
@@ -312,30 +319,24 @@ static inline int home_bots_rows(const home_ui*s){return bots_listed(&s->bots)?s
 static inline bool home_bot_tab(int tab){return tab>=SETTINGS_BOT0&&tab<=SETTINGS_BOT2;}
 /* The bridge's models for bot i of the list (NULL = none set up, or the list has not come): what the model picker offers. */
 static inline const ask_bot_models*home_bot_models(const home_ui*s,int i){return ask_models_for(&s->helper.models,bots_id(&s->bots,i));}
-/* Settings tabs: Wi-Fi, Display, Sound, Battery, then Bots (the wait) or each bot's page, then the provider tabs (Hermes, Home Assistant; each titled with
- * its sign-in label; ONE, the Hermes tab, when they share a sign-in) only when there is Wi-Fi to reach them. */
+/* The levels there are now: Bots (the wait) or each bot's page, and the Ask sub-menu with 2 or more bots; the provider pages (each
+ * titled with its sign-in label; ONE, the Hermes page, when they share a sign-in) and the Accounts sub-menu (two of them) only
+ * when there is Wi-Fi to reach them. */
 static inline bool home_settings_tab_reachable(const home_ui*s,int tab){
- if(home_bot_tab(tab))return home_settings_tab_enabled(tab)&&tab-SETTINGS_BOT0<home_bots_rows(s);
- if(tab==SETTINGS_BOTS)return home_settings_tab_enabled(tab)&&!home_bots_rows(s);
- return home_settings_tab_enabled(tab)&&(!home_provider_tab(tab)||s->connected)&&home_signin_tab(s,tab)==tab;
+ if(!home_settings_tab_enabled(tab))return false;
+ if(home_bot_tab(tab))return tab-SETTINGS_BOT0<home_bots_rows(s);
+ if(tab==SETTINGS_BOTS)return !home_bots_rows(s);
+ if(tab==SETTINGS_ASK)return home_bots_rows(s)>=2;
+ if(tab==SETTINGS_ACCOUNTS)return home_settings_tab_reachable(s,SETTINGS_HERMES)&&home_settings_tab_reachable(s,SETTINGS_HOME_ASSISTANT);
+ return (!home_provider_tab(tab)||s->connected)&&home_signin_tab(s,tab)==tab;
 }
-static inline int home_settings_tabs(const home_ui*s){
- int n=0;for(int k=0;k<SETTINGS_TABS;k++)if(home_settings_tab_reachable(s,k))n++;
- return n;
-}
-static inline int home_settings_next_tab(const home_ui*s,int dx){
- /* A sign-in QR / sign-out question keeps its page until Back (home_settings_tick pins it there). */
- const phone_view*v=home_tab_phone_c(s,s->settings_tab);
- if(v&&(v->showing||v->confirm_signout))return (int)s->settings_tab;
- if(home_bot_tab(s->settings_tab)&&s->bot_pick)return (int)s->settings_tab;   /* a picker keeps its page until Back or a choice */
- int dir=dx<0?1:-1;
- /* The menu comes before the first page: a swipe left from it opens the first page, a swipe right from the first page
-  * goes back to it. (The pages in a row are a shortcut: every one is also a menu row.) */
- int from=s->settings_tab==SETTINGS_MENU?SETTINGS_WIFI-1:(int)s->settings_tab;
- if(s->settings_tab==SETTINGS_MENU&&dir<0)return SETTINGS_MENU;
- for(int next=from+dir;next>=SETTINGS_WIFI&&next<SETTINGS_TABS;next+=dir)
-  if(home_settings_tab_reachable(s,next))return next;
- return dir<0&&s->settings_tab!=SETTINGS_MENU?SETTINGS_MENU:(int)s->settings_tab;
+/* The level a level's Back goes up to: a page's menu (a group that holds just one page has no sub-menu: that page's is the top
+ * menu), a sub-menu's the top menu. */
+static inline int home_settings_parent(const home_ui*s,int tab){
+ if(tab<=SETTINGS_BATTERY)return SETTINGS_DEVICE;
+ if(tab==SETTINGS_BOTS||home_bot_tab(tab))return home_settings_tab_reachable(s,SETTINGS_ASK)?SETTINGS_ASK:SETTINGS_MENU;
+ if(home_provider_tab(tab))return home_settings_tab_reachable(s,SETTINGS_ACCOUNTS)?SETTINGS_ACCOUNTS:SETTINGS_MENU;
+ return SETTINGS_MENU;
 }
 /* Nothing saved at all (no home Wi-Fi, no iPhone hotspot): Wi-Fi has to come with the next flash. */
 static inline bool home_wifi_unconfigured(const home_ui*s){return !s->saved&&!s->hotspot_saved;}
@@ -373,12 +374,13 @@ static inline bots_reason home_bots_signed(const home_ui*s,int64_t now){
 }
 /* The Settings page under the finger gave way to another one by itself: what the finger was doing there ends (the pull Home goes on). */
 static inline void home_touch_void(home_ui*s){if(s->down&&!s->edge)s->consumed=true;}
-/* A bot's Settings page in a new list: it goes with its bot (SETTINGS_MENU: the bot is not on that list). Other pages stay. */
+/* A bot's Settings page in a new list: it goes with its bot (SETTINGS_ASK: the bot is not on that list, so its group; with fewer
+ * than 2 bots left home_settings_tick takes that on to the top menu). Other levels stay. */
 static inline int home_bot_tab_in(const bots_data*d,const bots_data*was,int tab){
  const int i=tab-SETTINGS_BOT0;
  if(!home_bot_tab(tab)||i>=was->count)return tab;
  for(int k=0;k<d->count;k++)if(!strcmp(d->b[k].id,was->b[i].id))return SETTINGS_BOT0+k;
- return SETTINGS_MENU;
+ return SETTINGS_ASK;
 }
 /* A good answer to /v1/bots. When the list itself is another one, what is kept for each bot goes with it (helper_take_bots), and
  * so does its Settings page. Between commands only: a message that is being spoken or answered stays with the list it began
@@ -388,11 +390,11 @@ static inline bool home_bots_take(home_ui*s,const bots_data*d){
  for(int i=0;same&&i<d->count;i++)same=!strcmp(s->bots.data.b[i].id,d->b[i].id);
  if(!same&&!helper_can_switch(&s->helper)){s->bots.refresh=true;return false;}
  const int tab=home_bot_tab_in(d,&s->bots.data,s->settings_tab);
- if(s->finger_on.action==SA_OPEN)s->finger_on.page=(signed char)home_bot_tab_in(d,&s->bots.data,s->finger_on.page);   /* (no row opens the menu) */
+ if(s->finger_on.action==SA_OPEN)s->finger_on.page=(signed char)home_bot_tab_in(d,&s->bots.data,s->finger_on.page);   /* a gone bot's row: now none */
  s->bots.data=*d;
  if(same)return true;
  if(helper_take_bots(&s->helper,d))s->helper.pref_save=true;
- if(tab!=(int)s->settings_tab&&tab==SETTINGS_MENU)home_touch_void(s);
+ if(home_bot_tab(s->settings_tab)&&!home_bot_tab(tab))home_touch_void(s);
  s->settings_tab=(settings_page)tab;
  return true;
 }
@@ -452,9 +454,9 @@ static inline bool home_sparkle_wants_sensors(const home_ui*s){
 /* ---- Settings: screen model shared by the renderer, the touch handler and the tests ---- */
 static inline bool home_settings_page(const home_ui*s){return s->page==SETTINGS;}
 static inline settings_screen home_settings_screen(const home_ui*s){
- if(s->settings_tab==SETTINGS_MENU)return SS_MENU;
+ if(home_settings_menu(s->settings_tab))return SS_MENU;
  if(home_bot_tab(s->settings_tab))return s->bot_pick?SS_PICK:SS_BOT;
- if(s->settings_tab==SETTINGS_DISPLAY||s->settings_tab==SETTINGS_SOUND||s->settings_tab==SETTINGS_BATTERY||s->settings_tab==SETTINGS_BOTS)return SS_STATUS;
+ if(s->settings_tab==SETTINGS_DISPLAY||s->settings_tab==SETTINGS_SOUND||s->settings_tab==SETTINGS_BATTERY||s->settings_tab==SETTINGS_BOTS||s->settings_tab==SETTINGS_SPARKLES)return SS_STATUS;
  if(s->settings_tab==SETTINGS_WIFI){if(!s->connected)return s->saved?SS_JOINING:SS_NO_WIFI;return SS_STATUS;}
  if(!s->connected)return SS_STATUS;
  /* Pairing with the bridge shows on whichever provider tab is open while the board is not paired. */
@@ -477,8 +479,8 @@ static inline bool home_settings_loading(const home_ui*s){
 }
 /* Up to three large targets per screen, in reading order (WPC1 5/6 press the first/second). */
 static inline const char*settings_action_name(int a){
- static const char*n[]={"none","scan","pick0","pick1","cancel","retry","back","signin","signout_ask","signout_yes","signout_no","sound","sparkle","theme","accent","menu","open","bot0","bot1","bot2","think","model","up","cell0","cell1","cell2","cell3","cell4","cell5"};
- return a>=0&&a<=SA_CELL5?n[a]:"?";
+ static const char*n[]={"none","scan","pick0","pick1","cancel","retry","back","signin","signout_ask","signout_yes","signout_no","sound","?","theme","accent","menu","open","bot0","bot1","bot2","think","model","up","cell0","cell1","cell2","cell3","cell4","cell5","title"};
+ return a>=0&&a<=SA_TITLE?n[a]:"?";
 }
 static inline void settings_add(settings_buttons*b,int y,int h,int action,const char*label,const char*caption,bool primary){
  if(b->count>=SETTINGS_MAX_BUTTONS)return;
@@ -506,13 +508,12 @@ static inline void home_settings_add_back(settings_buttons*b){
 static inline int home_settings_content_count(const settings_buttons*b){
  int n=0;for(int k=0;k<b->count;k++)if(b->t[k].action!=SA_MENU)n++;return n;
 }
+/* A menu's rows: every one on screen (a menu has at most SET_MENU_MAX). */
 static inline void home_settings_menu_buttons(const home_ui*s,settings_buttons*b){
  settings_list l;home_menu_items(s,&l);
- int ys[SET_MENU_MAX],top=home_menu_top(s,&l);home_menu_fit(&l,top,ys);
  for(int i=0;i<l.n;i++){
   const settings_item*it=&l.it[i];
-  if(it->head||ys[i]<0||b->count>=SETTINGS_MAX_BUTTONS)continue;
-  settings_add(b,ys[i],SET_MENU_ROW_H,SA_OPEN,it->name,NULL,false);
+  settings_add(b,home_menu_row_y(i),SET_MENU_ROW_H,SA_OPEN,it->name,NULL,false);
   settings_target*t=&b->t[b->count-1];
   t->x=SET_MENU_X;t->w=SET_MENU_W;t->page=it->page;t->icon=it->icon;
   snprintf(t->value,sizeof t->value,"%s",it->value);
@@ -565,9 +566,32 @@ static inline bool home_bot_pick(home_ui*s,int c){
  s->bot_pick=ASK_PICK_NONE;
  return true;
 }
+/* The Sparkles page's choices, in order: Hermes sessions, Home Assistant (with its plugin built), Off. */
+static inline int home_sparkle_cells(void){return WAVESHARE_AI_PLUGIN_HOME_ASSISTANT?3:2;}
+static inline sparkle_mode home_sparkle_cell_mode(int c){return c==0?SPARKLE_HERMES:(c==home_sparkle_cells()-1?SPARKLE_OFF:SPARKLE_HA);}
+/* ---- The Settings slide (the rest is with the motion below): a level change shown as the pages sliding ----
+ * Only with the renderer's two snapshot frames (home_settings_slides, direct_main.c): without them the level just changes.
+ * The level always changes first (a tap, a release); the slide only shows it, and ends when the level changes by anything else. */
+static bool home_slide_frames;
+static unsigned home_slide_ids;   /* each slide's pictures have their own key, whichever home_ui it is */
+static inline void home_settings_slides(bool on){home_slide_frames=on;}
+static inline void home_settings_slide_end(home_ui*s){s->set_kind=SET_SLIDE_NONE;s->set_x=0;}
+/* The open screen as the slide draws it. */
+static inline settings_shown home_settings_view_now(const home_ui*s){
+ const phone_view*v=home_tab_phone_c(s,s->settings_tab);
+ settings_shown w={(signed char)s->settings_tab,s->bot_pick,(unsigned char)(v&&v->confirm_signout?SET_FLOW_SIGNOUT:(v&&v->showing?SET_FLOW_QR:SET_FLOW_NONE))};
+ return w;
+}
+/* The level just changed (from `was`): the new one slides in from x0 (368 = from the right, -368 = from the left), ease-out. */
+static inline void home_settings_slide_begin(home_ui*s,settings_shown was,int x0){
+ home_settings_slide_end(s);
+ if(!home_slide_frames||!home_settings_page(s))return;
+ s->set_kind=SET_SLIDE_GO;s->set_tab=s->settings_tab;s->set_other=was;s->set_id=++home_slide_ids;s->set_front=0;
+ s->set_x=s->set_x0=(short)x0;s->set_us=s->input.stamp_us;s->set_len=SETTINGS_SLIDE_MS;s->set_vt=-3.f*(float)x0;
+}
 static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now){
  settings_buttons b;memset(&b,0,sizeof b);
- if(s->settings_tab==SETTINGS_MENU){home_settings_menu_buttons(s,&b);return b;}
+ if(home_settings_menu(s->settings_tab)){home_settings_menu_buttons(s,&b);return b;}
  /* Wi-Fi and Battery are status only: the networks come with the flash (.env -> tools/flash.sh -> USB); each has its Back. */
  if(s->settings_tab==SETTINGS_WIFI||s->settings_tab==SETTINGS_BATTERY){home_settings_add_back(&b);return b;}
  switch(home_settings_screen(s)){
@@ -604,16 +628,16 @@ static inline settings_buttons home_settings_buttons(const home_ui*s,int64_t now
     settings_add(&b,SET_ROW2_Y,SET_ROW_H,SA_ACCENT,theme_accent_name(s->accent),SET_ACCENT_CAPTION,false);
     b.t[b.count-1].swatch=SET_SWATCH_ACCENT;
    }else if(s->settings_tab==SETTINGS_SOUND){
-#if WAVESHARE_AI_PLUGIN_AI
     settings_add(&b,SET_ROW1_Y,SET_ROW_H,SA_SOUND,s->sound_off?"Off":"On","Completion sound",false);
     b.t[b.count-1].toggle=true;b.t[b.count-1].on=!s->sound_off;
-#endif
-#if WAVESHARE_AI_PLUGIN_SPARKLES
-    /* Sparkles follow Hermes sessions (or Home Assistant) through the host: no choice without Wi-Fi. */
-    if(s->connected){
-     settings_add(&b,b.count?SET_ROW2_Y:SET_ROW1_Y,SET_ROW_H,SA_SPARKLE,sparkle_mode_label(home_sparkle_mode(s)),SET_SPARKLE_CAPTION,false);
+   }else if(s->settings_tab==SETTINGS_SPARKLES){
+    /* What drives them, as the picker's cells with the current one marked. They follow Hermes sessions (or Home Assistant)
+     * through the host: no choice without Wi-Fi. */
+    if(s->connected)for(int c=0;c<home_sparkle_cells();c++){
+     ask_rect r=ask_rect_cell(c);
+     settings_add(&b,r.y,r.h,SA_CELL0+c,sparkle_mode_label(home_sparkle_cell_mode(c)),NULL,false);
+     b.t[b.count-1].x=r.x;b.t[b.count-1].w=r.w;b.t[b.count-1].on=home_sparkle_cell_mode(c)==home_sparkle_mode(s);
     }
-#endif
    }else if(home_provider_tab(s->settings_tab)){
     /* Each provider's own phone sign-in (the phone scans its QR); none when its provider is not set up
      * on the bridge, or when none of its tiles needs one. Signed in: the account card above, then a real
@@ -669,15 +693,14 @@ static inline bool home_settings_do(home_ui*s,int action){
   case SA_PICK0:case SA_PICK1:return pair_request_enroll(&s->pair,action-SA_PICK0);
   case SA_CANCEL:s->pair.want_cancel=true;return true;
   case SA_RETRY:case SA_SIGNIN:if(!v)return false;home_phone_start(s,s->settings_tab);return true;
-  case SA_BACK:if(!v)return false;v->showing=false;s->auto_qr=true;return true;  /* stays closed for this visit */
+  case SA_BACK:{if(!v)return false;settings_shown was=home_settings_view_now(s);v->showing=false;s->auto_qr=true;home_settings_slide_begin(s,was,-368);return true;}  /* stays closed for this visit */
   case SA_SIGNOUT_ASK:if(!v)return false;v->confirm_signout=true;return true;
   case SA_SIGNOUT_YES:if(!v)return false;v->want_forget=true;v->confirm_signout=false;
    /* shared: the bridge signs out both providers; re-poll the other one at once too */
    if(home_signin_shared(s)){phone_view*o=home_tab_phone(s,home_provider_other(s->settings_tab));if(o)o->refresh=true;}
    return true;
-  case SA_SIGNOUT_NO:if(!v)return false;v->confirm_signout=false;return true;
+  case SA_SIGNOUT_NO:{if(!v)return false;settings_shown was=home_settings_view_now(s);v->confirm_signout=false;home_settings_slide_begin(s,was,-368);return true;}
   case SA_SOUND:s->sound_off=!s->sound_off;s->sound_save=true;return true;
-  case SA_SPARKLE:return home_set_sparkle(s,sparkle_mode_next(home_sparkle_mode(s),WAVESHARE_AI_PLUGIN_HOME_ASSISTANT));
   case SA_THEME:s->theme_mode=s->theme_mode==THEME_DARK?THEME_LIGHT:THEME_DARK;s->accent=(uint8_t)theme_accent_clamp(s->accent);s->theme_save=true;return true;
   case SA_ACCENT:s->accent=(uint8_t)((theme_accent_clamp(s->accent)+1)%THEME_ACCENTS);s->theme_mode=(uint8_t)theme_mode_clamp(s->theme_mode);s->theme_save=true;return true;
   case SA_BOT0:case SA_BOT1:case SA_BOT2:{
@@ -689,28 +712,42 @@ static inline bool home_settings_do(home_ui*s,int action){
    const ask_bot_models*m=home_bot_tab(s->settings_tab)?home_bot_models(s,home_bot_of(s)):NULL;
    if(!m||m->n<=0)return false;
    s->bot_pick=ASK_PICK_MODEL;return true;}
-  case SA_UP:s->bot_pick=ASK_PICK_NONE;return true;   /* Back from a picker: one step up */
-  case SA_CELL0:case SA_CELL1:case SA_CELL2:case SA_CELL3:case SA_CELL4:case SA_CELL5:return home_bot_pick(s,action-SA_CELL0);
-  case SA_MENU:s->settings_tab=SETTINGS_MENU;return true;   /* Back: to the menu (a QR or sign-out question closes through its own Back first) */
+  case SA_UP:{settings_shown was=home_settings_view_now(s);s->bot_pick=ASK_PICK_NONE;home_settings_slide_begin(s,was,-368);return true;}   /* Back from a picker: one step up */
+  case SA_CELL0:case SA_CELL1:case SA_CELL2:case SA_CELL3:case SA_CELL4:case SA_CELL5:
+   if(s->settings_tab==SETTINGS_SPARKLES){   /* the choice is made at once; the page stays */
+    int c=action-SA_CELL0;
+    if(!s->connected||c>=home_sparkle_cells())return false;
+    home_set_sparkle(s,home_sparkle_cell_mode(c));return true;
+   }
+   return home_bot_pick(s,action-SA_CELL0);
+  case SA_MENU:{   /* Back: up to the page's menu (a QR or sign-out question closes through its own Back first) */
+   settings_shown was=home_settings_view_now(s);
+   s->settings_tab=(settings_page)home_settings_parent(s,s->settings_tab);
+   home_settings_slide_begin(s,was,-368);return true;}
   default:return false;
  }
 }
-/* A page was just opened (a menu row, a swipe). The bridge's bot list may have changed since Ask was open, and a bot's page
+/* A page was just opened (a menu row, a Back). The bridge's bot list may have changed since Ask was open, and a bot's page
  * shows its models: both are asked again (each poll rate limits itself; the bots poll and the models poll do not share a flag). */
 static inline void home_settings_arrive(home_ui*s){
  s->bot_pick=ASK_PICK_NONE;
  if(s->settings_tab==SETTINGS_BOTS||home_bot_tab(s->settings_tab))s->bots.refresh=true;
  if(home_bot_tab(s->settings_tab))s->helper.mpoll.refresh=true;
 }
-/* A menu row opens its page. A provider page only with Wi-Fi up (home_settings_tab_reachable); a refused row does nothing. */
+/* A menu row opens its sub-menu or page, which slides in from the right. A provider page only with Wi-Fi up
+ * (home_settings_tab_reachable); a refused row does nothing. */
 static inline bool home_settings_open(home_ui*s,int page){
- if(page<SETTINGS_WIFI||page>=SETTINGS_TABS||!home_settings_tab_reachable(s,page))return false;
+ if(page<SETTINGS_WIFI||page>=SETTINGS_LEVELS||!home_settings_tab_reachable(s,page))return false;
+ settings_shown was=home_settings_view_now(s);
  s->settings_tab=(settings_page)page;
  home_settings_arrive(s);
+ home_settings_slide_begin(s,was,368);
  return true;
 }
-/* A target's action, with the page a menu row carries. */
+static inline bool home_settings_back(home_ui*s);
+/* A target's action, with the page a menu row carries; the title strip is the screen's Back. */
 static inline bool home_settings_do_target(home_ui*s,const settings_target*t){
+ if(t->action==SA_TITLE)return home_settings_back(s);
  return t->action==SA_OPEN?home_settings_open(s,t->page):home_settings_do(s,t->action);
 }
 /* Press target k (0-based) of the current Settings screen: the WPC1 USB test hook (5 = first, 6 = second). */
@@ -719,12 +756,24 @@ static inline bool home_settings_press(home_ui*s,int k){
  if(k<0||k>=b.count)return false;
  return home_settings_do_target(s,&b.t[k]);
 }
-/* The page's Back, whatever it is called here (the QR's Back, Keep signed in, Cancel, Back up from a picker, or Back to the menu): WPC1 8. */
-static inline bool home_settings_back(home_ui*s){
- settings_buttons b=home_settings_buttons(s,s->live_now_us?s->live_now_us:s->input.stamp_us);
+/* A screen's Back, whatever it is called there (the QR's Back, Keep signed in, Cancel, Back up from a picker, or Back up to the
+ * menu): its index in b, or -1. */
+static inline int home_settings_back_at(const settings_buttons*b){
  static const int order[]={SA_BACK,SA_SIGNOUT_NO,SA_CANCEL,SA_UP,SA_MENU};
- for(unsigned o=0;o<sizeof order/sizeof order[0];o++){int k=home_settings_find(&b,order[o]);if(k>=0)return home_settings_do_target(s,&b.t[k]);}
- return false;
+ for(unsigned o=0;o<sizeof order/sizeof order[0];o++){int k=home_settings_find(b,order[o]);if(k>=0)return k;}
+ return -1;
+}
+/* Back, one level (WPC1 9, the title strip, a sideways swipe): the screen's Back button; a sub-menu (no room for one) goes up to
+ * the top menu; the top menu has none. */
+static inline bool home_settings_back(home_ui*s){
+ if(s->settings_tab==SETTINGS_MENU)return false;
+ if(home_settings_menu(s->settings_tab)){
+  settings_shown was=home_settings_view_now(s);
+  s->settings_tab=SETTINGS_MENU;home_settings_slide_begin(s,was,-368);return true;
+ }
+ settings_buttons b=home_settings_buttons(s,s->live_now_us?s->live_now_us:s->input.stamp_us);
+ int k=home_settings_back_at(&b);
+ return k>=0&&home_settings_do(s,b.t[k].action);
 }
 /* The provider whose QR opens by itself on a Settings visit: the first (tab order) whose status says
  * the board must sign in and is not signed in (not after a refusal: that account is known and not
@@ -743,11 +792,13 @@ static inline int home_settings_auto_qr(const home_ui*s,bool*known){
 /* Every 10 ms sample: the Settings screen, and on
  * each visit search for the bridge once / open a phone QR once when the bridge requires it. */
 static inline void home_settings_tick(home_ui*s){
- if(!home_settings_page(s)){s->auto_scan=s->auto_qr=false;s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;s->menu_top=0;s->bot_pick=ASK_PICK_NONE;return;}  /* the next visit (a tile, WLV1 page 2) starts on the menu */
+ if(!home_settings_page(s)){s->auto_scan=s->auto_qr=false;s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;home_settings_slide_end(s);s->bot_pick=ASK_PICK_NONE;return;}  /* the next visit (a tile, WLV1 page 2) starts on the menu */
  if(!home_settings_tab_enabled(s->settings_tab))s->settings_tab=SETTINGS_WIFI;
- /* The bridge's list decides which bot pages exist: when it has come, the waiting Bots page gives way to the menu (now with the bots), and
-  * a bot's page whose bot is gone does too. A picker closes with its page, and with its choices when the bridge no longer lists models. */
- if((s->settings_tab==SETTINGS_BOTS||home_bot_tab(s->settings_tab))&&!home_settings_tab_reachable(s,s->settings_tab))s->settings_tab=SETTINGS_MENU;
+ /* The bridge's list decides which bot pages exist: when it has come, the waiting Bots page gives way to its menu (now with the bots), and
+  * a bot's page whose bot is gone does too; the Ask sub-menu with fewer than 2 bots to the top menu. A picker closes with its page, and
+  * with its choices when the bridge no longer lists models. */
+ if((s->settings_tab==SETTINGS_BOTS||home_bot_tab(s->settings_tab))&&!home_settings_tab_reachable(s,s->settings_tab))s->settings_tab=(settings_page)home_settings_parent(s,s->settings_tab);
+ if(s->settings_tab==SETTINGS_ASK&&!home_settings_tab_reachable(s,SETTINGS_ASK))s->settings_tab=SETTINGS_MENU;
  if(!home_bot_tab(s->settings_tab))s->bot_pick=ASK_PICK_NONE;
  else if(s->bot_pick==ASK_PICK_MODEL){const ask_bot_models*m=home_bot_models(s,home_bot_of(s));if(!m||m->n<=0)s->bot_pick=ASK_PICK_NONE;}
  if(!s->connected){
@@ -756,7 +807,8 @@ static inline void home_settings_tick(home_ui*s){
   if(s->settings_tab!=SETTINGS_MENU&&!home_settings_tab_reachable(s,s->settings_tab))s->settings_tab=SETTINGS_WIFI;
   return;
  }
- home_signin_fold(s);  /* shared sign-in: the one account tab */
+ home_signin_fold(s);  /* shared sign-in: the one account page */
+ if(s->settings_tab==SETTINGS_ACCOUNTS&&!home_settings_tab_reachable(s,SETTINGS_ACCOUNTS))s->settings_tab=SETTINGS_MENU;   /* one sign-in: no sub-menu */
  /* An open QR / sign-out question keeps (or brings back) its own provider's tab. */
  {const phone_view*o=home_tab_phone_c(s,s->settings_tab);
   if(!o||!(o->showing||o->confirm_signout))
@@ -773,7 +825,7 @@ static inline void home_settings_tick(home_ui*s){
  }
  /* The menu does not jump anywhere by itself: the sign-in QR opens when the user opens the account's page (or a tile's
   * fix, WPC1 4) with the sign-in still missing. */
- if(s->settings_tab==SETTINGS_MENU)return;
+ if(home_settings_menu(s->settings_tab))return;
  if(!s->auto_qr){
   bool known;int k=home_settings_auto_qr(s,&known);
   if(k>=0){s->settings_tab=(settings_page)k;home_phone_start(s,k);}
@@ -827,8 +879,8 @@ static inline void home_open_signin(home_ui*s){
  * (it comes with the flash); nothing starts on the board. */
 static inline void home_open_settings(home_ui*s){
  s->page=SETTINGS;
- s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;  /* the menu first; the Wi-Fi page when nothing was ever set up */
- s->menu_top=0;
+ s->settings_tab=home_wifi_unconfigured(s)?SETTINGS_WIFI:SETTINGS_MENU;  /* the top menu first; the Wi-Fi page when nothing was ever set up */
+ home_settings_slide_end(s);
 }
 /* ---- Motion (SPEC2 Contract M): the swipe back to Home, page slides and the carousel ----
  * Every position is a function of the time since its slide started, never a per-sample step: a slow
@@ -963,6 +1015,93 @@ static inline void home_carousel_release(home_ui*s,int64_t now,bool flick){
  s->home_slide_tile=s->tile;s->drag_offset+=(to-s->tile)*368;s->tile=to;
  home_settle_start(s,now,home_track_speed(&s->track,2));
 }
+/* ---- The Settings slide, moving (home_settings_slide_begin is with the Settings actions above) ----
+ * A sideways drag on a level below the top menu: from SETTINGS_FOLLOW_PX on the page follows the finger 1:1, the screen its Back
+ * shows beside it on the side it comes from. Let go, it goes back one level (home_settings_swipe) or slides back into place;
+ * either way at the finger's speed, in SETTINGS_SLIDE_MS at most. home_compose draws each of the two pictures once. */
+/* Where the open level's picture is now (0 = at rest, or no slide). */
+static inline int home_settings_slide_x(const home_ui*s){
+ return s->set_kind!=SET_SLIDE_NONE&&!s->edge&&home_settings_page(s)&&s->set_tab==s->settings_tab?s->set_x:0;
+}
+static inline bool home_settings_slide_moving(const home_ui*s){return s->set_kind==SET_SLIDE_GO&&home_settings_slide_x(s)!=0;}
+/* The screen the open screen's Back shows, when it can be drawn beside it: a page's menu, a picker's bot page, a QR's or a
+ * sign-out question's account page. False: no Back, or one that is not a level (Cancel of the pairing code). */
+static inline bool home_settings_back_view(const home_ui*s,settings_shown*to){
+ if(s->settings_tab==SETTINGS_MENU)return false;
+ settings_shown w={(signed char)SETTINGS_MENU,ASK_PICK_NONE,SET_FLOW_NONE};
+ if(!home_settings_menu(s->settings_tab)){
+  settings_buttons b=home_settings_buttons(s,s->input.stamp_us);
+  int k=home_settings_back_at(&b);
+  if(k<0||b.t[k].action==SA_CANCEL)return false;
+  w.tab=(signed char)(b.t[k].action==SA_MENU?home_settings_parent(s,s->settings_tab):s->settings_tab);
+ }
+ *to=w;return true;
+}
+/* From d px to rest, cubic ease-out: in SETTINGS_SLIDE_MS, or sooner when the finger (v px/ms toward rest) is quicker. */
+static inline void home_settings_slide_release(home_ui*s,int64_t now,int d,float v){
+ if(!d){home_settings_slide_end(s);return;}
+ const float ad=d<0?-(float)d:(float)d,toward=v*(float)d<0?(v<0?-v:v):0.f;
+ float ms=SETTINGS_SLIDE_MS;
+ if(toward>0&&3*ad<toward*ms)ms=3*ad/toward;
+ if(ms<16)ms=16;
+ s->set_kind=SET_SLIDE_GO;s->set_x=s->set_x0=(short)d;s->set_us=now;s->set_len=ms;s->set_vt=-3.f*(float)d;
+}
+static inline void home_settings_slide_tick(home_ui*s,int64_t now){
+ if(s->set_kind==SET_SLIDE_NONE)return;
+ if(!home_settings_page(s)||s->set_tab!=s->settings_tab){home_settings_slide_end(s);return;}   /* the level changed by itself */
+ if(s->set_kind!=SET_SLIDE_GO)return;
+ float u=s->set_len>0?(float)(now-s->set_us)/(s->set_len*1000.f):1.f;
+ if(u<0)u=0;
+ if(u>=1){home_settings_slide_end(s);return;}
+ s->set_x=(short)home_round(home_settle_at((float)s->set_x0,s->set_vt,u));
+ if(!s->set_x)home_settings_slide_end(s);
+}
+/* The screen the finger came down on is still the one open (the level, a picker, a QR or sign-out question). */
+static inline bool home_settings_touch_here(const home_ui*s){
+ settings_shown v=home_settings_view_now(s);
+ return v.tab==s->set_touch.tab&&v.pick==s->set_touch.pick&&v.flow==s->set_touch.flow;
+}
+/* A finger on the Settings page moved (dx, dy) from where it came down. */
+static inline void home_settings_drag(home_ui*s,int dx,int dy){
+ if(s->max_move>SETTINGS_CANCEL_PX)s->settings_gesture_cancel=true;   /* no tap any more */
+ if(s->set_kind!=SET_SLIDE_DRAG){
+  if(!home_settings_touch_here(s))return;
+  if(!home_slide_frames||abs(dx)<=SETTINGS_FOLLOW_PX||abs(dx)<=abs(dy))return;
+  settings_shown to;
+  if(!home_settings_back_view(s,&to))return;
+  s->set_kind=SET_SLIDE_DRAG;s->set_tab=s->settings_tab;s->set_other=to;s->set_id=++home_slide_ids;s->set_front=0;
+ }
+ int x=dx<0?dx+SETTINGS_FOLLOW_PX:dx-SETTINGS_FOLLOW_PX;
+ s->set_x=(short)(x<-368?-368:(x>368?368:x));
+}
+/* Let go after a drag: far enough sideways (or a flick) goes back one level, as the screen's Back does. The page the finger held
+ * goes on from where it is and its parent (already drawn) comes the rest of the way; else it slides back. */
+static inline void home_settings_swipe(home_ui*s,int64_t now,int dx,int dy){
+ if(!home_settings_touch_here(s)){home_settings_slide_end(s);return;}   /* the screen changed under the finger: it is not this one's */
+ const float v=home_track_speed(&s->track,0),av=v<0?-v:v;
+ const bool go=abs(dx)>abs(dy)&&(abs(dx)>=SETTINGS_SWIPE_PX||(abs(dx)>=SETTINGS_FLICK_PX&&av>=SETTINGS_FLICK_SPEED&&v*(float)dx>0));
+ const bool held=s->set_kind==SET_SLIDE_DRAG&&home_settings_slide_x(s)!=0;
+ const int x=s->set_x;const unsigned id=s->set_id;
+ if(go&&home_settings_back(s)){
+  if(held&&s->set_kind==SET_SLIDE_GO){   /* the pictures of the drag: the parent, in the second frame, is the open level now */
+   s->set_id=id;s->set_front=1;
+   home_settings_slide_release(s,now,x<0?x+368:x-368,v);
+  }
+ }else if(held)home_settings_slide_release(s,now,x,v);
+}
+/* Every sample, last: a new touch ends a slide on the final layout; below the top menu the title strip takes a touch that
+ * starts outside the safe area (it is a tap target); a drag the page lost (broken off, its level changed, the swipe Home took
+ * the finger) lets go of the page. */
+static inline void home_settings_slide_sample(home_ui*s,bool down_edge,bool down){
+ if(down_edge){
+  if(s->set_kind==SET_SLIDE_GO)home_settings_slide_end(s);
+  s->set_touch=home_settings_view_now(s);
+  if(s->finger_on.action==SA_TITLE&&!s->edge)s->consumed=false;
+ }
+ if(s->set_kind!=SET_SLIDE_DRAG)return;
+ if(s->edge||s->consumed||!home_settings_page(s)||!home_settings_touch_here(s))home_settings_slide_end(s);
+ else if(!down)home_settings_slide_release(s,s->input.stamp_us,s->set_x,0);   /* let go without a swipe decision */
+}
 /* The page layer: start a slide of `kind` from page_y, `ms` long, vt = start speed x ms (px). */
 static inline void home_slide_begin(home_ui*s,int kind,int64_t now,float ms,float vt){
  s->slide_kind=(unsigned char)kind;s->slide_us=now;s->slide_y0=s->page_y;s->slide_len=ms;s->slide_vt=vt;
@@ -1041,6 +1180,7 @@ static inline void home_pull_end(home_ui*s,int64_t now){
  s->slide_kind=HOME_MOTION_NONE;s->page_y=0;
 }
 static inline void home_slide_tick(home_ui*s,int64_t now){
+ home_settings_slide_tick(s,now);
  int k=s->slide_kind;
  if(k==HOME_MOTION_NONE)return;
  if(!home_slide_valid(s)){s->slide_kind=HOME_MOTION_NONE;s->page_y=0;return;}
@@ -1057,6 +1197,7 @@ static inline void home_slide_tick(home_ui*s,int64_t now){
 }
 /* Something moves (repaint every frame); a finger holding the page still is not motion. */
 static inline bool home_motion_moving(const home_ui*s){
+ if(home_settings_slide_moving(s))return true;
  return (s->page==HOME&&(s->home_slide_from||s->land_us))||(home_slide_valid(s)&&s->slide_kind!=HOME_MOTION_DRAG);
 }
 /* How far up a finger must go to be the swipe (448: it never is). What the page has really begun with it stays there: a
@@ -1125,11 +1266,16 @@ static inline void home_pull_release(home_ui*s,int64_t now){
  home_slide_begin(s,HOME_MOTION_BACK,now,ms,0);
  s->note.anim_ms=(int)ms;
 }
-/* What is at this point of the Settings page (SA_NONE: nothing). */
+/* What is at this point of the Settings page (SA_NONE: nothing): a target, or below the top menu the title strip (SA_TITLE), which
+ * is the screen's Back. */
 static inline settings_target home_settings_under(const home_ui*s,int x,int y){
  settings_target none={0};
  if(!home_settings_page(s))return none;
  const settings_buttons b=home_settings_buttons(s,s->input.stamp_us);
+ if(y<SET_STRIP_H&&s->settings_tab!=SETTINGS_MENU&&(home_settings_menu(s->settings_tab)||home_settings_back_at(&b)>=0)){
+  none.action=SA_TITLE;none.w=368;none.h=SET_STRIP_H;none.page=s->settings_tab;   /* the Back of this screen, not of the next one */
+  snprintf(none.label,sizeof none.label,"%s",settings_screen_name(home_settings_screen(s)));return none;
+ }
  const int hit=home_settings_hit(&b,x,y);
  return hit<0?none:b.t[hit];
 }
@@ -1138,7 +1284,7 @@ static inline settings_target home_settings_under(const home_ui*s,int x,int y){
  * the switch of a bot's page is that bot's, wherever it is in the list now. */
 static inline bool home_settings_same(const settings_target*a,const settings_target*b){
  if(a->action>=SA_BOT0&&a->action<=SA_BOT2)return b->action>=SA_BOT0&&b->action<=SA_BOT2;
- const bool named=a->action==SA_PICK0||a->action==SA_PICK1||(a->action>=SA_CELL0&&a->action<=SA_CELL5);
+ const bool named=a->action==SA_PICK0||a->action==SA_PICK1||(a->action>=SA_CELL0&&a->action<=SA_CELL5)||a->action==SA_TITLE;
  return a->action==b->action&&a->page==b->page&&(!named||!strcmp(a->label,b->label));
 }
 static inline void home_tap(home_ui*s,int x,int y){
@@ -1183,7 +1329,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   s->edge=false;s->pull_page=s->page;s->pull_wait=s->page!=HOME&&y>=HOME_PULL_ZONE_Y;
   /* Home still settling: the finger catches the strip where it is (a drag, never a tap). */
   if(s->page==HOME&&s->home_slide_from){s->caught=true;s->home_slide_from=0;s->drag_base=home_round(home_unrubber(s->tile,s->drag_offset));}
-  s->consumed=home_settings_page(s)&&!set_safe_px(x,y);s->settings_gesture_cancel=false;s->menu_base=s->menu_top;
+  s->consumed=home_settings_page(s)&&!set_safe_px(x,y);s->settings_gesture_cancel=false;
   s->finger_on=home_settings_under(s,x,y);
  }
  if(s->pull_wait)home_pull_watch(s,now,down,x,y);
@@ -1202,8 +1348,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   /* Home: the strip follows the finger 1:1, with rubber-band resistance past the first/last tile. */
   if(s->page==HOME&&!s->consumed)s->drag_offset=home_rubber(s->tile,(float)(s->drag_base+dx));
   if(s->edge&&!s->consumed&&s->slide_kind==HOME_MOTION_DRAG&&s->page==s->slide_page)home_blob_follow(s,since,-dy);
-  if(home_settings_page(s)&&page_touch&&abs(dx)>SETTINGS_CANCEL_PX)s->settings_gesture_cancel=true;
-  if(home_settings_page(s)&&page_touch&&s->settings_tab==SETTINGS_MENU)home_menu_drag(s,s->menu_base,dx,dy);  /* the menu list scrolls, a row at a time */
+  if(home_settings_page(s)&&page_touch)home_settings_drag(s,dx,dy);   /* a sideways drag: the page follows the finger */
   home_track_add(&s->track,now,x,y,s->page==HOME?s->drag_offset:s->page_y);
  }
  direct_sample(&s->input,now,down&&s->page==SPARKLES&&page_touch,(unsigned)x,(unsigned)y);
@@ -1218,17 +1363,13 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   }
   else if(s->page==SPARKLES&&abs(dx)>=SPARKLE_FLICK_PX&&abs(dx)>abs(dy)*2&&now-s->start_us<=SPARKLE_FLICK_US)
    home_sparkle_swipe(s,dx);
-  else if(home_settings_page(s)&&s->settings_gesture_cancel){
-   if(abs(dx)>=SETTINGS_SWIPE_PX&&abs(dx)>abs(dy)*2){
-    settings_page was=s->settings_tab;
-    s->settings_tab=(settings_page)home_settings_next_tab(s,dx);
-    if(s->settings_tab!=was)home_settings_arrive(s);
-   }
-  }else if(tap)home_tap(s,s->start_x,s->start_y);
+  else if(home_settings_page(s)&&s->settings_gesture_cancel)home_settings_swipe(s,now,dx,dy);   /* sideways: back one level */
+  else if(tap)home_tap(s,s->start_x,s->start_y);
  }else if(up_edge&&s->page==HOME&&!s->home_slide_from&&s->drag_offset)home_carousel_release(s,now,false);  /* broken off: nearest tile */
  /* A tile opened from Home: its page slides up over Home. */
  if(entry==HOME&&s->page!=HOME){s->page_y=448;s->slide_page=s->page;s->motion_id++;home_slide_begin(s,HOME_MOTION_OPEN,now,HOME_OPEN_MS,-3.f*448);}
  if(s->page!=HOME){s->drag_offset=0;s->home_slide_from=0;}
+ home_settings_slide_sample(s,down_edge,down);
  home_pop_tick(s,now,since,down);
  home_sparkle_entry(s);  /* opened in this sample (its tile): Deep before the page is first drawn */
  s->down=down;

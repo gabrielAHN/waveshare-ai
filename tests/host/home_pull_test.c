@@ -203,9 +203,9 @@ static void conflicts_settings_sensor(void) {
     }
   }
   assert(found >= 8);
-  /* a tab swipe from the zone still turns the page */
+  /* a sideways swipe from the zone is still the page's: it goes back one level (Sound to the Device menu) */
   home_ui s = ready(SETTINGS); s.settings_tab = SETTINGS_SOUND; path(&s, 300, 360, 150, 364, 8, 10000, 0);
-  assert(s.page == SETTINGS && s.settings_tab == SETTINGS_BATTERY);
+  assert(s.page == SETTINGS && s.settings_tab == SETTINGS_DEVICE);
   /* Sensor: a tap on a lower tile reads again; its old DOWN drag is not Home. */
   s = ready(SENSORS); tap(&s, 184, 330); assert(s.page == SENSORS && s.sensors.refresh);
   s = ready(SENSORS); path(&s, 184, 330, 184, 410, 9, 10000, 0); assert(s.page == SENSORS && !s.sensors.refresh);

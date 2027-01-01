@@ -64,13 +64,12 @@ forgetting is logical deletion, not a physical credential wipe.
 | Swipe sideways on Home, then tap | choose and open a tile |
 | Swipe up from the bottom of the screen to its middle | back to Home: it opens in a circle that follows the finger; let go near the middle, or flick |
 | Sparkles touch/sideways swipe | interact with activity; temporarily change its style (Deep, Sea) |
-| Tap the Sparkles row in Settings > Sound | change what drives the Sparkles: Hermes sessions (default), Home Assistant (if built in), Off |
+| Tap a choice in Settings > Sparkles | change what drives the Sparkles: Hermes sessions (default), Home Assistant (if built in), Off |
 | Hold the mic (or Kotaro) on Ask, then release | listen, work and show the reply; tap during work to stop |
 | Swipe sideways on Ask | the next bot: Kotaro runs off and comes back in its clothes |
 | Swipe down from the top of Ask | a new chat |
-| Tap a row in Settings | open that page (Wi-Fi, Display, Sound, Battery, one per bot, Hermes, Home Assistant); **Back** returns to the menu |
-| Drag up or down on the Settings menu | scroll the list when the rows do not all fit (the bottom edge still swipes up to Home) |
-| Swipe sideways on a Settings page | shortcut to the next or previous page |
+| Tap a row in Settings | open that service's menu or page (Device, Sparkles, Ask, Accounts) |
+| **Back**, a tap on the title (the `<`), or a sideways swipe in Settings | one level back, left or right alike; the page follows the finger |
 | Press **PWR** or **BOOT** | sleep or wake |
 | Hold **PWR** for 5 seconds | power off; press **PWR** to turn on |
 
@@ -107,9 +106,13 @@ is unchanged, and the Battery page uses the same 10 % for its red colour.
 
 ### Settings
 
-Settings opens on a menu of rows, each with an icon, a name and its current value, in groups:
-**Device** (Wi-Fi, Display, Sound, Battery), **Ask page** (one row per bot: Show on Ask, Thinking, Model) and **Accounts** (Hermes, Home Assistant; one row when the
-sign-in is shared). Wi-Fi and the account rows appear only when they apply. Every page has a **Back**.
+Settings opens on a short menu with one row per service, each with an icon, a name and a short line on its state:
+**Device** (a menu: Wi-Fi, Display, Sound, Battery), **Sparkles** (what drives them: Hermes sessions, Home Assistant or
+Off), **Ask** (a menu with one row per bot: Show on Ask, Thinking, Model) and **Accounts** (a menu with Hermes and Home
+Assistant; straight to the one account page when the sign-in is shared or only one provider is built). A service with a
+single page opens it directly, so no menu has more than four rows and nothing scrolls. Rows appear only when they apply.
+Below the top menu, **Back**, a tap on the title strip (a `<` stands before the title) and a sideways swipe, left or
+right, each go back one level; the page follows the finger and the menu it came from slides in beside it.
 Display lets you tap Theme (Light or Dark) and Accent to change them; Sign out is a red button that still
 asks before it signs out. A board that never had Wi-Fi opens straight on the Wi-Fi page, which explains
 how Wi-Fi is set up. Plugin account/enrollment controls are documented in the

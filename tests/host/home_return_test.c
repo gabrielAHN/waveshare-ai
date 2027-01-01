@@ -279,18 +279,15 @@ static void kept(void) {
   assert(buttons >= 3);
   ready(SENSORS); sample(true, 184, 350); sample(true, 186, 336); lift(); assert(ui.page == SENSORS && ui.sensors.refresh);
   ready(SENSORS); swipe(184, 350, MIDDLE, 120, 20, 0); lift(); assert(ui.page == HOME && !ui.sensors.refresh);
-  /* A menu longer than the screen: a finger that goes up on a row scrolls it, also once too often at its end. The very
-   * bottom edge is the way Home all the same. */
-  for (int y = QUARTER; y < EDGE; y += 12) {
-    ready(SETTINGS); ui.settings_tab = SETTINGS_MENU; lift();
-    for (int k = 0; k < 8; k++) {
-      const unsigned char top = ui.menu_top;
-      swipe(184, y, y - 200, 200, 20, 0); assert(!home_blob_shown(&ui) && (ui.menu_top > top || k > 2));
-      lift(); idle(600); assert(ui.page == SETTINGS && ui.settings_tab == SETTINGS_MENU);
+  /* Every Settings menu fits the screen (settings_tree_test.c): none scrolls, so a finger that goes up anywhere in the lowest
+   * quarter of a menu -- on a row too -- is the way Home, and opens no row. */
+  static const int menu_levels[] = {SETTINGS_MENU, SETTINGS_DEVICE};
+  for (int m = 0; m < 2; m++)
+    for (int y = QUARTER; y < 448; y += 12) {
+      ready(SETTINGS); ui.settings_tab = (settings_page)menu_levels[m]; lift();
+      assert(!home_menu_scrolls(&ui));
+      swipe(184, y, MIDDLE, 120, 20, 0); assert(home_blob_shown(&ui) && (int)ui.settings_tab == menu_levels[m]); lift(); assert(ui.page == HOME);
     }
-    swipe(184, 440, MIDDLE, 120, 20, 0); lift(); assert(ui.page == HOME);
-  }
-  for (int y = EDGE; y < 448; y += 9) { ready(SETTINGS); ui.settings_tab = SETTINGS_MENU; lift(); swipe(184, y, MIDDLE, 120, 20, 0); assert(home_blob_shown(&ui) && ui.menu_top == 0); lift(); assert(ui.page == HOME); }
   /* The page changes by itself (USB) under a finger at rest: letting go presses nothing on the new one. */
   ready(SETTINGS); sample(true, 184, 350); ui.page = HOME; sample(true, 184, 350); lift(); idle(600); assert(ui.page == HOME);
   ready(SETTINGS); sample(true, 184, 350); ui.page = SENSORS; sample(true, 184, 350); lift(); assert(ui.page == SENSORS && !ui.sensors.refresh);

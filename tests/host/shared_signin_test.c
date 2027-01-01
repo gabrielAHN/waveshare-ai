@@ -3,8 +3,8 @@
  * PHONE_FLAG_SHARED (8), Settings shows ONE account tab: the Hermes tab, titled with the Hermes account
  * label, says who is signed in and that it covers Hermes and Home Assistant; its QR signs in both, its
  * sign-out signs out both (the board re-polls both statuses), and both statuses are polled while it is
- * visible. The Home Assistant tab is then unreachable: tab dots, swipes, home_open_signin (the Sensor
- * tile's "Sign in" fix), WPC1 all land on the shared tab. Until a status with flag 8 arrives the tabs stay
+ * visible. The Home Assistant tab is then unreachable: the menus (no Accounts sub-menu: the top menu's Accounts row opens
+ * the shared tab), home_open_signin (the Sensor tile's "Sign in" fix), WPC1 all land on the shared tab. Until a status with flag 8 arrives the tabs stay
  * separate; once seen it is kept in RAM for the boot. Single-provider builds: tests/host/provider_signin_test.c.
  * Through the real paths (home_sample swipes, home_tap, pair_cmd_apply, home_render). RED first. */
 #include <assert.h>
@@ -70,60 +70,67 @@ static void screen_text(const home_ui *s, char *out, size_t cap, char *title, si
     strcat(out, rec.t[j].text);
   }
 }
-/* The pages Settings offers: one menu row each (there are no tab dots any more; settings_menu.h). The menu is
- * also drawn, to see that it renders. */
+/* The account pages there are now. */
+static int accounts(const home_ui *s) {
+  return home_settings_tab_reachable(s, SETTINGS_HERMES) + home_settings_tab_reachable(s, SETTINGS_HOME_ASSISTANT);
+}
+/* The account rows the menus offer (settings_menu.h): the top menu's Accounts row when it opens an account page, or the
+ * rows of the Accounts sub-menu. The menus are also drawn, to see that they render. */
 static int dots(const home_ui *s) {
   home_ui m = *s;
-  m.settings_tab = SETTINGS_MENU;
-  assert(home_render(&m, px, SPARKLES_PIXELS));
-  settings_list l;
-  home_menu_items(s, &l);
   int n = 0;
-  for (int i = 0; i < l.n; i++) n += !l.it[i].head;
+  static const int menus[] = {SETTINGS_MENU, SETTINGS_ACCOUNTS};
+  for (int k = 0; k < 2; k++) {
+    if (!home_settings_tab_reachable(&m, menus[k])) continue;
+    m.settings_tab = (settings_page)menus[k];
+    assert(home_render(&m, px, SPARKLES_PIXELS));
+    settings_list l;
+    home_menu_items(&m, &l);
+    for (int i = 0; i < l.n; i++) n += l.it[i].page == SETTINGS_HERMES || l.it[i].page == SETTINGS_HOME_ASSISTANT;
+  }
   return n;
 }
 
 /* 1. Separate until a status with flag 8 has been received (no guessing); then one tab, kept for the boot. */
 static void latch(void) {
   home_ui s = board();
-  assert(home_settings_tabs(&s) == 7 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  assert(accounts(&s) == 2 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
   answer(&s, SETTINGS_HERMES, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");  /* not shared */
   answer(&s, SETTINGS_HOME_ASSISTANT, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");
-  assert(home_settings_tabs(&s) == 7 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
-  s.settings_tab = SETTINGS_HOME_ASSISTANT; assert(dots(&s) == 7);
+  assert(accounts(&s) == 2 && home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  s.settings_tab = SETTINGS_HOME_ASSISTANT; assert(dots(&s) == 2);
   /* The Home Assistant status arrives with flag 8 (the real board: flags=9): one account tab. */
   answer(&s, SETTINGS_HOME_ASSISTANT, PH_AUTHORIZED, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, "sam");
-  assert(home_settings_tabs(&s) == 6 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT) &&
+  assert(accounts(&s) == 1 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT) &&
          home_settings_tab_reachable(&s, SETTINGS_HERMES));
   /* The open Home Assistant tab folds into the shared tab at the next sample (no dot for a hidden tab). */
-  tick(&s); assert(s.settings_tab == SETTINGS_HERMES && dots(&s) == 6);
+  tick(&s); assert(s.settings_tab == SETTINGS_HERMES && dots(&s) == 1);
   /* Kept in RAM for the boot: a later answer without flag 8, or a 404, does not split the tabs again. */
   answer(&s, SETTINGS_HOME_ASSISTANT, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");
   answer(&s, SETTINGS_HERMES, PH_AUTHORIZED, PHONE_FLAG_REQUIRED, "sam");
-  assert(home_settings_tabs(&s) == 6 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
-  phone_absent(&s.phone_ha); assert(home_settings_tabs(&s) == 6);
+  assert(accounts(&s) == 1 && !home_settings_tab_reachable(&s, SETTINGS_HOME_ASSISTANT));
+  phone_absent(&s.phone_ha); assert(accounts(&s) == 1);
   /* Hermes' answer alone carries flag 8 (flags=13): shared too. */
   home_ui h = board();
   answer(&h, SETTINGS_HERMES, PH_NONE, PHONE_FLAG_REQUIRED | PHONE_FLAG_SHARED, "");
-  assert(home_settings_tabs(&h) == 6);
+  assert(accounts(&h) == 1);
   /* No Wi-Fi: no account tab at all. */
-  home_ui o = shared_board(PH_AUTHORIZED); o.connected = false; assert(home_settings_tabs(&o) == 5);
+  home_ui o = shared_board(PH_AUTHORIZED); o.connected = false; assert(accounts(&o) == 0);
 }
-/* 2. Tab count, order, swipes and dots: Wi-Fi, Display, Sound, Battery, Bots, the shared tab; the end clamps. */
+/* 2. The menus: no Accounts sub-menu, the top menu's last row (Accounts) opens the shared tab ("both" in its value), whose
+ *    Back and swipes go up to the top menu. */
 static void tabs(void) {
   home_ui s = shared_board(PH_AUTHORIZED);
-  settings_page seen[8]; int n = 0; seen[n++] = s.settings_tab;
-  for (int k = 0; k < 6; k++) { swipe(&s, 1); seen[n++] = s.settings_tab; }
-  assert(seen[0] == SETTINGS_WIFI && seen[1] == SETTINGS_DISPLAY && seen[2] == SETTINGS_SOUND && seen[3] == SETTINGS_BATTERY &&
-         seen[4] == SETTINGS_BOTS && seen[5] == SETTINGS_HERMES && seen[6] == SETTINGS_HERMES);
-  assert(home_settings_next_tab(&s, -1) == SETTINGS_HERMES && home_settings_next_tab(&s, 1) == SETTINGS_BOTS);
-  swipe(&s, -1); assert(s.settings_tab == SETTINGS_BOTS);
-  for (int k = 0; k < SETTINGS_TABS; k++) { s.settings_tab = (settings_page)k; if (home_settings_tab_reachable(&s, k)) assert(dots(&s) == 6); }
-  s.settings_tab = SETTINGS_HERMES;
-  /* The menu: six page rows, the last one the shared account (the Hermes label, \"both\" in its value). */
+  assert(!home_settings_tab_reachable(&s, SETTINGS_ACCOUNTS));
+  for (int k = 0; k < SETTINGS_LEVELS; k++) { s.settings_tab = (settings_page)k; if (home_settings_tab_reachable(&s, k)) assert(dots(&s) == 1); }
+  s.settings_tab = SETTINGS_MENU;
   {settings_list l; home_menu_items(&s, &l);
-   int rows = 0; for (int i = 0; i < l.n; i++) rows += !l.it[i].head;
-   assert(rows == 6 && !l.it[l.n - 1].head && l.it[l.n - 1].page == SETTINGS_HERMES && strstr(l.it[l.n - 1].value, "both"));}
+   assert(l.n == 4 && !strcmp(l.it[3].name, "Accounts") && l.it[3].page == SETTINGS_HERMES && strstr(l.it[3].value, "both"));}
+  assert(home_settings_open(&s, SETTINGS_HERMES) && s.settings_tab == SETTINGS_HERMES);
+  swipe(&s, 1); assert(s.settings_tab == SETTINGS_MENU);
+  swipe(&s, 1); assert(s.settings_tab == SETTINGS_MENU);   /* the top menu ignores swipes */
+  s.settings_tab = SETTINGS_HERMES;
+  swipe(&s, -1); assert(s.settings_tab == SETTINGS_MENU);
 }
 /* 3. What the shared tab says: the Hermes account label as its title, who is signed in, one line that it
  *    covers Hermes and Home Assistant, each provider's own state; the sign-out warning says both. */
@@ -251,7 +258,7 @@ static void not_shared(void) {
   s.page = HOME; s.tile = home_tile_index(SENSORS);
   t += 20000; home_sample(&s, t, true, 184, 224); t += 40000; home_sample(&s, t, false, 184, 224);
   assert(s.page == SETTINGS && s.settings_tab == SETTINGS_HOME_ASSISTANT && s.phone_ha.want_start && !s.phone.want_start);
-  assert(home_settings_tabs(&s) == 7 && dots(&s) == 7);
+  assert(accounts(&s) == 2 && dots(&s) == 2);
   char all[600], title[48]; s.phone_ha.showing = false; screen_text(&s, all, sizeof all, title, sizeof title);
   assert(!strcmp(title, WAVESHARE_AI_HOME_ASSISTANT_ACCOUNT_NAME) && !strstr(all, "Covers"));
 }
@@ -259,7 +266,7 @@ static void not_shared(void) {
 int main(void) {
   assert(WAVESHARE_AI_PROVIDER_HERMES && WAVESHARE_AI_PROVIDER_HOME_ASSISTANT && WAVESHARE_AI_PLUGIN_AI && WAVESHARE_AI_PLUGIN_HOME_ASSISTANT);
   latch(); tabs(); text(); act_on_both(); polling(); routes(); not_shared();
-  puts("shared_signin: flag 8 -> one account tab (6 tabs, dots, swipes), Hermes title + covers line, one QR / one sign-out "
+  puts("shared_signin: flag 8 -> one account tab (no Accounts sub-menu, one account row, Back / swipe to the top menu), Hermes title + covers line, one QR / one sign-out "
        "for both (both re-polled), both polled on it, separate until flag 8, kept for the boot, every route to it: PASS");
   return 0;
 }
