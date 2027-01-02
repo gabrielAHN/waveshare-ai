@@ -133,11 +133,15 @@ static void wire_bots(unsigned char f[BOTS_FRAME_SIZE]) {
   }
   put32(f + BOTS_FRAME_SIZE - 4, provision_crc(f, BOTS_FRAME_SIZE - 4));
 }
-static void wire_sensors(unsigned char f[SENSORS_FRAME_SIZE]) {
-  memset(f, 0, SENSORS_FRAME_SIZE);
-  memcpy(f, "WHS1", 4); f[4] = 1; f[5] = SS_OK; f[6] = SENSORS_COUNT;
+static const char *const demo_modes[4] = {"Home", "Night", "Away", "Dog"};
+static int demo_mode;   /* the mode of the house, which the slider changes */
+static void wire_sensors(unsigned char f[SENSORS_FRAME2_SIZE]) {
+  memset(f, 0, SENSORS_FRAME2_SIZE);
+  memcpy(f, "WHS2", 4); f[4] = 2; f[5] = SS_OK; f[6] = SENSORS_COUNT; f[7] = 4;
   for (int i = 0; i < SENSORS_COUNT; i++) { put16(f + 8 + i * 6, (uint16_t)demo_x10[i]); f[10 + i * 6] = demo_quality[i]; put16(f + 12 + i * 6, 4); }
-  put32(f + SENSORS_FRAME_SIZE - 4, provision_crc(f, SENSORS_FRAME_SIZE - 4));
+  f[44] = (unsigned char)demo_mode;
+  for (int i = 0; i < 4; i++) field(f + 48 + i * SENSORS_MODE_BYTES, demo_modes[i], SENSORS_MODE_BYTES);
+  put32(f + SENSORS_FRAME2_SIZE - 4, provision_crc(f, SENSORS_FRAME2_SIZE - 4));
 }
 static void wire_phone(unsigned char f[PHONE_FRAME_SIZE], unsigned flags) {
   memset(f, 0, PHONE_FRAME_SIZE);
@@ -188,11 +192,18 @@ static void bots_worker(void) {
   home_bots_sync(&ui, now_us);
 }
 static void sensors_worker(void) {
-  if (home_bots_paused(&ui) || home_ha_off(&ui) || !sensors_poll_due(&ui.sensors, ui.page == SENSORS, bots_opened_us, now_us)) return;
+  static char mode[SENSORS_MODE_BYTES];static int64_t mode_us;   /* on its way: the house takes half a second */
+  if (home_bots_paused(&ui) || home_ha_off(&ui)) return;
+  if (!mode_us && sensors_slide_take(&ui.sensors, mode)) mode_us = now_us + 500000;
+  const bool answer = mode_us && now_us >= mode_us;
+  if (!answer && !sensors_poll_due(&ui.sensors, ui.page == SENSORS, bots_opened_us, now_us)) return;
+  if (answer) for (int i = 0; i < 4; i++) if (!strcmp(demo_modes[i], mode)) demo_mode = i;
   ui.sensors.refresh = false;
-  unsigned char f[SENSORS_FRAME_SIZE];sensors_data d;wire_sensors(f);
-  need(sensors_decode(&d, f, sizeof f, now_us), "WHS1 frame");
-  ui.sensors.http = 200; ui.sensors.attempts++; ui.sensors.attempt_us = now_us; ui.sensors.data = d; ui.sensors.fails = 0;
+  unsigned char f[SENSORS_FRAME2_SIZE];sensors_data d;wire_sensors(f);
+  need(sensors_decode(&d, f, sizeof f, now_us), "WHS2 frame");
+  ui.sensors.http = 200; ui.sensors.attempts++; ui.sensors.attempt_us = now_us; ui.sensors.fails = 0;
+  sensors_take(&ui.sensors, &d);
+  if (answer) { sensors_slide_done(&ui.sensors, mode, true, now_us); mode_us = 0; }
 }
 /* helper_voice.c: records while listening (the mic level every 32 ms), then uploads and follows the
  * gateway: transcribing, the transcript (running), Hermes' status phrase, reply deltas, the reply. */
@@ -530,14 +541,18 @@ static void storyboard(void) {
   note("swipe back: Helper, the chat kept"); wait_s(.8f);
   demo_go_home(); wait_s(.5f);
 
-  /* 4. Sensor: indoor readings from Home Assistant; go Home. */
+  /* 4. Sensor: indoor readings from Home Assistant, and the slider of the house's modes: Home -> Night; go Home. */
   section(CAP_SENSOR);
   carousel(+1); wait_s(.4f);
   gif_in();
   open_tile(SENSORS); note("tap: Sensor opens");
-  wait_s(2.0f);
+  wait_s(1.5f);
+  note("slider: the house's mode, Home -> Night");
+  touch_down(318, 88); advance(120); move_to(316, 160, 620, ease_io); advance(160); touch_up();
+  wait_s(1.3f);
+  need(demo_mode == 1 && ui.sensors.data.modes.current == 1 && !ui.sensors.slide.want && !ui.sensors.slide.bad_us, "the slider sets Night");
   gif_out();
-  wait_s(.8f);
+  wait_s(.6f);
   demo_go_home(); wait_s(.5f);
 
   /* 5. Settings: the top menu; Device > Battery (charging), back by a sideways swipe; Ask > a bot's own page (Thinking), back

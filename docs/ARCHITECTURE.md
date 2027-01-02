@@ -17,8 +17,8 @@ Gadget SDK in each profile's Hermes gateway**. [Device setup](../devices/wavesha
 | Core `home_pair.c`, `pair_state.h`, `pair_tls.c` | on-device identity, discovery, enrollment and certificate-pinned transport |
 | Core `home_live.c` | serialized pairing/live/bot/phone/Sensor HTTPS worker |
 | `plugins/hermes/firmware/` | Sparkles, WLS4, Ask UI/audio/SDK wire, bot gates and Kotaro |
-| `plugins/home_assistant/firmware/` | Sensor WHS1 decoder and model |
-| `bridge/waveshare_bridge/` | strict configuration, enrollment registry, phone device grant, WLS4/WBT1/WHS1, gadget front |
+| `plugins/home_assistant/firmware/` | Sensor WHS1/WHS2 decoder and model, and the slider of the house's modes |
+| `bridge/waveshare_bridge/` | strict configuration, enrollment registry, phone device grant, WLS4/WBT1/WHS1/WHS2, gadget front |
 | `plugins/hermes/dashboard-plugin/` | scoped JWT authentication for only `/usage` and `/bots` |
 | External stock SDK per profile | loopback gadget platform, SDK authentication/audio, Hermes speech/agent turn and replies |
 
@@ -82,6 +82,10 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    credential and supplies text-valued readings; missing/non-numeric data shows `--`.
    The bridge grades the readings into WHS1, with a 5 s upstream cache. The board polls every
    10 s while Sensor is visible. [Endpoint and client](../plugins/home_assistant/SETUP.md).
+   An endpoint that names the house's modes gets a slider on the page (WHS2). The names come from the endpoint, never from
+   the firmware. A mode chosen on it is `POST /v1/home`: the same authorization, only a name the endpoint lists, sent
+   on once as `X-Waveshare-Mode`; the answer is a new reading, so the knob rests where the house says it is. A choice that
+   cannot be sent within 12 s is dropped.
 
 The core HTTPS worker serializes its TLS operations; Ask has its own SDK connection.
 Live polling pauses on Ask (`phase=6`) and audio work coordinates with in-flight polls.
@@ -170,6 +174,7 @@ TLS and board authorization provide the network trust boundary.
 | **WPH1** | 228 bytes: version, state, flags, expiry; NUL-padded code[16], name[33], URI[163]; CRC-32 |
 | **WEN1** | 69-byte enrollment request: magic + identity[32] + NUL-terminated name[33] |
 | **WHS1** | 48 bytes: header, six {i16 value ×10, grade, reserved, u16 age} slots, CRC-32 |
+| **WHS2** | 124 bytes: header with the number of modes (0–6), the slots of WHS1, u8 current mode (255 unknown), 3 reserved, six names of 12 bytes (1–11 ASCII characters, NUL-padded), CRC-32; only with `X-Home-Frame: 2` |
 
 WLS4 provider codes: 0 unknown, 1 Anthropic, 2 OpenAI Codex, 3 OpenRouter. Flags are 1 measured,
 2 degraded. State has only the working bit; with no working sessions, level is 0.

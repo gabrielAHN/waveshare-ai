@@ -119,11 +119,13 @@ static bool fetch_models(const pair_record*r,const unsigned char token[32],ask_m
 #endif
 
 #if WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
-/* ---- Sensor page: GET /v1/home (WHS1, Home Assistant sensor readings fetched by the bridge through
+/* ---- Sensor page: GET /v1/home (WHS2, or WHS1 from an older bridge: Home Assistant sensor readings fetched by the bridge through
  * your auth proxy; the bridge holds that machine credential, never the board). Same pinned live slot, only while
  * the Sensor page is visible, never during voice. With the Sparkles source Home Assistant it is also read while
- * Home or the Sparkles page shows (home_sparkle_wants_sensors), at most every 10 s (sparkle_sensors_due). ---- */
-typedef struct {unsigned char data[SENSORS_FRAME_SIZE];size_t length;bool media_ok,overflow;} sensors_body;
+ * Home or the Sparkles page shows (home_sparkle_wants_sensors), at most every 10 s (sparkle_sensors_due). A mode of the house
+ * chosen on the page's slider goes out as POST /v1/home with its name in X-Home-Mode, once, whatever page is open by then; the
+ * answer is the new reading. ---- */
+typedef struct {unsigned char data[SENSORS_FRAME2_SIZE];size_t length;bool media_ok,overflow;} sensors_body;
 static esp_err_t sensors_event(esp_http_client_event_t*event){
  sensors_body*b=event->user_data;
  if(event->event_id==HTTP_EVENT_ON_HEADER&&!strcasecmp(event->header_key,"Content-Type"))b->media_ok=!strcasecmp(event->header_value,"application/octet-stream");
@@ -133,14 +135,15 @@ static esp_err_t sensors_event(esp_http_client_event_t*event){
  }
  return ESP_OK;
 }
-static bool fetch_sensors(const pair_record*r,const unsigned char token[32],sensors_data*out,int*status,int64_t*elapsed){
+static bool fetch_sensors(const pair_record*r,const unsigned char token[32],const char*mode,sensors_data*out,int*status,int64_t*elapsed){
  static sensors_body body;memset(&body,0,sizeof body);char auth[80],hex[65],url[PAIR_URL_MAX+16];
  pair_hex(token,hex);snprintf(auth,sizeof auth,"Bearer %s",hex);provision_wipe(hex,sizeof hex);
  pair_url(url,sizeof url,r->base,"/v1/home");pair_pin_require(pair_tls_ctx(PAIR_TLS_LIVE),r->fp);
- esp_http_client_config_t config={.url=url,.crt_bundle_attach=pair_tls_attach_live,.timeout_ms=8000,.disable_auto_redirect=true,.buffer_size=1024,.buffer_size_tx=512,.event_handler=sensors_event,.user_data=&body};
+ esp_http_client_config_t config={.url=url,.crt_bundle_attach=pair_tls_attach_live,.timeout_ms=mode[0]?12000:8000,.disable_auto_redirect=true,.buffer_size=1024,.buffer_size_tx=512,.event_handler=sensors_event,.user_data=&body,.method=mode[0]?HTTP_METHOD_POST:HTTP_METHOD_GET};
  int64_t start=esp_timer_get_time();esp_http_client_handle_t client=esp_http_client_init(&config);bool ok=false;*status=0;
  if(client){
   esp_err_t error=esp_http_client_set_header(client,"Authorization",auth);boot_header(client);
+  if(error==ESP_OK)error=mode[0]?esp_http_client_set_header(client,"X-Home-Mode",mode):esp_http_client_set_header(client,"X-Home-Frame","2");
   if(error==ESP_OK)error=esp_http_client_perform(client);
   *status=esp_http_client_get_status_code(client);
   if(!pair_tls_ctx(PAIR_TLS_LIVE)->matched)*status=0; /* never trust a response without the pin */
@@ -155,23 +158,37 @@ static void sensors_service(bool connected,int64_t opened_us){
  xSemaphoreTake(state_lock,portMAX_DELAY);
  /* Only while the Home Assistant provider's sign-in is not known to be off (signed out, refused or not
   * set up on the bridge: the bridge would answer 409 home_auth). */
+ char mode[SENSORS_MODE_BYTES]="";   /* chosen on the slider and not sent yet */
  bool due=!home_bots_paused(state)&&!home_ha_off(state)&&
-  (sensors_poll_due(&state->sensors,state->page==SENSORS,opened_us,now)||(home_sparkle_wants_sensors(state)&&sparkle_sensors_due(&state->sensors,now)));
+  (sensors_slide_take(&state->sensors,mode)||sensors_poll_due(&state->sensors,state->page==SENSORS,opened_us,now)||(home_sparkle_wants_sensors(state)&&sparkle_sensors_due(&state->sensors,now)));
  if(due){state->bots_busy=true;state->sensors.refresh=false;}
  xSemaphoreGive(state_lock);
  if(!due)return;
  static unsigned polls;pair_record record;unsigned char token[32];sensors_data d={0};int status=0;int64_t elapsed=0;
  if(!home_pair_load(&record,token))status=BOTS_HTTP_UNPAIRED;
- else fetch_sensors(&record,token,&d,&status,&elapsed);
+ else fetch_sensors(&record,token,mode,&d,&status,&elapsed);
  provision_wipe(token,sizeof token);++polls;
  xSemaphoreTake(state_lock,portMAX_DELAY);
  state->bots_busy=false;
  state->sensors.http=d.valid?200:(status==200?0:status);state->sensors.attempts++;state->sensors.attempt_us=esp_timer_get_time();
- if(d.valid){state->sensors.data=d;state->sensors.fails=0;}
+ if(d.valid){sensors_take(&state->sensors,&d);state->sensors.fails=0;}
+ else if(mode[0]){state->sensors.refresh=true;if(status!=409)state->sensors.http=200;}   /* not taken says nothing about the readings: read them again */
  else if(state->sensors.fails<250)state->sensors.fails++;
+ if(mode[0])sensors_slide_done(&state->sensors,mode,d.valid&&d.state==SS_OK,esp_timer_get_time());
  unsigned known=0;for(int i=0;i<SENSORS_COUNT;i++)known+=d.r[i].known;
  xSemaphoreGive(state_lock);
- ESP_LOGI("home_live","SENSORS_POLL n=%u http=%d valid=%d state=%u known=%u/%d elapsed_ms=%lld",polls,status,d.valid,d.state,known,SENSORS_COUNT,(long long)(elapsed/1000));
+ ESP_LOGI("home_live","%s n=%u http=%d valid=%d state=%u known=%u/%d modes=%u elapsed_ms=%lld",mode[0]?"HOME_MODE":"SENSORS_POLL",polls,status,d.valid,d.state,known,SENSORS_COUNT,d.modes.count,(long long)(elapsed/1000));
+}
+/* The pause between two rounds of the worker: a mode chosen meanwhile does not wait for its end. */
+static void sensors_pause(unsigned ms,bool connected){
+ for(;ms>50;ms-=50){
+  vTaskDelay(pdMS_TO_TICKS(50));
+  xSemaphoreTake(state_lock,portMAX_DELAY);
+  bool go=connected&&state->sensors.slide.ask&&!home_bots_paused(state)&&!home_ha_off(state);
+  xSemaphoreGive(state_lock);
+  if(go)return;
+ }
+ vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
 #endif
@@ -401,7 +418,11 @@ static void worker(void*unused){
    ESP_LOGI("home_live","LIVE_SAMPLE phase=%d http=%d valid=%d format=WLS4 count=%u level=%d flags=%u bytes=%u request_us=%lld sequence=%u",phase,status,sample.valid,sample.count,sample.valid?(int)sample.level:-1,sample.flags,sample.valid?(unsigned)(8+sample.count*10):0u,(long long)elapsed,sequence);
   }
   ++sequence;last_state=phase;last_level=level;
-  vTaskDelay(pdMS_TO_TICKS(off||helper_busy||phase==2?500:power_save_now().live_ms));
+  const unsigned rest_ms=off||helper_busy||phase==2?500u:(unsigned)power_save_now().live_ms;
+#if WAVESHARE_AI_PLUGIN_HOME_ASSISTANT
+  if(page==SENSORS){sensors_pause(rest_ms,connected);continue;}
+#endif
+  vTaskDelay(pdMS_TO_TICKS(rest_ms));
  }
 }
 void home_live_start(home_ui*s,SemaphoreHandle_t mutex){state=s;state_lock=mutex;assert(xTaskCreatePinnedToCore(worker,"home_live",16384,NULL,2,NULL,0)==pdPASS);}

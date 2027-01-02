@@ -10,6 +10,11 @@ from a fixed authenticated JSON endpoint. It is fully standalone; Hermes is not 
 These are firmware host renders with fictional readings/account state, not photos. The adapter
 supports temperature, humidity, pressure, PM1, PM2.5 and PM10; unavailable values display `--`.
 
+The slider at the right of the Sensor page sets the mode of the house: an `input_select` of yours, such as
+Home, Night, Away and Dog, with one stop for each of its options. Drag the knob or tap a stop. The knob breathes until
+Home Assistant has taken the mode, and goes back with a note if it did not. Without an `input_select`
+(`HOUSE_MODE`) there is no slider and the four tiles have the page to themselves.
+
 With the Hermes plugin built too, the readings can drive the Sparkles. In Settings > Sparkles, tap
 Home Assistant. Each known reading is one bubble (a glow in Sea): small while it is good,
 large while it is medium or bad. The worse the readings, and the more of them, the busier the sparkles. Without a
@@ -39,6 +44,7 @@ SENSOR_PRESSURE=sensor.room_pressure
 SENSOR_PM1=sensor.room_pm1
 SENSOR_PM25=sensor.room_pm25
 SENSOR_PM10=sensor.room_pm10
+HOUSE_MODE=input_select.house_mode   # optional: the slider; everybody who may read Sensor may then change it
 ```
 
 ```sh
@@ -93,7 +99,7 @@ Home Assistant group. `waveshare-bridge boards --remove ID` revokes a board;
 - `status` and `provider list` show Home Assistant and Sensor (plus Hermes only if selected).
 - Missing/wrong bearer, client, scope, audience, path or expired token is denied before the adapter.
 - A signed-out/disallowed board receives the provider auth error; an allowed board receives a WHS1
-  frame and plausible Sensor values.
+  frame (WHS2 with a house mode) and plausible Sensor values.
 - Neither the board nor bridge contains the Home Assistant API token. Group changes require a new
   phone approval.
 

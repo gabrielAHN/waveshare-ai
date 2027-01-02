@@ -924,15 +924,31 @@ static inline sn_rgb sn_band_rgb(sensors_quality band,sensors_quality tile){
 #define SN_DOT_R 8.f
 #define SN_CORE_R 3.9f
 #define SN_SPAN (SN_TILE_W-2*SN_PAD)
+/* A tile's place and what is where in it. Without the house's modes: the four tiles above, two by two. With them they make
+ * room for the slider: Air, which says most, wide over Temperature and Humidity, and Pressure as a strip under all of it. */
+typedef struct {int16_t x,y,w,h;uint8_t pad,scale,label_y,word_y,word2_y,pitch,detail_y,bar_bottom;bool word_right,detail_right;} sn_box;
+static inline const sn_box*sensors_box(const sensors_view*v,int i){
+#define SN_QUAD(c,r) {SN_TILE_X+(c)*(SN_TILE_W+SN_TILE_GAP),SN_TILE_Y+(r)*(SN_TILE_H+SN_TILE_GAP),SN_TILE_W,SN_TILE_H,SN_PAD,2,SN_LABEL_Y,SN_WORD_Y,SN_WORD2_Y,SN_WORD_PITCH,SN_DETAIL_Y,SN_BAR_BOTTOM,false,false}
+ static const sn_box quad[SENSORS_TILES]={SN_QUAD(0,0),SN_QUAD(1,0),SN_QUAD(0,1),SN_QUAD(1,1)};
+#undef SN_QUAD
+ static const sn_box beside[SENSORS_TILES]={
+  {18,50,258,134,14,3,12,39,39,0,12,14,false,true},
+  {18,196,124,134,12,2,9,41,25,28,91,13,false,false},
+  {152,196,124,134,12,2,9,41,25,28,91,13,false,false},
+  {18,342,332,70,12,2,7,6,6,0,25,9,true,false}};
+ return (sensors_slide_on(v)?beside:quad)+i;
+}
 static inline void sensors_tile_box(int i,int*x,int*y){*x=SN_TILE_X+(i&1)*(SN_TILE_W+SN_TILE_GAP);*y=SN_TILE_Y+(i>>1)*(SN_TILE_H+SN_TILE_GAP);}
 /* The word, never truncated: one line at scale 2 when it fits the tile, else split at a space into two
  * scale-2 lines ("Very" / "high"), else scale 1. */
 typedef struct {int lines,scale;char line[2][24];} sensors_word_fit;
-static inline sensors_word_fit sensors_fit_word(const char*w,int width){
+static inline sensors_word_fit sensors_fit_word_at(const char*w,int width,int scale){
  sensors_word_fit f;memset(&f,0,sizeof f);
  int n=(int)strlen(w);if(n>23)n=23;  /* the words are <= 9 chars (sensors_view.h) */
- f.lines=1;f.scale=2;memcpy(f.line[0],w,(size_t)n);
- if(n*18+1<=width)return f;  /* +1: the bold pass */
+ f.lines=1;f.scale=scale;memcpy(f.line[0],w,(size_t)n);
+ if(n*9*scale+1<=width)return f;  /* +1: the bold pass */
+ f.scale=2;
+ if(n*18+1<=width)return f;
  for(int k=n-1;k>0;k--){
   if(w[k]!=' '||k*18+1>width||(n-k-1)*18+1>width)continue;
   f.lines=2;memset(f.line,0,sizeof f.line);memcpy(f.line[0],w,(size_t)k);memcpy(f.line[1],w+k+1,(size_t)(n-k-1));
@@ -940,6 +956,7 @@ static inline sensors_word_fit sensors_fit_word(const char*w,int width){
  }
  f.scale=1;return f;
 }
+static inline sensors_word_fit sensors_fit_word(const char*w,int width){return sensors_fit_word_at(w,width,2);}
 /* The number line: 9x17 font plus the two drawn glyphs (sensors_view.h SENSORS_DOT / SENSORS_DEGREE). */
 static inline void sensors_detail_draw(uint16_t*p,int x,int y,const char*t,uint16_t c){
  char one[2]={0,0};
@@ -952,45 +969,150 @@ static inline void sensors_detail_draw(uint16_t*p,int x,int y,const char*t,uint1
  }
 }
 /* Rounded (pill) band bar: the GOOD/MEDIUM/BAD ranges in their colours, anti-aliased ends. */
-static inline void sensors_gauge_draw(uint16_t*p,int x,int y,const sensors_tile*t,uint16_t fill){
+static inline void sensors_gauge_draw(uint16_t*p,int x,int y,int span,const sensors_tile*t,uint16_t fill){
  const sensors_gauge_spec*g=sensors_gauge(t->row);
- uint16_t col[SN_SPAN],rule=sn_565(SN_RULE_RGB);
- for(int i=0;i<SN_SPAN;i++)col[i]=rule;
+ uint16_t col[5];int end[5];
  bool health=t->q<=SQ_BAD;
- int start=0;
  for(int k=0;k<g->n;k++){
-  int end=sensors_gauge_px(t->row,g->edge[k],SN_SPAN);
-  uint16_t c=sn_565(health?sn_band_rgb((sensors_quality)g->band[k],t->q):SN_RULE_RGB);
-  for(int i=start;i<end&&i<SN_SPAN;i++)col[i]=c;
-  start=end;
+  end[k]=k<g->n-1?sensors_gauge_px(t->row,g->edge[k],span):span;
+  col[k]=sn_565(health?sn_band_rgb((sensors_quality)g->band[k],t->q):SN_RULE_RGB);
  }
  const float r=SN_BAR_H*.5f,cy=r;
  for(int yy=0;yy<SN_BAR_H;yy++){
-  uint16_t*row=p+(y+yy)*368+x;float dy=fabsf(yy+.5f-cy);
-  for(int i=0;i<SN_SPAN;i++){
-   float px=i+.5f,dx=px<r?r-px:(px>SN_SPAN-r?px-(SN_SPAN-r):0.f),cov=.5f-(sqrtf(dx*dx+dy*dy)-r);
+  uint16_t*row=p+(y+yy)*368+x;const float dy=fabsf(yy+.5f-cy),flat=.5f-(dy-r);
+  for(int i=0,k=0;i<span;i++){
+   while(i>=end[k])k++;
+   float cov=flat;   /* the same all along, but for the round ends */
+   if(i<SN_BAR_H/2||i>=span-SN_BAR_H/2){const float px=i+.5f,dx=px<r?r-px:px-(span-r);cov=.5f-(sqrtf(dx*dx+dy*dy)-r);}
    if(cov<=0.f)continue;
-   row[i]=cov>=1.f?col[i]:sp_blend565(fill,col[i],(unsigned)(cov*255.f+.5f));
+   row[i]=cov>=1.f?col[k]:sp_blend565(fill,col[k],(unsigned)(cov*255.f+.5f));
   }
  }
  if(!health)return;
- int mx=sensors_gauge_px(t->row,t->x10,SN_SPAN);
+ int mx=sensors_gauge_px(t->row,t->x10,span);
  if(mx<3)mx=3;
- if(mx>SN_SPAN-3)mx=SN_SPAN-3;
+ if(mx>span-3)mx=span-3;
  ss_disc(p,(float)(x+mx)+.5f,(float)y+cy,SN_DOT_R,SN_INK,255,1.f);
  ss_disc(p,(float)(x+mx)+.5f,(float)y+cy,SN_CORE_R,sn_565(SN_CORE_RGB),255,1.f);
 }
-static inline void sensors_tile_draw(uint16_t*p,int x,int y,const sensors_tile*t){
+static inline void sensors_tile_draw(uint16_t*p,const sn_box*b,const sensors_tile*t){
+ const int x=b->x+b->pad,y=b->y,span=b->w-2*b->pad;
  uint16_t fill=sn_565(sn_fill_rgb(t->q)),label=sn_565(sn_label_rgb(t->q));
- ss_rrect(p,(float)x,(float)y,(float)(x+SN_TILE_W),(float)(y+SN_TILE_H),SN_TILE_R,fill,255,1.f);
- home_text(p,x+SN_PAD,y+SN_LABEL_Y,t->label,1,label);
- sensors_word_fit w=sensors_fit_word(t->word,SN_SPAN);
- int wy=y+(w.lines>1?SN_WORD2_Y:SN_WORD_Y);
+ ss_rrect(p,(float)b->x,(float)y,(float)(b->x+b->w),(float)(y+b->h),SN_TILE_R,fill,255,1.f);
+ home_text(p,x,y+b->label_y,t->label,1,label);
+ sensors_word_fit w=sensors_fit_word_at(t->word,span,b->scale);
+ int wy=y+(w.lines>1?b->word2_y:b->word_y);
  for(int k=0;k<w.lines;k++){  /* drawn twice, 1 px apart: a heavier word, like the Pi's rounded bold face */
-  home_text(p,x+SN_PAD,wy+k*SN_WORD_PITCH,w.line[k],w.scale,SN_INK);home_text(p,x+SN_PAD+1,wy+k*SN_WORD_PITCH,w.line[k],w.scale,SN_INK);
+  int wx=x+(b->word_right?span-1-(int)strlen(w.line[k])*9*w.scale:0);
+  home_text(p,wx,wy+k*b->pitch,w.line[k],w.scale,SN_INK);home_text(p,wx+1,wy+k*b->pitch,w.line[k],w.scale,SN_INK);
  }
- if(t->detail[0])sensors_detail_draw(p,x+SN_PAD,y+SN_DETAIL_Y,t->detail,label);
- sensors_gauge_draw(p,x+SN_PAD,y+SN_TILE_H-SN_BAR_BOTTOM-SN_BAR_H,t,fill);
+ if(t->detail[0])sensors_detail_draw(p,x+(b->detail_right?span-(int)strlen(t->detail)*9:0),y+b->detail_y,t->detail,label);
+ sensors_gauge_draw(p,x,y+b->h-b->bar_bottom-SN_BAR_H,span,t,fill);
+}
+/* ---- the slider of the house's modes (sensors_view.h sensors_slide) ----
+ * A track like a tile without a verdict, one stop per mode with its sign and name; the knob in the accent. What the knob is
+ * over is drawn in the accent's ink, row by row, so a name under its edge reads on both sides of it. */
+typedef struct {float y0,y1;uint16_t on,off;unsigned a;} sn_split;   /* a: 0..255, paler without a fresh reading */
+static inline uint16_t sn_split_ink(const sn_split*k,int y){
+ const float top=k->y0>y?k->y0:(float)y,low=k->y1<y+1?k->y1:(float)(y+1),in=low-top;
+ return in<=0?k->off:(in>=1?k->on:sp_blend565(k->off,k->on,(unsigned)(in*255.f)));
+}
+static inline void sn_dab(uint16_t*q,uint16_t ink,unsigned cov,unsigned a){
+ if(cov<6)return;
+ if(a<255)cov=(cov*a+127)/255;
+ *q=cov>=255?ink:sp_blend565(*q,ink,cov);
+}
+static inline float sn_disc(float x,float y,float cx,float cy,float r){return sqrtf((x-cx)*(x-cx)+(y-cy)*(y-cy))-r;}
+static inline float sn_rbox(float x,float y,float cx,float cy,float hw,float hh,float r){
+ const float dx=fabsf(x-cx)-hw+r,dy=fabsf(y-cy)-hh+r,ax=dx>0?dx:0,ay=dy>0?dy:0;
+ return sqrtf(ax*ax+ay*ay)+fminf(fmaxf(dx,dy),0)-r;
+}
+static inline float sn_stroke(float x,float y,float ax,float ay,float bx,float by,float r){
+ const float ux=bx-ax,uy=by-ay,t=sp_clamp(((x-ax)*ux+(y-ay)*uy)/(ux*ux+uy*uy),0,1);
+ return sn_disc(x,y,ax+ux*t,ay+uy*t,r);
+}
+/* A mode's sign, by its name: how far x, y (px from its middle) is from the edge, less than 0 inside. About 22 px. */
+enum {SN_SIGN_OTHER,SN_SIGN_HOME,SN_SIGN_NIGHT,SN_SIGN_AWAY,SN_SIGN_DOG};
+#define SN_SIGN_R 13
+static inline int sn_sign_of(const char*name){
+ static const char*const n[]={"Home","Night","Away","Dog"};
+ for(int i=0;i<4;i++)if(!strcasecmp(name,n[i]))return SN_SIGN_HOME+i;
+ return SN_SIGN_OTHER;
+}
+static inline float sn_sign(int sign,float x,float y){
+ const float ax=fabsf(x);
+ switch(sign){
+  case SN_SIGN_HOME:{   /* a house with a door */
+   const float roof=fmaxf(ax*.690f-(y+9.6f)*.724f,y-.4f)-1.f,wall=sn_rbox(x,y,0,4.2f,7.4f,5.8f,1.6f),door=sn_rbox(x,y,0,7.6f,2.3f,4.2f,1.2f);
+   return fmaxf(fminf(roof,wall),-door);}
+  case SN_SIGN_NIGHT:return fmaxf(sn_disc(x,y,-.6f,.6f,10.2f),-sn_disc(x,y,4.4f,-4.2f,8.6f));   /* the moon */
+  case SN_SIGN_AWAY:{   /* out of the door */
+   const float frame=fmaxf(fabsf(sn_rbox(x,y,-3.6f,0,6.6f,9.2f,2.6f))-1.2f,-sn_rbox(x,y,6.2f,0,6.6f,5.6f,.5f));
+   const float arrow=fminf(sn_stroke(x,y,-2.6f,0,9.2f,0,1.25f),sn_stroke(ax==x?x:0.f,fabsf(y),9.4f,0,5.6f,3.9f,1.25f));
+   return fminf(frame,arrow);}
+  case SN_SIGN_DOG:{    /* a paw */
+   const float toes=fminf(sn_disc(ax,y,8.1f,-1.4f,2.5f),sn_disc(ax,y,3.2f,-6.9f,2.8f));
+   return fminf(toes,fminf(sn_disc(ax,y,2.5f,5.4f,4.1f),sn_disc(x,y,0,3.3f,4.7f)));}
+  default:return fminf(fabsf(sn_disc(x,y,0,0,8.4f))-1.2f,sn_disc(x,y,0,0,3.1f));
+ }
+}
+/* A sign is worked out once (many roots) and kept: how much of each pixel it covers. */
+#define SN_SIGN_W (2*SN_SIGN_R)
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define SN_KEPT EXT_RAM_BSS_ATTR   /* 3.4 KB, not in the internal RAM */
+#else
+#define SN_KEPT
+#endif
+static inline const uint8_t*sn_sign_px(int sign){
+ static SN_KEPT uint8_t kept[SN_SIGN_DOG+1][SN_SIGN_W*SN_SIGN_W];static uint8_t have;
+ uint8_t*px=kept[sign];
+ if(!(have>>sign&1)){
+  for(int i=0;i<SN_SIGN_W*SN_SIGN_W;i++)
+   px[i]=(uint8_t)(sp_clamp(.5f-sn_sign(sign,(float)(i%SN_SIGN_W-SN_SIGN_R)+.5f,(float)(i/SN_SIGN_W-SN_SIGN_R)+.5f),0,1)*255.f+.5f);
+  have|=(uint8_t)(1u<<sign);
+ }
+ return px;
+}
+#define SN_NAME_W 58   /* a longer name is drawn narrower, never cut */
+static inline void sn_name(uint16_t*p,const sn_split*k,int cx,int y,const char*name){
+ const int full=(int)strlen(name)*9,w=full>SN_NAME_W?SN_NAME_W:full;
+ for(int yy=0;yy<17;yy++){
+  const uint16_t ink=sn_split_ink(k,y+yy);uint16_t*q=p+(y+yy)*368+cx-w/2;
+  for(int i=0;i<w;i++){   /* this pixel is columns a..b of the name, in 1/w columns */
+   const int a=i*full,b=a+full;int in=0;
+   for(int c=a/w;c*w<b;c++)if(home_font[(unsigned char)name[c/9]-32][yy]>>(c%9)&1)in+=((c+1)*w<b?(c+1)*w:b)-(c*w>a?c*w:a);
+   sn_dab(q+i,ink,(unsigned)(in*255/full),k->a);
+  }
+ }
+}
+#define SN_SLIDE_INK sn_565(sn_mix(SN_MUTED_RGB,SN_INK_RGB,75))   /* what is beside the knob: darker than a label, it can be touched */
+static inline void sensors_slide_draw(uint16_t*p,const sensors_view*v,int64_t now){
+ const sensors_modes*m=&v->data.modes;const sensors_slide*k=&v->slide;
+ const float cell=sensors_slide_cell(v);float at=k->at;
+ const bool live=sensors_fresh(v,now),knob=live&&(k->shown||sensors_slide_home(v,&at));
+ const uint16_t card=sn_565(SN_CARD_RGB);
+ sn_split split={0,0,theme_c(TA_ON),SN_SLIDE_INK,live?255:110};
+ ss_rrect(p,SENSORS_SLIDE_X0,SENSORS_SLIDE_Y0,SENSORS_SLIDE_X1,SENSORS_SLIDE_Y1,SN_TILE_R,card,255,1.f);
+ if(knob){
+  const float in=k->held?2.5f:4.f;   /* in the finger it is a little larger */
+  const unsigned wave=k->beat<16?k->beat:31u-k->beat;
+  split.y0=SENSORS_SLIDE_Y0+at+in;split.y1=SENSORS_SLIDE_Y0+at+cell-in;
+  ss_rrect(p,SENSORS_SLIDE_X0+in,split.y0,SENSORS_SLIDE_X1-in,split.y1,SN_TILE_R-in+1,sp_blend565(card,theme_c(TA_FILL),255-wave*6),255,1.f);
+ }
+ const int cx=(SENSORS_SLIDE_X0+SENSORS_SLIDE_X1)/2;
+ for(int i=0;i<m->count;i++){
+  const float mid=SENSORS_SLIDE_Y0+((float)i+.5f)*cell;
+  const bool sign=cell>=54;   /* with six stops there is room for the names only */
+  if(sign){
+   const uint8_t*px=sn_sign_px(sn_sign_of(m->name[i]));
+   for(int y=(int)lroundf(mid)-9-SN_SIGN_R,r=0;r<SN_SIGN_W;y++,r++){
+    const uint16_t ink=sn_split_ink(&split,y);uint16_t*q=p+y*368+cx-SN_SIGN_R;
+    for(int x=0;x<SN_SIGN_W;x++)sn_dab(q+x,ink,*px++,split.a);
+   }
+  }
+  sn_name(p,&split,cx,(int)lroundf(mid)+(sign?5:-9),m->name[i]);
+ }
 }
 #define HOME_TILE_OFF_INK theme_c(TC_TILE_OFF_INK)      /* (112,112,108) */
 #define HOME_TILE_OFF_PILL theme_c(TC_TILE_OFF_PILL)    /* (236,236,232) */
@@ -1006,10 +1128,10 @@ static inline void sensors_render(const home_ui*s,uint16_t*p){
  const char*note=sensors_note(v,now);
  if(note[0])home_center(p,0,SN_NOTE_Y,368,note,1,sn_565(sn_mix(SN_MUTED_RGB,SN_INK_RGB,40)));
  for(int i=0;i<SENSORS_TILES;i++){
-  int x,y;sensors_tile_box(i,&x,&y);
   sensors_tile t=sensors_tile_at(v,i,now);
-  sensors_tile_draw(p,x,y,&t);
+  sensors_tile_draw(p,sensors_box(v,i),&t);
  }
+ if(sensors_slide_on(v))sensors_slide_draw(p,v,now);
 }
 /* A provider tab's "Checking sign-in..." spinner turns (settings_render draws it under the same test). */
 static inline bool home_settings_spins(const home_ui*s){

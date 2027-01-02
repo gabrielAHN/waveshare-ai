@@ -125,6 +125,8 @@ SENSOR_PRESSURE=sensor.room_pressure
 SENSOR_PM1=sensor.room_pm1
 SENSOR_PM25=sensor.room_pm25
 SENSOR_PM10=sensor.room_pm10
+# optional, the slider of the Sensor page; without it nothing can be changed from a board
+HOUSE_MODE=input_select.house_mode
 ```
 
 Start it from the repository checkout:
@@ -154,6 +156,21 @@ response matches [sensor-endpoint.example.json](../../bridge/examples/sensor-end
 `now` is integer epoch seconds. States are strings. Missing, `unknown`, `unavailable` or nonnumeric
 states display `--`. Home Assistant availability, rather than `last_updated`, determines freshness:
 a valid steady reading can keep the same timestamp.
+
+### The house's modes (optional)
+
+With `HOUSE_MODE` the response also has
+
+```json
+"mode": {"state": "Home", "options": ["Home", "Night", "Away", "Dog"]}
+```
+
+and the Sensor page a slider with one stop for each option, in that order: 2 to 6 of them, each of 1 to 11 plain ASCII
+characters (an option that is not is left out). Home, Night, Away and Dog have their own sign, any other a plain one. To
+choose one, the bridge sends `POST` to the same resource URL with the header `X-Waveshare-Mode: Night` and no body. The
+adapter compares it with the entity's own options and calls `input_select.select_option` for that one entity; 200 or 204
+means it was taken. Let the proxy rule pass `GET` and `POST` on the exact path. A board that may read Sensor may also
+choose the mode, so give `providers.home_assistant.sign_in.groups` with that in mind.
 
 ## 3. Install and configure the bridge
 
@@ -246,7 +263,7 @@ continuous userinfo polling. Group membership is captured at approval time; appr
 - A request to the public sensor URL without a bearer, with the wrong client, scope or audience, or
   with an expired token is denied by the proxy without reaching the adapter.
 - A signed-out or disallowed board receives `409 home_auth`; an allowed board receives a 48-byte
-  WHS1 frame and plausible values. The bridge polls every 10 seconds while Sensor is open and caches
+  WHS1 frame (124-byte WHS2 from a firmware with the slider) and plausible values. The bridge polls every 10 seconds while Sensor is open and caches
   upstream data for 5 seconds.
 - The board and bridge contain no Home Assistant API token. A renderer image does not prove a live
   endpoint or physical device behavior.
@@ -259,5 +276,7 @@ continuous userinfo polling. Group membership is captured at approval time; appr
 | Sensor request refused | machine client, exact scope/audience/path and bearer-only proxy order |
 | `--` | entity exists, units are correct, and Home Assistant reports it available |
 | No readings | adapter service, private token, resource URL and JSON shape |
+| No slider | `HOUSE_MODE` set, the entity has at least two options of 1 to 11 ASCII characters, bridge up to date |
+| Slider goes back, "Mode not changed" | the proxy passes `POST` with `X-Waveshare-Mode`; Home Assistant took the option |
 
 [Bridge reference](../../bridge/README.md) · [security model](../../docs/SECURITY.md)

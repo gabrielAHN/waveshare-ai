@@ -1,3 +1,4 @@
+import http.client
 import importlib.util
 import json
 import os
@@ -48,8 +49,20 @@ class HomeAssistantHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         self.server.response_bytes.append((self.path, len(body)))
 
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.server.writes.append((self.path, self.headers.get("Authorization"), json.loads(body)))
+        self.send_response(self.server.write_status)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"[]")
+
     def log_message(self, format, *args):
         return
+
+
+MODE = "input_select.house_mode"
+MODES = ["Home", "Night", "Away", "Dog"]
 
 
 class SensorAdapterFunctionalTests(unittest.TestCase):
@@ -75,6 +88,8 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
 
         cls.backend = ThreadingHTTPServer(("127.0.0.1", 0), HomeAssistantHandler)
         cls.backend.requests = []
+        cls.backend.writes = []
+        cls.backend.write_status = 200
         cls.backend.responses = {}
         cls.backend.redirects = {}
         cls.backend.streaming_paths = set()
@@ -142,6 +157,8 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
 
     def setUp(self):
         self.backend.requests.clear()
+        self.backend.writes.clear()
+        self.backend.write_status = 200
         self.backend.responses.clear()
         self.backend.redirects.clear()
         self.backend.streaming_paths.clear()
@@ -396,6 +413,76 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
                 self.assertEqual(json.loads(body)["sensors"]["temperature"], {"state": "unavailable"})
                 self.assertNotIn(self.token.encode(), body)
                 self.assert_backend_credentials(6)
+
+    def choose(self, name=None, path=None, body=b""):
+        """POST to the adapter as the auth proxy forwards it; the status."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.adapter.server_port, timeout=5)
+        try:
+            connection.putrequest("POST", path or self.adapter_module.PATH)
+            for one in name if isinstance(name, list) else [name] if name is not None else []:
+                connection.putheader("X-Waveshare-Mode", one)
+            connection.putheader("Content-Length", str(len(body)))
+            connection.endheaders(body)
+            response = connection.getresponse()
+            self.assertNotIn(self.token.encode(), response.read(MAX_RESPONSE_BYTES))
+            return response.status
+        finally:
+            connection.close()
+
+    def with_mode(self, state="Home", options=MODES):
+        self.backend.responses[self.entity_path(MODE)] = {"state": state, "attributes": {"options": options, "icon": "mdi:home"}}
+        return mock.patch.object(self.adapter_module, "MODE", MODE)
+
+    def test_without_a_house_mode_there_is_none_to_read_or_to_choose(self):
+        self.assertEqual(self.adapter_module.MODE, "")
+        status, body = self.request_adapter()
+        self.assertEqual((status, set(json.loads(body))), (200, {"now", "sensors"}))
+        self.assertEqual(self.choose("Night"), 404)
+        self.assertEqual(self.backend.writes, [])
+
+    def test_the_mode_comes_with_the_readings(self):
+        with self.with_mode("Night"):
+            status, body = self.request_adapter()
+        self.assertEqual((status, json.loads(body)["mode"]), (200, {"state": "Night", "options": MODES}))
+        self.assert_backend_credentials(7)
+
+    def test_an_unusable_mode_entity_costs_the_slider_not_the_readings(self):
+        for broken in ({"state": "unavailable"}, {"state": "Home", "attributes": {"options": "Home"}}, {"state": "Home", "attributes": {"options": [1, 2]}}):
+            with self.subTest(broken=broken), self.with_mode():
+                self.backend.responses[self.entity_path(MODE)] = broken
+                status, body = self.request_adapter()
+                self.assertEqual((status, "mode" in json.loads(body)), (200, False))
+
+    def test_choosing_sets_that_one_entity_to_one_of_its_own_options(self):
+        with self.with_mode():
+            self.assertEqual(self.choose("Away"), 204)
+        self.assertEqual(self.backend.writes, [("/api/services/input_select/select_option", f"Bearer {self.token}", {"entity_id": MODE, "option": "Away"})])
+
+    def test_anything_else_is_refused_before_home_assistant(self):
+        with self.with_mode():
+            for name in ("Party", "home", "", "Away,Dog", '","entity_id":"lock.door', ["Away", "Dog"], None):
+                self.assertEqual(self.choose(name), 400, name)
+            self.assertEqual(self.choose("Away", body=b"{}"), 400)
+            self.assertEqual(self.choose("Away", path="/api/services/lock/unlock"), 404)
+            self.assertEqual(self.choose("Away", path=self.adapter_module.PATH + "?x=1"), 404)
+        self.assertEqual(self.backend.writes, [])
+
+    def test_home_assistant_does_not_take_it(self):
+        with self.with_mode():
+            self.backend.write_status = 500
+            self.assertEqual(self.choose("Away"), 502)
+            self.backend.write_status = 200
+            self.backend.responses[self.entity_path(MODE)] = b"{"
+            self.assertEqual(self.choose("Away"), 502)
+        self.assertEqual(len(self.backend.writes), 1)
+
+    def test_only_an_input_select_can_be_the_house_mode(self):
+        for value, good in (("input_select.house_mode", True), ("", True), ("lock.front_door", False), ("input_select.", False), ("input_select.a/../b", False)):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"HOUSE_MODE": value}):
+                if good:
+                    self.assertEqual(self.adapter_module.settings()[3], value)
+                else:
+                    self.assertRaises(SystemExit, self.adapter_module.settings)
 
     def test_malformed_json_returns_explicit_502(self):
         self.assert_explicit_upstream_error(b"{")

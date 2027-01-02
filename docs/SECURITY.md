@@ -69,6 +69,12 @@ bearer-only authz endpoint, without cookie login redirects. That client cannot r
 scopes. The service's Home Assistant credential stays behind the proxy. The bridge returns Sensor
 readings only for a board authorized by Home Assistant's phone/group policy.
 
+If the endpoint offers the house's modes, the same client may `POST` to that path to choose one, and
+**whoever may read Sensor on a board may then change the mode of the house**, with whatever Home Assistant
+automates on it. The bridge forwards only a name the endpoint itself lists, in a header, without a body.
+The endpoint is the boundary: it must accept the options of that one `input_select` and nothing else, as the
+example adapter does. Leave `HOUSE_MODE` unset for a Sensor tile that can only read.
+
 ### Ask: stock SDK in profile gateways
 
 The board connects to **`wss://<bridge>:8768/gadget/<bot>`**, pinned to the enrolled certificate.

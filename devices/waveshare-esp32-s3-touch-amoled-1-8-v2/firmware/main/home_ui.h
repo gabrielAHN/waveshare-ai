@@ -1344,6 +1344,8 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   else if(up_edge&&!page_touch){if(s->helper.holding)helper_release(&s->helper,now);helper_let_go(&s->helper);}
   home_bots_sync(s,now); /* a committed swipe shows the new bot's gate in the same frame */
  }
+ /* Sensor: the slider of the house's modes (sensors_view.h). Every sample of every page: a choice outlives its page. */
+ sensors_slide_step(&s->sensors,s->page==SENSORS&&!home_ha_off(s)&&sensors_fresh(&s->sensors,now),now,since,page_touch,down_edge,down,x,y);
  if(down){
   s->last_x=x;s->last_y=y;
   int dx=x-s->start_x,dy=y-s->start_y;
@@ -1367,7 +1369,7 @@ static inline void home_sample(home_ui*s,int64_t now,bool contact,int x,int y){
   else if(s->page==SPARKLES&&abs(dx)>=SPARKLE_FLICK_PX&&abs(dx)>abs(dy)*2&&now-s->start_us<=SPARKLE_FLICK_US)
    home_sparkle_swipe(s,dx);
   else if(home_settings_page(s)&&s->settings_gesture_cancel)home_settings_swipe(s,now,dx,dy);   /* sideways: back one level */
-  else if(tap)home_tap(s,s->start_x,s->start_y);
+  else if(tap&&!s->sensors.slide.mine)home_tap(s,s->start_x,s->start_y);
  }else if(up_edge&&s->page==HOME&&!s->home_slide_from&&s->drag_offset)home_carousel_release(s,now,false);  /* broken off: nearest tile */
  /* A tile opened from Home: its page slides up over Home. */
  if(entry==HOME&&s->page!=HOME){s->page_y=448;s->slide_page=s->page;s->motion_id++;home_slide_begin(s,HOME_MOTION_OPEN,now,HOME_OPEN_MS,-3.f*448);}

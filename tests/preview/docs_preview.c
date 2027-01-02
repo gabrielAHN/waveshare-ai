@@ -53,9 +53,9 @@ int main(int argc,char**argv){
  sessions(&s,7,3,SEA_AT);save(&s,"hermes--sparkles");
  memset(&s,0,sizeof s);s.page=SETTINGS;s.connected=s.saved=true;strcpy(s.credentials.ssid,"Example network");
  s.settings_tab=SETTINGS_MENU;s.battery=(battery_view){.known=true,.ok=true,.present=true,.percent=64,.vbat_mv=3812,.eta_min=-1};save(&s,"page-settings");  /* the Settings menu */
- /* Sensor: fresh readings, PM2.5 moderate (the Air tile reads "Okay"), the rest good. */
+ /* Sensor: fresh readings, PM2.5 moderate (the Air tile reads "Okay"), the rest good; the slider of the house's modes. */
  working(&s);s.page=SENSORS;s.input.stamp_us=now;s.sensors.attempts=1;s.sensors.http=200;
- s.sensors.data=(sensors_data){.valid=true,.state=SS_OK,.received_us=now};
+ s.sensors.data=(sensors_data){.valid=true,.state=SS_OK,.received_us=now,.modes={.count=4,.current=0,.name={"Home","Night","Away","Dog"}}};
  {static const int16_t x10[SENSORS_COUNT]={234,410,10120,30,120,200};
   static const uint8_t q[SENSORS_COUNT]={SQ_GOOD,SQ_GOOD,SQ_GOOD,SQ_GOOD,SQ_MEDIUM,SQ_GOOD};
   for(int i=0;i<SENSORS_COUNT;i++)s.sensors.data.r[i]=(sensors_row){.known=true,.x10=x10[i],.quality=q[i]};}
@@ -115,10 +115,10 @@ int main(int argc,char**argv){
  working(&s);s.page=SETTINGS;s.settings_tab=SETTINGS_HERMES;s.signin_shared=true;
  s.phone.st.flags|=PHONE_FLAG_SHARED;s.phone_ha.st.flags|=PHONE_FLAG_SHARED;save(&s,"home_assistant--settings-shared");
  working(&s);s.page=SENSORS;s.input.stamp_us=now;s.sensors.attempts=1;s.sensors.http=200;
- s.sensors.data=(sensors_data){.valid=true,.state=SS_OK,.received_us=now};
+ s.sensors.data=(sensors_data){.valid=true,.state=SS_OK,.received_us=now,.modes={.count=4,.current=0,.name={"Home","Night","Away","Dog"}}};
  {static const int16_t x10[SENSORS_COUNT]={234,410,10120,30,120,200};
   static const uint8_t q[SENSORS_COUNT]={SQ_GOOD,SQ_GOOD,SQ_GOOD,SQ_GOOD,SQ_MEDIUM,SQ_GOOD};
   for(int i=0;i<SENSORS_COUNT;i++)s.sensors.data.r[i]=(sensors_row){.known=true,.x10=x10[i],.quality=q[i]};}
- s.theme_mode=THEME_DARK;save(&s,"home_assistant--sensor-dark");
+ s.sensors.data.modes.current=1;s.theme_mode=THEME_DARK;s.accent=1;save(&s,"home_assistant--sensor-dark");
  return 0;
 }
