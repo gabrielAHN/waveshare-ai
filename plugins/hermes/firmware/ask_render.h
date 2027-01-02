@@ -22,10 +22,11 @@ static inline void ask_icon_check(uint16_t *p, int cx, int cy, uint16_t ink) {
 #include "ask_mic.h"   /* the round mic, and the mark over a chat that is pulled down */
 
 /* ---- captions ----------------------------------------------------------------------------------- */
-/* A pill of the page's own paper, nearly opaque, soft edges and no outline: ink on it reads over any light. */
-#define ASK_PILL_WARM 170   /* Light: this much (of 256) of the row colour is in it, so it shows on the white page as well */
+/* A pill of the page's own paper in the accent's hue, nearly opaque, soft edges and no outline: ink on it reads over any
+ * light. */
+#define ASK_PILL_TINT 170   /* Light: this much (of 256) of TA_PILL is in it, so it shows on the white page as well */
 static inline void ask_pill(uint16_t *p, int x, int y, int w, int h, int r) {
-  uint16_t paper = theme_dark() ? theme_c(TC_ROW) : sp_blend565(theme_c(TC_CARD), theme_c(TC_ROW), ASK_PILL_WARM);
+  uint16_t paper = theme_dark() ? theme_c(TA_PILL) : sp_blend565(theme_c(TC_CARD), theme_c(TA_PILL), ASK_PILL_TINT);
   ss_rrect(p, (float)x, (float)y, (float)(x + w), (float)(y + h), (float)r, paper, theme_dark() ? 214 : 232, 1);
 }
 static inline void ask_caption(uint16_t *p, int cx, int y, const char *text, uint16_t color) {

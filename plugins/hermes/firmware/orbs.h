@@ -132,99 +132,157 @@ static inline orbs_tone orbs_tone_of(int to, int from, float fade) {
   fade = orbs_clamp(fade, 0, 1);
   return (orbs_tone){to, fade > 0 ? from : to, fade * fade * (3 - 2 * fade)};
 }
-static inline float orbs_by(const float v[3], const orbs_tone *n) { return v[n->to] + (v[n->from] - v[n->to]) * n->u; }
-
 static uint16_t orbs_lut[4][ORBS_WARM][ORBS_LEVELS];
-static int orbs_lut_ready, orbs_lut_dark;
+static int orbs_lut_ready, orbs_lut_dark, orbs_lut_accent;
 static orbs_tone orbs_lut_tone;
 static float orbs_lut_glow;   /* how much of the gathered light's own colours is in the table */
-/* Colour theme (theme.h, set by the renderer before orbs_render): 0 = the light paper below, 1 = Dark:
- * the same warm orbs glowing as embers on black paper (AMOLED pixels off), dimmer so the Ask page's
- * light ink stays readable over them. */
-static int orbs_theme_dark;
+/* The theme (theme.h), set by the renderer before orbs_render: Light = soft lights on warm white paper, 1 = Dark: the same
+ * lights as embers on black paper (AMOLED pixels off), dimmer so the Ask page's light ink stays readable over them; and
+ * the accent, 0 Orange .. 4 Purple. */
+static int orbs_theme_dark, orbs_theme_accent;
 
 static inline float orbs_mix(float a, float b, float t) { return a + (b - a) * t; }
 
-/* Light theme: warm-white paper, orbs glow from pale lemon halos to golden-yellow cores with just a
- * hint of amber at the very centre. t = how bright (0..1), warm = each orb's hue: sunny yellow ..
- * golden; tint = the bot's accent, a shift of the core, rim and halo colours (0 = none). */
-static inline void orbs_colour_light(const orbs_tone *n, float warm, float t, float out[3]) {
-  static const float core_g[3] = {0, -26, -48}, core_b[3] = {0, -6, 52}, rim_g[3] = {0, -30, -46}, rim_b[3] = {0, -20, 44};
-  static const float halo_g[3] = {0, -12, -26}, halo_b[3] = {0, -28, 18};  /* coding: coral rose like its bot */
-  float R, G, B;
-  float cr = orbs_mix(255, 252, warm), cg = orbs_mix(206, 186, warm) + orbs_by(core_g, n), cb = orbs_mix(40, 30, warm) + orbs_by(core_b, n);
-  float er = orbs_mix(255, 255, warm), eg = orbs_mix(226, 212, warm) + orbs_by(rim_g, n), eb = orbs_mix(86, 70, warm) + orbs_by(rim_b, n);
-  float hr = 255, hg = orbs_mix(246, 240, warm) + orbs_by(halo_g, n), hb = orbs_mix(196, 184, warm) + orbs_by(halo_b, n);  /* lemon halo */
-  if (t < 0.16f) {            /* warm white paper */
-    float u = t / 0.16f;
-    R = 255; G = orbs_mix(252, 247, u); B = orbs_mix(247, 238, u);
-  } else if (t < 0.46f) {     /* soft peach halo */
-    float u = (t - 0.16f) / 0.30f; u = u * u * (3 - 2 * u);
-    R = orbs_mix(255, hr, u); G = orbs_mix(247, hg, u); B = orbs_mix(238, hb, u);
-  } else if (t < 0.60f) {     /* glowing orange rim */
-    float u = (t - 0.46f) / 0.14f;
-    R = orbs_mix(hr, er, u); G = orbs_mix(hg, eg, u); B = orbs_mix(hb, eb, u);
-  } else {                    /* molten orange core with a hot golden centre */
-    float u = (t - 0.60f) / 0.40f;
-    R = orbs_mix(er, cr, u); G = orbs_mix(eg, cg, u); B = orbs_mix(eb, cb, u);
-    if (u > 0.8f) { float h = (u - 0.8f) / 0.2f; R = orbs_mix(R, 250, h * .35f); G = orbs_mix(G, 170, h * .35f); B = orbs_mix(B, 30, h * .35f); }
-  }
-  out[0] = R; out[1] = G; out[2] = B;
-}
-/* Dark: black paper -> deep ember halo -> amber rim -> golden-orange core (the light stops and per-bot
- * accent shifts, scaled down). The brightest stays near (176,92,16): a soft glow that keeps the
- * bubbles' light ink readable and most of the panel dark. */
-static inline void orbs_colour_dark(const orbs_tone *n, float warm, float t, float out[3]) {
-  static const float core_g[3] = {0, -10, -18}, core_b[3] = {0, -2, 22}, rim_g[3] = {0, -10, -16}, rim_b[3] = {0, -5, 18};
-  static const float halo_g[3] = {0, -3, -7}, halo_b[3] = {0, -5, 7};
-  float R, G, B;
-  float cr = orbs_mix(166, 162, warm), cg = orbs_mix(92, 80, warm) + orbs_by(core_g, n), cb = orbs_mix(16, 10, warm) + orbs_by(core_b, n);
-  float er = orbs_mix(124, 120, warm), eg = orbs_mix(62, 54, warm) + orbs_by(rim_g, n), eb = orbs_mix(12, 8, warm) + orbs_by(rim_b, n);
-  float hr = 52, hg = orbs_mix(25, 22, warm) + orbs_by(halo_g, n), hb = orbs_mix(7, 5, warm) + orbs_by(halo_b, n);
-  if (t < 0.16f) {            /* black paper */
-    float u = t / 0.16f;
-    R = orbs_mix(0, 5, u); G = orbs_mix(0, 2, u); B = 0;
-  } else if (t < 0.46f) {     /* deep ember halo */
-    float u = (t - 0.16f) / 0.30f; u = u * u * (3 - 2 * u);
-    R = orbs_mix(5, hr, u); G = orbs_mix(2, hg, u); B = orbs_mix(0, hb, u);
-  } else if (t < 0.60f) {     /* amber rim */
-    float u = (t - 0.46f) / 0.14f;
-    R = orbs_mix(hr, er, u); G = orbs_mix(hg, eg, u); B = orbs_mix(hb, eb, u);
-  } else {                    /* golden-orange core */
-    float u = (t - 0.60f) / 0.40f;
-    R = orbs_mix(er, cr, u); G = orbs_mix(eg, cg, u); B = orbs_mix(eb, cb, u);
-    if (u > 0.8f) { float h = (u - 0.8f) / 0.2f; R = orbs_mix(R, 176, h * .35f); G = orbs_mix(G, 86, h * .35f); B = orbs_mix(B, 12, h * .35f); }
-  }
-  out[0] = R; out[1] = G; out[2] = B;
-}
-/* The gathered light: nearly white where it is strongest, right behind him, then golden, apricot, and
- * a breath of rose before it is gone. The two rows are its two sides (warm 0 and 1), which slowly turn. */
-static inline void orbs_colour_glow(int dark, const orbs_tone *n, float warm, float t, float out[3]) {
+/* The lights of every theme, [Light, Dark][accent]. An orb, from outside in: `near` the paper, its halo, its rim, its core,
+ * and a hint of `hot` in the very middle; the pairs are the two ends of the orbs' own hues (warm 0 and 1). `glow`: the light
+ * that gathers round Kotaro, from the paper to right behind him, where it is nearly white (orbs_light); its two sides slowly
+ * turn. `bot`: what bots 1 and 2 add to the halo, the rim, the core and the glow, so that another bot's light is a little
+ * another one. Orange is the golden light the page always had (pale lemon, golden yellow, a hint of amber; coral rose for bot
+ * 2). The others are the accent's own hue, its two ends to either side of it, as light as the golden ones are to the eye
+ * (OKLCH), so that what is written over them reads the same; tests/host/ask_theme_test.c holds all of it. */
+#define ORBS_ACCENTS 5
 #define ORBS_STOPS 7
+enum { ORBS_HALO, ORBS_RIM, ORBS_CORE, ORBS_GLOW, ORBS_PARTS };
+typedef struct {
+  uint8_t near[3], halo[2][3], rim[2][3], core[2][3], hot[3];
+  uint8_t glow[2][ORBS_STOPS][3];
+  int8_t bot[2][ORBS_PARTS][3];
+} orbs_palette;
+static const orbs_palette orbs_palettes[2][ORBS_ACCENTS] = {
+  {
+    {   /* Orange */
+      .near = {255, 247, 238}, .halo = {{255, 246, 196}, {255, 240, 184}}, .rim = {{255, 226, 86}, {255, 212, 70}},
+      .core = {{255, 206, 40}, {252, 186, 30}}, .hot = {250, 170, 30},
+      .glow = {{{255, 252, 247}, {255, 246, 226}, {255, 230, 180}, {255, 207, 112}, {255, 208, 92}, {255, 230, 154}, {255, 249, 228}},
+               {{255, 252, 247}, {255, 241, 229}, {255, 217, 188}, {255, 189, 132}, {255, 194, 106}, {255, 224, 158}, {255, 249, 230}}},
+      .bot = {{{0, -12, -28}, {0, -30, -20}, {0, -26, -6}, {0, -16, -10}}, {{0, -26, 18}, {0, -46, 44}, {0, -48, 52}, {0, -20, 24}}},
+    },
+    {   /* Blue */
+      .near = {247, 251, 255}, .halo = {{224, 241, 255}, {222, 237, 255}}, .rim = {{162, 214, 255}, {164, 204, 255}},
+      .core = {{111, 194, 255}, {117, 179, 255}}, .hot = {96, 174, 255},
+      .glow = {{{255, 252, 247}, {239, 248, 255}, {204, 232, 255}, {151, 209, 255}, {134, 203, 255}, {192, 227, 255}, {244, 250, 255}},
+               {{255, 252, 247}, {241, 247, 255}, {210, 230, 255}, {166, 205, 255}, {152, 198, 255}, {200, 224, 255}, {245, 250, 255}}},
+      .bot = {{{-3, 1, 0}, {-11, 3, 0}, {-22, 4, 0}, {-13, 3, 0}}, {{3, -1, 0}, {10, -2, 0}, {16, -4, 0}, {11, -4, 0}}},
+    },
+    {   /* Green */
+      .near = {246, 252, 248}, .halo = {{218, 248, 223}, {206, 247, 225}}, .rim = {{153, 230, 167}, {118, 227, 177}},
+      .core = {{101, 214, 128}, {0, 208, 144}}, .hot = {20, 202, 122},
+      .glow = {{{255, 252, 247}, {238, 251, 239}, {198, 242, 204}, {136, 228, 154}, {118, 222, 141}, {187, 238, 195}, {243, 252, 244}},
+               {{255, 252, 247}, {235, 251, 242}, {188, 243, 215}, {109, 231, 176}, {82, 226, 166}, {176, 240, 207}, {241, 252, 246}}},
+      .bot = {{{5, 0, -4}, {14, -2, -12}, {31, -3, -17}, {18, -3, -14}}, {{-3, 1, 5}, {-13, 1, 12}, {-62, 1, 17}, {-20, 1, 15}}},
+    },
+    {   /* Pink */
+      .near = {255, 248, 250}, .halo = {{255, 234, 238}, {255, 228, 239}}, .rim = {{255, 191, 204}, {255, 178, 212}},
+      .core = {{255, 155, 179}, {255, 133, 192}}, .hot = {255, 122, 177},
+      .glow = {{{255, 252, 247}, {255, 243, 245}, {255, 219, 226}, {255, 184, 199}, {255, 172, 190}, {255, 212, 220}, {255, 247, 248}},
+               {{255, 252, 247}, {255, 243, 248}, {255, 218, 233}, {255, 181, 214}, {255, 169, 208}, {255, 210, 229}, {255, 246, 250}}},
+      .bot = {{{0, 0, -3}, {0, 2, -10}, {0, 3, -15}, {0, 1, -11}}, {{0, -1, 4}, {0, -2, 11}, {-1, -3, 17}, {0, -3, 13}}},
+    },
+    {   /* Purple */
+      .near = {251, 249, 255}, .halo = {{243, 234, 255}, {236, 231, 255}}, .rim = {{221, 193, 255}, {205, 189, 255}},
+      .core = {{206, 161, 255}, {183, 156, 255}}, .hot = {187, 142, 255},
+      .glow = {{{255, 252, 247}, {249, 244, 255}, {236, 220, 255}, {218, 185, 255}, {213, 175, 255}, {232, 212, 255}, {251, 247, 255}},
+               {{255, 252, 247}, {247, 245, 255}, {230, 223, 255}, {206, 190, 255}, {200, 181, 255}, {224, 215, 255}, {249, 248, 255}}},
+      .bot = {{{4, -2, 0}, {11, -5, 0}, {15, -8, 0}, {12, -6, 0}}, {{-3, 1, 0}, {-9, 4, 0}, {-14, 7, 0}, {-11, 5, 0}}},
+    },
+  }, {
+    {   /* Orange */
+      .near = {5, 2, 0}, .halo = {{52, 25, 7}, {52, 22, 5}}, .rim = {{124, 62, 12}, {120, 54, 8}},
+      .core = {{166, 92, 16}, {162, 80, 10}}, .hot = {176, 86, 12},
+      .glow = {{{0, 0, 0}, {16, 7, 1}, {58, 27, 5}, {126, 67, 12}, {190, 112, 26}, {238, 168, 64}, {255, 226, 156}},
+               {{0, 0, 0}, {18, 5, 3}, {66, 21, 11}, {138, 54, 24}, {198, 96, 34}, {240, 156, 70}, {255, 222, 160}}},
+      .bot = {{{0, -3, -5}, {0, -10, -5}, {0, -10, -2}, {0, -16, -10}}, {{0, -7, 7}, {0, -16, 18}, {0, -18, 22}, {0, -20, 24}}},
+    },
+    {   /* Blue */
+      .near = {1, 2, 6}, .halo = {{0, 30, 56}, {5, 25, 58}}, .rim = {{0, 76, 128}, {14, 64, 139}},
+      .core = {{0, 108, 179}, {24, 90, 190}}, .hot = {15, 104, 205},
+      .glow = {{{0, 0, 0}, {1, 7, 17}, {0, 35, 63}, {0, 84, 140}, {0, 132, 217}, {114, 188, 255}, {204, 230, 255}},
+               {{0, 0, 0}, {2, 6, 18}, {7, 31, 69}, {29, 77, 153}, {62, 125, 224}, {137, 183, 255}, {211, 228, 255}}},
+      .bot = {{{-5, 2, -4}, {-11, 5, -14}, {-20, 7, -19}, {-37, 5, -10}}, {{8, -2, 0}, {28, -4, 1}, {37, -6, 2}, {26, -5, 1}}},
+    },
+    {   /* Green */
+      .near = {0, 3, 1}, .halo = {{0, 37, 10}, {0, 34, 20}}, .rim = {{0, 90, 36}, {0, 82, 55}},
+      .core = {{0, 127, 54}, {0, 115, 78}}, .hot = {0, 129, 76},
+      .glow = {{{0, 0, 0}, {1, 9, 2}, {0, 41, 12}, {0, 96, 39}, {3, 151, 66}, {118, 201, 135}, {202, 234, 206}},
+               {{0, 0, 0}, {0, 9, 4}, {0, 40, 24}, {0, 94, 63}, {0, 149, 102}, {93, 204, 155}, {195, 235, 214}}},
+      .bot = {{{0, 1, -8}, {0, 1, -18}, {0, 2, -24}, {1, 2, -24}}, {{0, 0, 6}, {0, -1, 11}, {0, -1, 15}, {0, -1, 14}}},
+    },
+    {   /* Pink */
+      .near = {5, 1, 2}, .halo = {{54, 14, 26}, {50, 10, 32}}, .rim = {{131, 37, 67}, {121, 30, 80}},
+      .core = {{182, 55, 96}, {167, 45, 112}}, .hot = {185, 54, 115},
+      .glow = {{{0, 0, 0}, {16, 3, 5}, {62, 12, 28}, {139, 41, 72}, {206, 78, 116}, {250, 148, 172}, {255, 217, 224}},
+               {{0, 0, 0}, {15, 3, 8}, {59, 13, 38}, {134, 42, 91}, {199, 80, 141}, {244, 149, 193}, {255, 216, 232}}},
+      .bot = {{{1, 0, -6}, {3, -1, -12}, {4, -1, -16}, {3, -1, -14}}, {{-2, 1, 5}, {-4, 2, 12}, {-5, 3, 15}, {-5, 2, 14}}},
+    },
+    {   /* Purple */
+      .near = {2, 1, 6}, .halo = {{33, 18, 52}, {26, 16, 54}}, .rim = {{81, 45, 124}, {66, 42, 126}},
+      .core = {{115, 66, 173}, {93, 61, 173}}, .hot = {112, 69, 185},
+      .glow = {{{0, 0, 0}, {8, 4, 16}, {40, 21, 64}, {95, 58, 142}, {146, 99, 209}, {196, 162, 248}, {232, 220, 255}},
+               {{0, 0, 0}, {7, 5, 17}, {35, 24, 67}, {84, 62, 148}, {131, 105, 217}, {183, 166, 255}, {226, 222, 255}}},
+      .bot = {{{4, -1, -2}, {9, -4, -6}, {12, -5, -8}, {11, -4, -7}}, {{-5, 2, 2}, {-10, 3, 5}, {-14, 5, 6}, {-13, 5, 6}}},
+    },
+  }};
+static inline const orbs_palette *orbs_palette_of(int dark, int accent) { return &orbs_palettes[dark != 0][accent >= 0 && accent < ORBS_ACCENTS ? accent : 0]; }
+/* One channel of what the bot adds to a part of the light; while another bot comes, of both. */
+static inline float orbs_by(const orbs_palette *p, const orbs_tone *n, int part, int c) {
+  const float to = n->to ? p->bot[n->to - 1][part][c] : 0, from = n->from ? p->bot[n->from - 1][part][c] : 0;
+  return to + (from - to) * n->u;
+}
+/* An orb on its own way, from outside in: the paper, `near`, its halo, its rim, its core, the middle. warm = the orb's own hue. */
+enum { ORBS_ORB = 6 };
+static inline void orbs_orb(const orbs_palette *p, int dark, const orbs_tone *n, float warm, float s[ORBS_ORB][3]) {
+  static const float paper[3] = {255, 252, 247};
+  for (int c = 0; c < 3; c++) {
+    s[0][c] = dark ? 0 : paper[c];
+    s[1][c] = p->near[c];
+    s[2][c] = orbs_mix(p->halo[0][c], p->halo[1][c], warm) + orbs_by(p, n, ORBS_HALO, c);
+    s[3][c] = orbs_mix(p->rim[0][c], p->rim[1][c], warm) + orbs_by(p, n, ORBS_RIM, c);
+    s[4][c] = orbs_mix(p->core[0][c], p->core[1][c], warm) + orbs_by(p, n, ORBS_CORE, c);
+    s[5][c] = p->hot[c];
+  }
+}
+/* ... and its colour where it is t bright (0..1). */
+static inline void orbs_colour_orb(float s[ORBS_ORB][3], float t, float out[3]) {
+  static const float at[5] = {0, .16f, .46f, .60f, 1}, in[4] = {.16f, .30f, .14f, .40f};
+  const int k = t < at[1] ? 0 : (t < at[2] ? 1 : (t < at[3] ? 2 : 3));
+  float u = (t - at[k]) / in[k];
+  const float middle = k == 3 && u > .8f ? (u - .8f) / .2f * .35f : 0;
+  if (k == 1) u = u * u * (3 - 2 * u);   /* the halo fades in softly */
+  for (int c = 0; c < 3; c++) out[c] = orbs_clamp(orbs_mix(orbs_mix(s[k][c], s[k + 1][c], u), s[5][c], middle), 0, 255);
+}
+/* The gathered light: its two sides are warm 0 and 1. */
+static inline void orbs_colour_glow(const orbs_palette *p, int dark, const orbs_tone *n, float warm, float t, float out[3]) {
   static const float at[ORBS_STOPS] = {0, .10f, .24f, .40f, .56f, .74f, 1};
-  static const uint8_t ramp[2][2][ORBS_STOPS][3] = {
-    {{{255, 252, 247}, {255, 246, 226}, {255, 230, 180}, {255, 207, 112}, {255, 208, 92}, {255, 230, 154}, {255, 249, 228}},
-     {{255, 252, 247}, {255, 241, 229}, {255, 217, 188}, {255, 189, 132}, {255, 194, 106}, {255, 224, 158}, {255, 249, 230}}},
-    {{{0, 0, 0}, {16, 7, 1}, {58, 27, 5}, {126, 67, 12}, {190, 112, 26}, {238, 168, 64}, {255, 226, 156}},
-     {{0, 0, 0}, {18, 5, 3}, {66, 21, 11}, {138, 54, 24}, {198, 96, 34}, {240, 156, 70}, {255, 222, 160}}}};
-  static const float shift_g[3] = {0, -16, -20}, shift_b[3] = {0, -10, 24};   /* the bot's accent */
-  const float shift[3] = {0, orbs_by(shift_g, n), orbs_by(shift_b, n)};
   int k = 1;
   while (k < ORBS_STOPS - 1 && t > at[k]) k++;
-  float u = orbs_clamp((t - at[k - 1]) / (at[k] - at[k - 1]), 0, 1), strong = 4 * t * (1 - t) * (dark ? .6f : 1.f);
+  const float u = orbs_clamp((t - at[k - 1]) / (at[k] - at[k - 1]), 0, 1), strong = 4 * t * (1 - t) * (dark ? .6f : 1.f);
   for (int c = 0; c < 3; c++) {
-    const uint8_t (*a)[3] = ramp[dark][0], (*b)[3] = ramp[dark][1];
-    out[c] = orbs_clamp(orbs_mix(orbs_mix(a[k - 1][c], a[k][c], u), orbs_mix(b[k - 1][c], b[k][c], u), warm) + shift[c] * strong, 0, 255);
+    const float a = orbs_mix(p->glow[0][k - 1][c], p->glow[0][k][c], u), b = orbs_mix(p->glow[1][k - 1][c], p->glow[1][k][c], u);
+    out[c] = orbs_clamp(orbs_mix(a, b, warm) + orbs_by(p, n, ORBS_GLOW, c) * strong, 0, 255);
   }
 }
 static inline void orbs_build_lut_glow(orbs_tone tone, float glow) {
   static const float bayer[4] = {-0.375f, 0.125f, 0.375f, -0.125f};
   const int dark = orbs_theme_dark != 0;
-  for (int w = 0; w < ORBS_WARM; w++)
+  const orbs_palette *pal = orbs_palette_of(dark, orbs_theme_accent);
+  for (int w = 0; w < ORBS_WARM; w++) {
+    const float warm = w / (float)(ORBS_WARM - 1);
+    float orb[ORBS_ORB][3];
+    orbs_orb(pal, dark, &tone, warm, orb);
     for (int i = 0; i < ORBS_LEVELS; i++) {
-      float t = i / (float)(ORBS_LEVELS - 1), warm = w / (float)(ORBS_WARM - 1), a[3] = {0}, b[3] = {0};
-      if (glow < 1) (dark ? orbs_colour_dark : orbs_colour_light)(&tone, warm, t, a);
-      if (glow > 0) orbs_colour_glow(dark, &tone, warm, t, b);
+      float t = i / (float)(ORBS_LEVELS - 1), a[3] = {0}, b[3] = {0};
+      if (glow < 1) orbs_colour_orb(orb, t, a);
+      if (glow > 0) orbs_colour_glow(pal, dark, &tone, warm, t, b);
       for (int c = 0; c < 3; c++) a[c] = glow <= 0 ? a[c] : (glow >= 1 ? b[c] : orbs_mix(a[c], b[c], glow));
       for (int ph = 0; ph < 4; ph++) {
         float d = bayer[ph];
@@ -234,9 +292,11 @@ static inline void orbs_build_lut_glow(orbs_tone tone, float glow) {
         orbs_lut[ph][w][i] = (uint16_t)((r << 11) | (g << 5) | bl);
       }
     }
+  }
   orbs_lut_ready = 1;
   orbs_lut_tone = tone;
   orbs_lut_dark = dark;
+  orbs_lut_accent = orbs_theme_accent;
   orbs_lut_glow = glow;
 }
 static inline void orbs_build_lut(int tint) { orbs_build_lut_glow(orbs_tone_of(tint, tint, 0), 0); }
@@ -294,7 +354,8 @@ static inline void orbs_render(const orbs_motion *m, uint16_t *p) {
   if (!m || !p) return;
   const float near = orbs_clamp(m->gather, 0, 1), far = orbs_clamp((1 - near) * 1.6f, 0, 1), loose = far * far * (3 - 2 * far);
   const orbs_tone tone = orbs_tone_of(m->tint, m->from, m->fade), *was = &orbs_lut_tone;
-  if (!orbs_lut_ready || was->to != tone.to || was->from != tone.from || was->u != tone.u || orbs_lut_dark != (orbs_theme_dark != 0) || orbs_lut_glow != near) orbs_build_lut_glow(tone, near);
+  if (!orbs_lut_ready || was->to != tone.to || was->from != tone.from || was->u != tone.u || orbs_lut_dark != (orbs_theme_dark != 0) || orbs_lut_accent != orbs_theme_accent ||
+      orbs_lut_glow != near) orbs_build_lut_glow(tone, near);
   float x[ORBS_MAX], y[ORBS_MAX], r[ORBS_MAX], r2[ORBS_MAX];
   int n = orbs_layout(m, x, y, r);
   for (int i = 0; i < n; i++) r2[i] = r[i] * r[i];

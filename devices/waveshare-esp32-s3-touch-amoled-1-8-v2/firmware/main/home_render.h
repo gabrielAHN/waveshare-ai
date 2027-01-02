@@ -410,7 +410,7 @@ static inline void helper_bot_header(uint16_t*p,const helper_view*h,const char*n
 }
 static inline void helper_render_view(const helper_view*h,uint16_t*p,const char*name,int look,const char*reset){
  SP_STAMP(0);
- orbs_theme_dark=theme_dark();  /* the orbs stay warm; Dark glows them on black paper */
+ orbs_theme_dark=theme_dark();orbs_theme_accent=theme_accent_now();  /* the lights are the accent's own; Dark glows them on black paper */
  orbs_render(&h->orbs,p);
  SP_STAMP(1);
  helper_render_overlay(h,p,HELPER_CHAT_CLIP,look,reset);

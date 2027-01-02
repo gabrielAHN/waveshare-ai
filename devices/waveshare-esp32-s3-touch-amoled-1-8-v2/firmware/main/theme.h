@@ -100,6 +100,7 @@ typedef enum {
  TA_TEXT,          /* the accent as text or a glyph on the page (hints, countdown digit) */
  TA_FULL,          /* Settings > Battery charge at 100 % */
  TA_NOTE,          /* power-off countdown note ("Release to cancel") */
+ TA_PILL,          /* Ask: the caption's pill, TC_ROW in the accent's own hue */
  THEME_ROLES
 } theme_role;
 #define THEME_ACCENT_ROLES (THEME_ROLES-TC_NEUTRALS)
@@ -132,23 +133,23 @@ static const theme_rgb theme_neutral[THEME_MODES][TC_NEUTRALS]={
   [TC_SN_RULE]={66,64,72},[TC_SN_CORE]={20,20,24},[TC_SN_TINT]={18,18,22},
  },
 };
-/* Per accent: FILL, TINT, ON, TEXT, FULL, NOTE. Light Orange = the original HH_ORANGE / HH_PEACH /
- * white / HH_ORANGE / battery-full orange / HH_PEACH. Dark: black labels on the accent fill, and the
+/* Per accent: FILL, TINT, ON, TEXT, FULL, NOTE, PILL. Light Orange = the original HH_ORANGE / HH_PEACH /
+ * white / HH_ORANGE / battery-full orange / HH_PEACH / the row colour. Dark: black labels on the accent fill, and the
  * accent lifted 35 % toward white wherever it is text on a dark surface. */
 static const theme_rgb theme_accent_tbl[THEME_MODES][THEME_ACCENTS][THEME_ACCENT_ROLES]={
  {
-  {{238,112,28},{255,196,140},{255,255,255},{238,112,28},{250,150,40},{255,196,140}},   /* Orange */
-  {{64,132,240},{160,194,248},{255,255,255},{64,132,240},{112,163,244},{160,194,248}},  /* Blue */
-  {{46,164,104},{150,210,180},{255,255,255},{46,164,104},{98,187,142},{150,210,180}},   /* Green */
-  {{226,82,146},{240,168,200},{255,255,255},{226,82,146},{233,125,173},{240,168,200}},  /* Pink */
-  {{138,96,228},{196,176,242},{255,255,255},{138,96,228},{167,136,235},{196,176,242}},  /* Purple */
+  {{238,112,28},{255,196,140},{255,255,255},{238,112,28},{250,150,40},{255,196,140},{255,228,196}},   /* Orange */
+  {{64,132,240},{160,194,248},{255,255,255},{64,132,240},{112,163,244},{160,194,248},{216,231,255}},  /* Blue */
+  {{46,164,104},{150,210,180},{255,255,255},{46,164,104},{98,187,142},{150,210,180},{204,241,217}},   /* Green */
+  {{226,82,146},{240,168,200},{255,255,255},{226,82,146},{233,125,173},{240,168,200},{255,219,231}},  /* Pink */
+  {{138,96,228},{196,176,242},{255,255,255},{138,96,228},{167,136,235},{196,176,242},{231,226,255}},  /* Purple */
  },
  {
-  {{238,112,28},{107,50,13},{0,0,0},{244,162,107},{250,150,40},{176,170,162}},
-  {{64,132,240},{29,59,108},{0,0,0},{131,175,245},{112,163,244},{176,170,162}},
-  {{46,164,104},{21,74,47},{0,0,0},{119,196,157},{98,187,142},{176,170,162}},
-  {{226,82,146},{102,37,66},{0,0,0},{236,143,184},{233,125,173},{176,170,162}},
-  {{138,96,228},{62,43,103},{0,0,0},{179,152,237},{167,136,235},{176,170,162}},
+  {{238,112,28},{107,50,13},{0,0,0},{244,162,107},{250,150,40},{176,170,162},{40,38,36}},
+  {{64,132,240},{29,59,108},{0,0,0},{131,175,245},{112,163,244},{176,170,162},{34,39,48}},
+  {{46,164,104},{21,74,47},{0,0,0},{119,196,157},{98,187,142},{176,170,162},{32,42,35}},
+  {{226,82,146},{102,37,66},{0,0,0},{236,143,184},{233,125,173},{176,170,162},{46,35,39}},
+  {{138,96,228},{62,43,103},{0,0,0},{179,152,237},{167,136,235},{176,170,162},{39,37,47}},
  },
 };
 /* Your words on the Ask page follow the accent too: bubble, waiting dots (dim phase), drop shadow per
