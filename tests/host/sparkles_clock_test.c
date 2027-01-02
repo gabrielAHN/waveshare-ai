@@ -17,12 +17,15 @@ static int moments(float *second) {
   *second = s.input.scene.time - from;
   return n;
 }
-/* How large a held light or bubble is after a second and a half under the finger. */
+/* How large a held light or bubble is after a second and a half under the finger: the first that is well in the picture (a
+ * bubble's middle leaves it at the upper right). */
 static float held(void) {
   picture(px);
-  const float x = s.input.scene.style == SP_DEEP ? sp_deep_b[0].sx : sp_sea->star[0].sx, y = s.input.scene.style == SP_DEEP ? sp_deep_b[0].sy : sp_sea->star[0].sy;
+  const bool deep = s.input.scene.style == SP_DEEP; float x = -1, y = -1; int at = -1;
+  for (int i = 0; i < (int)(deep ? sp_deep_n : sp_sea_n) && at < 0; i++) { x = deep ? sp_deep_b[i].sx : sp_sea->star[i].sx; y = deep ? sp_deep_b[i].sy : sp_sea->star[i].sy; if (x > 20 && x < SPARKLES_W - 20 && y > 20 && y < SPARKLES_H - 20) at = i; }
+  assert(at >= 0);
   for (int i = 0; i < 150; i++) { t += 10000; home_sample(&s, t, true, (int)x, (int)y); if (i % 3 == 0) picture(px); }
-  const float swell = s.input.scene.style == SP_DEEP ? sp_deep_b[0].swell : sp_sea->star[0].swell;
+  const float swell = deep ? sp_deep_b[at].swell : sp_sea->star[at].swell;
   for (int i = 0; i < 30; i++) { t += 10000; home_sample(&s, t, false, 0, 0); }
   return swell;
 }
@@ -57,10 +60,10 @@ static void day_and_night(int style, int sessions, int finger) {
   int back = 0; float worst = 0, step = 0, jump = 0, far = 0;
   for (int day = 0; day < 2; day++) {
     while (s.input.scene.time < SP_CLOCK_DAY - 65) sparkles_advance(&s.input.scene, 1, 0, 0, 0);
-    picture(px); mark at[3] = {{0}}; float held = 0; sp_own own[SP_OWN_MAX]; unsigned owns = 0; int x = 184, y = 224;
+    picture(px); mark at[3] = {{0}}; float held = 0; sp_own own[SP_OWN_MAX]; unsigned owns = 0; int x = 184, y = 224, hold = 0;
     for (int i = 0; i < 240; i++) {
       if (finger == 1) { x = (int)(184 + 120 * cosf((float)i * .05f)); y = (int)(240 + 120 * sinf((float)i * .05f)); }
-      else if (finger == 2 && i == 20) { const mark m = mark_of(0); x = (int)m.x; y = (int)m.y; }
+      else if (finger == 2 && i == 20) { mark m; for (hold = 0; m = mark_of(hold), m.x < 20 || m.x > SPARKLES_W - 20 || m.y < 20 || m.y > SPARKLES_H - 20; hold++) assert(hold + 1 < sessions); x = (int)m.x; y = (int)m.y; }   /* one that is well in the picture */
       const float before = s.input.scene.time; t += 33333; home_sample(&s, t, finger && i >= 20 && i < 210, x, y); picture(next);
       long d = 0; for (int k = 0; k < SPARKLES_PIXELS; k++) d += abs((next[k] >> 5 & 63) - (px[k] >> 5 & 63));
       const float mean = (float)d / SPARKLES_PIXELS; const bool now = s.input.scene.time < before; back += now;
@@ -69,11 +72,11 @@ static void day_and_night(int style, int sessions, int finger) {
         if (now) assert(m.a > .6f && at[k].a > .6f);                        /* every session still has its own */
         if (i > 2 && m.a > 0 && at[k].a > 0 && m.y < at[k].y + 60) { const float l = hypotf(m.x - at[k].x, m.y - at[k].y) + fabsf(m.r - at[k].r); if (now) jump = fmaxf(jump, l); else far = fmaxf(far, l); }
         at[k] = m; }
-      if (now && finger == 2) assert(held > .8f && swell_of(0) > held - .05f);      /* and the finger keeps hold of it */
+      if (now && finger == 2) assert(held > .8f && swell_of(hold) > held - .05f);      /* and the finger keeps hold of it */
       if (now && finger == 1) { unsigned same = 0; assert(owns > 3);              /* what it left behind is still there */
         for (unsigned j = 0; j < owns; j++) for (unsigned k = 0; k < sp_own_n; k++) if (sp_owns[k].k == own[j].k) { same++; assert(hypotf(sp_owns[k].x - own[j].x, sp_owns[k].y - own[j].y) < 6 && fabsf(sp_owns[k].r - own[j].r) < 3); }
         assert(same + 1 >= owns); }
-      held = sessions ? swell_of(0) : 0; memcpy(own, sp_owns, sizeof own); owns = sp_own_n; memcpy(px, next, sizeof px);
+      held = sessions ? swell_of(hold) : 0; memcpy(own, sp_owns, sizeof own); owns = sp_own_n; memcpy(px, next, sizeof px);
     }
   }
   printf("%s, %d sessions, finger %d, shown day and night: back %d times; a picture differs %.3f a pixel there, %.3f at most elsewhere; a session's moves %.1f px there, %.1f elsewhere\n", style ? "Deep" : "Sea ", sessions, finger, back, worst, step, jump, far);
@@ -90,7 +93,9 @@ static void opened_again(int style) {
     const float left = s.input.scene.time; while (s.input.scene.time < left + 4000) sparkles_advance(&s.input.scene, 1, 0, 0, 0);
     s.page = SPARKLES; run(.02f); s.input.scene.style = s.input.scene.style_from = style; picture(px);
     assert(s.input.scene.time < 120);
-    for (int k = 0; k < 3; k++) { const mark m = mark_of(k); assert(m.a > .6f && m.r > 15); }
+    int young = 0;                                                                       /* (one that happens to set out just then has yet to grow) */
+    for (int k = 0; k < 3; k++) { const mark m = mark_of(k); const bool now = style == SP_DEEP && s.input.scene.time - sp_deep_b[k].out < .7f; young += now; assert(m.a > (now ? .1f : .6f) && m.r > (now ? 6 : 15)); }
+    assert(young < 2);
   }
 }
 /* Deep's beams never repeat, so they count the rounds: what they change by from one update to the next, in shades over them all. */

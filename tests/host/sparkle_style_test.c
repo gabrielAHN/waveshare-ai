@@ -55,12 +55,13 @@ int main(int argc,char**argv){
  static const char*names[SP_STYLES]={"0-sea","1-deep"};
  for(int k=0;k<SP_STYLES;k++){render_style(k,7.3f);int r,g,b;mean(&r,&g,&b);save(dir,names[k]);
   printf("style %s mean=%d,%d,%d\n",sparkle_style_name(k),r,g,b);}
- /* crossfade: halfway through, the water sits between light Sea and dark Deep, both ways */
+ /* crossfade: halfway through, the water sits between blue Sea and grey Deep, both ways */
  for(int to=0;to<SP_STYLES;to++){int a[3],b[3],m[3];render_style(!to,10.f);mean(&a[0],&a[1],&a[2]);render_style(to,10.f);mean(&b[0],&b[1],&b[2]);
   sparkles_state c={.time=10.f,.style=to,.style_from=!to,.style_at=10.f-SP_STYLE_FADE/2};
   assert(sparkles_render_direct(&c,px,SPARKLES_PIXELS));mean(&m[0],&m[1],&m[2]);save(dir,to?"2-sea-to-deep":"3-deep-to-sea");
   printf("crossfade to %s: from=%d,%d,%d mid=%d,%d,%d to=%d,%d,%d\n",sparkle_style_name(to),a[0],a[1],a[2],m[0],m[1],m[2],b[0],b[1],b[2]);
-  for(int k=0;k<3;k++){float way=(float)(m[k]-a[k])/(b[k]-a[k]);assert(abs(b[k]-a[k])>40&&way>.2f&&way<.8f);}
+  /* (their red is nearly the same, so it only has to stay there; green and blue tell how far it is) */
+  assert(abs(m[0]-a[0])<=abs(b[0]-a[0])+6);for(int k=1;k<3;k++){float way=(float)(m[k]-a[k])/(b[k]-a[k]);assert(abs(b[k]-a[k])>8+16*k&&way>.2f&&way<.8f);}
   assert(sp_style_mix(&c,10.f-SP_STYLE_FADE/2)==0&&sp_style_mix(&c,10.f+SP_STYLE_FADE)==256);}
  /* label pixels over the page right after the swipe */
  {home_ui v={0};v.page=SPARKLES;v.session_off=false;v.input.scene.time=5;home_sparkle_style(&v,1);assert(v.input.scene.style==1);v.input.scene.time=5.2f;

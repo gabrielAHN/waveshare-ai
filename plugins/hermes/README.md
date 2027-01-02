@@ -8,17 +8,19 @@ each selected profile's stock Gadget SDK gateway. It is the default plugin build
 | ![Sea Sparkles scene](images/sparkles.png) | ![Ask idle state](images/ask-idle-helper.png) | ![Ask working state](images/ask-running.png) | ![Ask reply](images/ask-done.png) |
 
 These are firmware host renders with scripted placeholder activity, names and replies, not photos.
-Sparkles shows open/working sessions. It opens on **Deep**: sunlight falling through dark water with one
-bubble per open session. While a session works its bubble is large and rides a stream of tiny ones, out of a cloud at
-the lower left and away to the upper right; while it is idle it is small and stays in the cloud. Every
-session has its own outline: cap, dome, bean, ball, oval, disc or pear. Tap a session's bubble and it grows for a
-moment; hold it and it follows your finger, let go and it floats on. A session that starts to work swells too. Touch
-open water and bubbles of your own come out, several at once, each of its own size and outline: a tap gives three to
-six, a held finger a steady stream, a drag a trail. They rise and are gone a few seconds later. The other bubbles make
-room.
-The Sparkles tile on Home is
-the page itself, edge to edge, with the same bubbles. Every Home tile is its service alone,
-large on a plain page, with no name and no frame, only a word below it when it is not ready.
+Sparkles shows open/working sessions. It opens on **Deep**: sunlight falling through water with one bubble per open
+session and nothing else in it. Their shapes, and the light in them, are measured from a reference clip of rising air
+bubbles (a generated one, not a film): drop, lump, lens, dome, cap, helmet and bean. Each session has its own and
+slowly changes form as it rises. While a session works its bubble is large: it comes out of the haze at the lower
+left, passes the sun on its right and leaves over the top; while it is idle it is small and stays in the haze. Two
+that come close press into each other: their skins join into one with a waist, and they go on together for some
+seconds before they part. A thin dark line stays between them, as in the clip, so the sessions can still be counted,
+and no more than three are ever in one. Tap a session's bubble and it grows for a moment; hold it and it follows your
+finger, let go and it floats on. A session that starts to work swells too. Touch open water and bubbles of your own
+come out, several at once, each of its own size and outline: a tap gives three to six, a held finger a steady stream,
+a drag a trail. They rise and are gone a few seconds later. The other bubbles make room. The Sparkles tile on Home is
+the page itself, edge to edge, with the same bubbles. Every Home tile is its service alone, large on a plain page,
+with no name and no frame, only a word below it when it is not ready.
 Swipe sideways for **Sea** (pictured): light on soft, powder blue water, one light per open session. A working session's is
 large and flashes again and again, an idle one's is small and quiet. Hold a light and it grows and goes with your finger.
 Touch open water and soft sparkles of your own come out the same way, each its own size and look (a round glow, an oval

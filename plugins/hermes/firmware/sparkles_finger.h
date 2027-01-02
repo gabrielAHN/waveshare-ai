@@ -205,6 +205,7 @@ static inline void sp_own_inside(float dt){
 static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(*taken)(unsigned press),void(*drift)(sp_own*o,float now,float dt)){
  const bool over=!fall&&sp_own_fall!=0;                                     /* just come over from Deep */
  sp_own_fall=fall;sp_own_sea=fall?0:sp_style_mix(s,now)*(1.f/256);
+ const bool both=sp_style_mix(s,now)<256;                                   /* the other style's picture still shows them all */
  const unsigned oldest=s->press_n>SP_PRESSES?s->press_n-SP_PRESSES:0;
  if(sp_own_time<0||now<sp_own_time||now-sp_own_time>.7f||s->press_n<sp_own_looked){   /* the page just opened: only a finger that is still down counts */
   sp_own_n=0;sp_own_looked=s->press_n;sp_own_time=now;sp_own_way.press=0;
@@ -214,7 +215,7 @@ static inline void sp_own_step(const sparkles_state*s,float now,float fall,bool(
  const float dt=sp_clamp(now-sp_own_time,0,.25f);sp_own_time=now;
  unsigned keep=0;
  for(unsigned i=0;i<sp_own_n;i++){
-  sp_own o=sp_owns[i];if((fall||over)&&o.y<(over?-1.15f*o.r:-1.6f*o.full))continue;   /* rising ones leave over the top, once they are out of sight */
+  sp_own o=sp_owns[i];if(((fall&&!both)||over)&&o.y<(over?-1.15f*o.r:-1.6f*o.full))continue;   /* rising ones leave over the top, once they are out of sight */
   if(over&&o.y<1.25f*o.r+15)o.fade=fmaxf(o.fade,1/SP_OWN_HURRY);           /* a sea has no way out there: those nearly out go out */
   o.age+=dt;
   o.px=o.x;o.py=o.y;if(o.age>0&&!sp_own_move(&o,now,fminf(o.age,dt),drift))continue;

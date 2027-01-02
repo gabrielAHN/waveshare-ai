@@ -377,7 +377,7 @@ static void on_a_session(int style) {
 }
 
 /* Shapes that are told apart at the size they are drawn: Deep's outlines, Sea's looks. */
-static bool inside(const sp_deep_shape *h, float u, float v) { static sp_deep_tone full[SP_DEEP_Q]; if (!full[0].rim) memset(full, 255, sizeof full); float dk; return sp_deep_shade(h, full, u, v, 0, -1, &dk) > 0; }
+static bool inside(const sp_deep_shape *h, float u, float v) { const float U = (u * h->c + v * h->s) / h->wide, V = (v * h->c - u * h->s) * h->wide; return hypotf(U, V) < sp_deep_edge(h->at, h->flip, U, V); }
 static void outlines(void) {
   page(SP_DEEP, 0); static sp_deep_shape got[400]; static float R[400]; int n = 0;
   for (int k = 0; k < 45; k++) { frame(1.f / 15, 184, 300, true);

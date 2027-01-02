@@ -71,14 +71,7 @@ static inline void home_tile_bubbles(const home_ui*s,uint16_t*p){
  if(!count&&!sp_deep_n)return;   /* the last one still pops */
  float crowd=sp_deep_crowd(count);
  sp_deep_step(s->live.ids,s->live.idle,count,now,crowd);
- sp_deep_sprite_n=0;
- for(unsigned i=0;i<sp_deep_n;i++){
-  sp_deep_bubble*b=&sp_deep_b[i];float r=sp_deep_size(b,now,crowd),x,y,a;
-  sp_deep_place(b,now,r,&x,&y,&a);
-  if(b->gone>=0){float u=b->gone*(1.f/SP_DEEP_POP);r*=1+.55f*u;a*=(1-u)*(1-u);}
-  sp_deep_shape h=sp_deep_shape_of(b->form,now,r,sp_deep_softness(b)*(1-b->swell),.55f*b->swell,sp_deep_lean(b->y)*b->work);
-  sp_deep_put(x+ox,y,r,a,&h,SP_DEEP_SUN_X+ox,SP_DEEP_SUN_Y);b->sx=x;b->sy=y;b->sr=r;
- }
+ sp_deep_sprite_n=0;sp_deep_note(NULL,now,crowd,ox);
  int cols[2]={ox<0?0:ox,ox+368>368?368:ox+368};
  sp_deep_over(p,368,ox?home_tile_columns:NULL,cols);
 }

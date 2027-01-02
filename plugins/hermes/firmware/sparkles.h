@@ -7,7 +7,7 @@
 #include <assert.h>
 /* The Sparkles page: moving water with one thing on it per open Hermes session, in two styles.
  *   sparkles_sea.h     light on powder blue water, a sparkle per session
- *   sparkles_deep.h    the sun seen from under dark water, a bubble per session
+ *   sparkles_deep.h    the sun seen from under water, a bubble per session
  *   sparkles_finger.h  what a finger makes in either
  * Here: the scene's state and clock, what the styles share, and the change from one to the other.
  * Output: native LCD-order RGB565 frames, 368 pixels per row (direct owner, direct_main.c).

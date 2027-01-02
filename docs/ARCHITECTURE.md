@@ -50,9 +50,10 @@ board -- pinned HTTPS --> bridge -- scoped machine token --> dashboard /usage, /
    counters and canonical provider evidence, never message contents or account usage calls.
    IDs become HMAC pseudonyms with the private `board.key` and the fixed domain label defined in
    `live_bridge.py`. Both styles draw one thing per open session and nothing else: a bubble in Deep
-   (`sparkles_deep.h`), a light on the water in Sea (`sparkles_sea.h`), large while the session works and small
-   while it is idle. The frame also carries the working sessions' token rate (level 0..5) and each session's
-   provider (Anthropic, OpenAI Codex and OpenRouter have explicit codes, unknown stays neutral); neither is drawn.
+   (`sparkles_deep.h`; outlines and light from `sparkles_clip.h`), a light on the water in Sea
+   (`sparkles_sea.h`), large while the session works and small while it is idle. The frame also carries
+   the working sessions' token rate (level 0..5) and each session's provider (Anthropic, OpenAI Codex
+   and OpenRouter have explicit codes, unknown stays neutral); neither is drawn.
    Stale/failed/empty live evidence clears automatic activity; what a finger makes (`sparkles_finger.h`) remains
    independent. Device live freshness is 10 s.
    Settings > Sparkles picks what drives them (`sparkle_source.h`): Hermes sessions (default), Home Assistant or Off,
