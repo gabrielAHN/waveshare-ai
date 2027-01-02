@@ -45,6 +45,7 @@ typedef struct { bool valid; uint8_t state; int64_t received_us; sensors_row r[S
 /* The slider: its knob, and a mode chosen on it until the house has it (sensors_slide_step). Modes are counted from 1 here. */
 typedef struct {
   float at, grip;         /* the knob's upper edge below the slider's; the finger below the knob's */
+  int16_t x0;             /* where the stroke began: pulling away is measured from there */
   int64_t ask_us;         /* when it was chosen */
   int64_t bad_us;         /* not taken: the note says so until then (0 = no note) */
   uint8_t want, sent;     /* chosen here and not settled yet; on its way to the house (0 = none) */
@@ -70,6 +71,7 @@ static inline bool sensors_modes_decode(sensors_modes *m, unsigned count, const 
     int n = 0;
     while (n < SENSORS_MODE_BYTES && t[n] >= 32 && t[n] < 127) n++;
     if ((n > 0) != (i < count) || n == SENSORS_MODE_BYTES) return false;
+    for (unsigned j = 0; j < i && i < count; j++) if (!memcmp(t, f + 4 + j * SENSORS_MODE_BYTES, SENSORS_MODE_BYTES)) return false;   /* two stops of one name could never settle */
     for (int k = n; k < SENSORS_MODE_BYTES; k++) if (t[k]) return false;
     memcpy(m->name[i], t, SENSORS_MODE_BYTES);
   }
@@ -157,7 +159,7 @@ static inline const char *sensors_note(const sensors_view *v, int64_t now_us) {
 #define SENSORS_SLIDE_Y0 50
 #define SENSORS_SLIDE_Y1 330
 #define SENSORS_SLIDE_NEAR 6                     /* a touch this far beside it is on it; the glass's very edge, where a hand holds the board, is not */
-#define SENSORS_SLIDE_AWAY 70                    /* so far to its left the finger lets it go */
+#define SENSORS_SLIDE_AWAY 70                    /* so far to the left of where the stroke began the finger lets it go */
 #define SENSORS_SLIDE_TAU .07f                   /* how fast the knob goes to its place, s */
 #define SENSORS_ASK_US (12LL * 1000 * 1000)      /* a choice that could not be sent by then is dropped, not sent later */
 #define SENSORS_BAD_US (4LL * 1000 * 1000)
@@ -192,10 +194,11 @@ static inline void sensors_slide_step(sensors_view *v, bool usable, int64_t now_
   const float cell = sensors_slide_cell(v), end = (float)(SENSORS_SLIDE_Y1 - SENSORS_SLIDE_Y0) - cell, finger = (float)(y - SENSORS_SLIDE_Y0);
   if (down_edge && touch && x >= SENSORS_SLIDE_X0 - SENSORS_SLIDE_NEAR && x < SENSORS_SLIDE_X1 + SENSORS_SLIDE_NEAR && y >= SENSORS_SLIDE_Y0 - SENSORS_SLIDE_NEAR && y < SENSORS_SLIDE_Y1 + SENSORS_SLIDE_NEAR) {
     k->mine = k->held = true;
+    k->x0 = (int16_t)x;
     k->loose = !(k->shown && finger >= k->at && finger < k->at + cell);
     k->grip = k->loose ? cell * .5f : finger - k->at;
   }
-  if (k->held && (!touch || x < SENSORS_SLIDE_X0 - SENSORS_SLIDE_AWAY)) k->held = false;
+  if (k->held && (!touch || x <= k->x0 - SENSORS_SLIDE_AWAY)) k->held = false;
   float to = 0;
   if (k->held) {
     to = finger - k->grip;

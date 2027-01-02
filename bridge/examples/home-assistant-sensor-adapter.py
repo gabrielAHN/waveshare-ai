@@ -101,7 +101,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             sensors = {key: {"state": state(entity)} for key, entity in ENTITIES.items()}
-            mode = house_mode()
+            try:
+                mode = house_mode()
+            except (OSError, ValueError, urllib.error.URLError):     # the slider is optional: the readings still go out
+                mode = None
             body = {"now": int(time.time()), "sensors": sensors, **({"mode": mode} if mode else {})}
             payload = json.dumps(body, separators=(",", ":")).encode()
         except (OSError, ValueError, urllib.error.URLError, json.JSONDecodeError):

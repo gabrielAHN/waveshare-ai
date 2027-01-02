@@ -68,6 +68,7 @@ static void decoding(void) {
   BAD(f[3] = '3'); BAD(f[4] = 1); BAD(f[5] = SS_REFUSED + 1); BAD(f[5] = SS_UNREACHABLE); BAD(f[6] = 5); BAD(f[7] = 7); BAD(f[7] = 3); BAD(f[7] = 5);
   BAD(f[44] = 4); BAD(f[45] = 1); BAD(f[46] = 1); BAD(f[47] = 1);
   BAD(memset(f + 48, 'A', 12)); BAD(f[48] = 0); BAD(f[49] = 0xC3); BAD(f[49] = '\n'); BAD(f[48 + 11] = 'x'); BAD(f[48 + 5 * 12 + 3] = 'x');
+  BAD(memcpy(f + 48 + 12, "Home", 5)); BAD(memcpy(f + 48 + 3 * 12, "Home", 5)); BAD(memcpy(f + 48 + 3 * 12, "Away", 5));   /* two equal names */
   n = frame2(f, house, 4, 1); f[60] ^= 1; d = kept; assert(!sensors_decode(&d, f, n, T0) && !memcmp(&d, &kept, sizeof d));   /* the CRC */
   n = frame2(f, house, 4, 1); assert(!sensors_decode(&d, f, n - 1, T0) && !sensors_decode(&d, f, n + 1, T0) && !sensors_decode(&d, f, SENSORS_FRAME_SIZE, T0));
   n = frame1(f); f[7] = 4; seal(f, n); assert(!sensors_decode(&d, f, n, T0));
@@ -140,7 +141,22 @@ static void choosing(void) {
   for (int x = 120; x < CX; x += 10) step(true, x, stop_y(3, 4));   /* come back, it is not taken again */
   step(false, 0, 0); rest(600);
   assert(asked(NULL) && knob() == knob_at(1, 4) && !s.sensors.refresh);
+  /* pulling away is measured from where the stroke began: 60 px to the left keeps it, 75 lets it go, wherever it began */
+  for (int x0 = SENSORS_SLIDE_X0; x0 < SENSORS_SLIDE_X1; x0 += 21) for (int away = 60; away <= 75; away += 15) {
+    open_page(house, 4, 0);
+    for (int y = stop_y(0, 4); y < stop_y(3, 4); y += 5) step(true, x0, y);
+    for (int x = x0; x > x0 - away; x--) step(true, x, stop_y(3, 4));
+    step(true, x0 - away, stop_y(3, 4)); step(false, 0, 0); rest(600);
+    assert(asked(away == 60 ? "Dog" : NULL) && knob() == (away == 60 ? knob_at(3, 4) : 0));
+  }
+  /* just under the slider, in the pull zone, nothing is chosen */
+  for (int y = SENSORS_SLIDE_Y1 + SENSORS_SLIDE_NEAR; y < 350; y++) {
+    open_page(house, 4, 0);
+    stroke(CX, y, CX, y, 80); rest(300);
+    assert(asked(NULL) && !s.sensors.slide.held && knob() == 0);
+  }
   /* a touch that begins elsewhere is never the slider's */
+  open_page(house, 4, 1);
   stroke(150, 120, CX, stop_y(3, 4), 300); stroke(150, stop_y(3, 4), 150, stop_y(3, 4), 80); rest(300);
   assert(asked(NULL) && knob() == knob_at(1, 4) && s.sensors.refresh);   /* the tap read the sensors again */
   /* the very edge of the glass is where it is held */

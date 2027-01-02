@@ -247,7 +247,8 @@ class HomeSource:
         self.credentials, self.client, self.mono = credentials, client, mono
         self.log = log or (lambda message: print(message, flush=True))
         self.cached, self.cached_at = None, float('-inf')     # (state, readings, modes)
-        self.lock = asyncio.Lock()
+        self.lock = asyncio.Lock()      # the cache and its reads
+        self.choosing = asyncio.Lock()  # one set_mode at a time; the slow exchanges are not under self.lock
         self.announced = None
 
     async def _ask(self, method, extra=None):
@@ -276,7 +277,12 @@ class HomeSource:
                     if response.status != 200 and not (method == 'POST' and response.status == 204):
                         return ST_UNREACHABLE, b''
                     self.credentials.accepted()
-                    data = await response.content.read(65537)
+                    data = b''
+                    while len(data) <= 65536:     # read() gives only what has arrived so far
+                        chunk = await response.content.read(65537 - len(data))
+                        if not chunk:
+                            break
+                        data += chunk
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
                 return ST_UNREACHABLE, b''
             finally:
@@ -316,14 +322,16 @@ class HomeSource:
     async def set_mode(self, name):
         """Choose a mode of the house: (200, WHS2 with what the house says now), or (status, None): 422 it is none of its
         modes, 403 the auth proxy refused, 502 the endpoint or Home Assistant did not take it."""
-        async with self.lock:
-            modes = (await self._read())[2]
+        async with self.choosing:
+            async with self.lock:
+                modes = (await self._read())[2]
             if modes is None or name not in modes[0]:
                 return 422, None
             state, _ = await self._ask('POST', {'X-Waveshare-Mode': name})
-            self.cached_at = float('-inf')     # whatever came of it, the next frame is a new reading
-            if state != ST_OK:
-                self.log(f'Home mode: {name} was {"refused by the auth proxy" if state == ST_REFUSED else "not taken"}.')
-                return (403 if state == ST_REFUSED else 502), None
-            self.log(f'Home mode: {name} chosen on a board.')
-            return 200, encode_frame2(*await self._read())
+            async with self.lock:
+                self.cached_at = float('-inf')     # whatever came of it, the next frame is a new reading
+                if state != ST_OK:
+                    self.log(f'Home mode: {name} was {"refused by the auth proxy" if state == ST_REFUSED else "not taken"}.')
+                    return (403 if state == ST_REFUSED else 502), None
+                self.log(f'Home mode: {name} chosen on a board.')
+                return 200, encode_frame2(*await self._read())

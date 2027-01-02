@@ -1,4 +1,5 @@
 """Sensor tile: WHS1 frame, the reading bands, the configurable endpoint/scope, and the /v1/home route checks."""
+import asyncio
 import json
 import struct
 import unittest
@@ -293,6 +294,112 @@ class ModeTests(unittest.IsolatedAsyncioTestCase):
         gateway.refuse_first, gateway.requests = True, []
         self.assertEqual((await source.set_mode('Night'))[0], 200)
         self.assertEqual([w[3] for w in gateway.writes], ['Bearer machine-token-2', 'Bearer machine-token-3'])
+
+
+class EdgeTests(unittest.IsolatedAsyncioTestCase):
+    """What the endpoint does to the request: redirects, size, chunks, and a slow choosing."""
+
+    async def start(self, app):
+        self.servers = getattr(self, 'servers', [])
+        server = TestServer(app, host='127.0.0.1')
+        await server.start_server()
+        self.servers.append(server)
+        return server
+
+    async def source(self, app):
+        server = await self.start(app)
+        self.session = aiohttp.ClientSession()
+        self.clock = [0.0]
+        resource = {'resource_url': f'http://127.0.0.1:{server.port}/api/waveshare-sensors', 'resource_host_header': 'example.com'}
+        return hs.HomeSource(resource, FakeCredentials(), self.session, mono=lambda: self.clock[0], log=lambda *_: None)
+
+    async def asyncTearDown(self):
+        await self.session.close()
+        for server in self.servers:
+            await server.close()
+
+    async def other_host(self):
+        seen = []
+        async def any_request(request):
+            seen.append((request.method, request.headers.get('Authorization')))
+            return web.json_response(with_mode())
+        app = web.Application()
+        app.router.add_route('*', '/{tail:.*}', any_request)
+        return seen, await self.start(app)
+
+    async def test_a_redirect_is_not_followed_and_the_bearer_stays_home(self):
+        seen, other = await self.other_host()
+        for status in (301, 302, 307, 308):
+            answer_get = [False]
+            async def route(request):
+                if request.method == 'GET' and answer_get[0]:
+                    return web.json_response(with_mode())
+                return web.Response(status=status, headers={'Location': f'http://127.0.0.1:{other.port}/x'})
+            app = web.Application()
+            app.router.add_route('*', '/api/waveshare-sensors', route)
+            source = await self.source(app)
+            self.assertEqual(hs.decode_frame2(await source.frame(2))[0], hs.ST_UNREACHABLE, status)     # GET redirected
+            answer_get[0] = True
+            self.clock[0] += 100
+            self.assertEqual(await source.set_mode('Night'), (502, None), status)     # POST redirected
+            await self.session.close()
+        self.assertEqual(seen, [])
+
+    async def test_a_body_over_the_limit_is_refused(self):
+        for pad, want in ((65536 - len(json.dumps(with_mode())) - 12, hs.ST_OK), (65536, hs.ST_UNREACHABLE)):
+            body = json.dumps({**with_mode(), 'pad': 'x' * max(0, pad)}).encode()
+            async def big(request, body=body):
+                return web.Response(body=body, content_type='application/json')
+            app = web.Application()
+            app.router.add_get('/api/waveshare-sensors', big)
+            source = await self.source(app)
+            self.assertEqual(hs.decode_frame2(await source.frame(2))[0], want, len(body))
+            await self.session.close()
+
+    async def test_a_body_in_several_chunks_is_read_to_the_end(self):
+        body = json.dumps(with_mode('Night')).encode()
+        async def chunked(request):
+            response = web.StreamResponse(headers={'Content-Type': 'application/json'})
+            await response.prepare(request)
+            for cut in range(0, len(body), 100):
+                await response.write(body[cut:cut + 100])
+                await asyncio.sleep(0.02)
+            return response
+        app = web.Application()
+        app.router.add_get('/api/waveshare-sensors', chunked)
+        source = await self.source(app)
+        state, rows, modes = hs.decode_frame2(await source.frame(2))
+        self.assertEqual((state, rows['temperature'][0], modes), (hs.ST_OK, 25.4, (tuple(HOUSE), 1)))
+
+    async def test_a_slow_choosing_does_not_hold_up_the_readings(self):
+        gateway, release, arrived = GatewayServer(with_mode('Home')), asyncio.Event(), asyncio.Event()
+        async def sensor(request):
+            return web.json_response(gateway.body)
+        async def slow(request):
+            arrived.set()
+            await release.wait()
+            gateway.body = {**gateway.body, 'mode': {**gateway.body['mode'], 'state': request.headers['X-Waveshare-Mode']}}
+            gateway.writes.append(request.headers['X-Waveshare-Mode'])
+            return web.Response(status=204)
+        app = web.Application()
+        app.router.add_get('/api/waveshare-sensors', sensor)
+        app.router.add_post('/api/waveshare-sensors', slow)
+        source = await self.source(app)
+        await source.frame(2)
+        first = asyncio.ensure_future(source.set_mode('Night'))
+        await asyncio.wait_for(arrived.wait(), 5)
+        second = asyncio.ensure_future(source.set_mode('Away'))
+        self.clock[0] += 100     # the cache has run out: the frame is a new reading, while the POST waits
+        state, _, modes = hs.decode_frame2(await asyncio.wait_for(source.frame(2), 2))
+        self.assertEqual((state, modes), (hs.ST_OK, (tuple(HOUSE), 0)))
+        await asyncio.sleep(0.05)
+        self.assertEqual(gateway.writes, [])      # the second choosing waits for the first
+        release.set()
+        status, frame = await asyncio.wait_for(first, 5)
+        self.assertEqual((status, hs.decode_frame2(frame)[2]), (200, (tuple(HOUSE), 1)))
+        self.assertEqual((await asyncio.wait_for(second, 5))[0], 200)
+        self.assertEqual(gateway.writes, ['Night', 'Away'])
+        self.assertEqual(hs.decode_frame2(await source.frame(2))[2], (tuple(HOUSE), 2))     # never the reading from before
 
 
 class ClientFileTests(unittest.TestCase):

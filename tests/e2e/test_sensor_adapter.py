@@ -38,6 +38,9 @@ class HomeAssistantHandler(BaseHTTPRequestHandler):
             self.send_header("Location", location)
             self.end_headers()
             return
+        if self.path in self.server.statuses:
+            self.send_error(self.server.statuses[self.path])
+            return
         body = self.server.responses.get(self.path, b'{"state":"unavailable"}')
         if not isinstance(body, bytes):
             body = json.dumps(body, separators=(",", ":")).encode()
@@ -92,6 +95,7 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
         cls.backend.write_status = 200
         cls.backend.responses = {}
         cls.backend.redirects = {}
+        cls.backend.statuses = {}
         cls.backend.streaming_paths = set()
         cls.backend.response_bytes = []
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -161,6 +165,7 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
         self.backend.write_status = 200
         self.backend.responses.clear()
         self.backend.redirects.clear()
+        self.backend.statuses.clear()
         self.backend.streaming_paths.clear()
         self.backend.response_bytes.clear()
         self.tls_catcher.requests.clear()
@@ -453,6 +458,16 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
                 status, body = self.request_adapter()
                 self.assertEqual((status, "mode" in json.loads(body)), (200, False))
 
+    def test_a_missing_failing_or_malformed_mode_entity_costs_only_the_mode(self):
+        for label, answer in (("404", 404), ("500", 500), ("malformed", b"{"), ("not an object", b"[]")):
+            with self.subTest(label), self.with_mode():
+                if isinstance(answer, int):
+                    self.backend.statuses[self.entity_path(MODE)] = answer
+                else:
+                    self.backend.responses[self.entity_path(MODE)] = answer
+                status, body = self.request_adapter()
+                self.assertEqual((status, set(json.loads(body))), (200, {"now", "sensors"}))
+
     def test_choosing_sets_that_one_entity_to_one_of_its_own_options(self):
         with self.with_mode():
             self.assertEqual(self.choose("Away"), 204)
@@ -465,6 +480,20 @@ class SensorAdapterFunctionalTests(unittest.TestCase):
             self.assertEqual(self.choose("Away", body=b"{}"), 400)
             self.assertEqual(self.choose("Away", path="/api/services/lock/unlock"), 404)
             self.assertEqual(self.choose("Away", path=self.adapter_module.PATH + "?x=1"), 404)
+        self.assertEqual(self.backend.writes, [])
+
+    def test_a_transfer_encoding_is_refused(self):
+        with self.with_mode():
+            connection = http.client.HTTPConnection("127.0.0.1", self.adapter.server_port, timeout=5)
+            try:
+                connection.putrequest("POST", self.adapter_module.PATH)
+                connection.putheader("X-Waveshare-Mode", "Away")
+                connection.putheader("Content-Length", "0")
+                connection.putheader("Transfer-Encoding", "chunked")
+                connection.endheaders()
+                self.assertEqual(connection.getresponse().status, 400)
+            finally:
+                connection.close()
         self.assertEqual(self.backend.writes, [])
 
     def test_home_assistant_does_not_take_it(self):
