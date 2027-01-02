@@ -7,5 +7,6 @@
     "pm1": {"state": "2", "at": 1789999700},
     "pm25": {"state": "4", "at": 1789999700},
     "pm10": {"state": "unavailable", "at": 1789990000}
-  }
+  },
+  "mode": {"state": "Home", "options": ["Home", "Night", "Away", "Dog"]}
 }

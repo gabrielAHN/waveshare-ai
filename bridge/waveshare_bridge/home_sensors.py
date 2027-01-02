@@ -1,4 +1,5 @@
-"""Sensor tile: GET /v1/home -> WHS1 frame for the board (air-quality readings from Home Assistant).
+"""Sensor tile: GET /v1/home -> WHS1 frame for the board (air-quality readings from Home Assistant), and the
+house's modes: WHS2 for a board that asks for it, POST /v1/home to choose one.
 
 Everything site-specific is configuration (``home-client.json`` in the bridge config dir); no
 hostname, path or provider is built in. Auth, end to end:
@@ -20,11 +21,22 @@ The endpoint's JSON contract (docs/SETUP.md "Sensor endpoint"):
    "sensors": {"temperature"|"humidity"|"pressure"|"pm1"|"pm25"|"pm10":
                {"state": "<number as text, or 'unavailable'/'unknown'>", "at": <epoch seconds>}}}
   Units: degC, %RH, hPa, ug/m3. Missing keys or a non-numeric state show "--" on the board.
+  Optional: {"mode": {"state": "Home", "options": ["Home", "Night", ...]}} (an input_select): the board then has a
+  slider with one stop per option, in that order. Choosing one is ``POST <resource_url>`` with the header
+  ``X-Waveshare-Mode: <option>`` and no body; any 200 or 204 means Home Assistant took it. The endpoint decides what may
+  be chosen: let it pass the options of that one input_select and nothing else. Without "mode" there is no slider.
 
 WHS1 (little-endian, FRAME_SIZE = 48):
   'WHS1' u8 version(1) u8 state u8 count(6) u8 0      state: 0 ok, 1 not set up, 2 unreachable, 3 refused
   6 x { i16 value_x10 (NONE16 unknown) u8 status(0 good,1 medium,2 bad,3 unknown) u8 0
         u16 age_s (NONE16 unknown, capped) }             order: temp C, humidity %, pressure hPa, PM1, PM2.5, PM10
+  u32 crc32(all previous bytes)
+
+WHS2 (FRAME2_SIZE = 124), only for a board that sends ``X-Home-Frame: 2`` (older ones refuse what they do not know):
+  'WHS2' u8 version(2) u8 state u8 count(6) u8 modes(0..6, 0 = no slider)
+  6 x reading, as above
+  u8 current mode (NONE8 unknown) u8 0 u16 0
+  6 x 12 bytes: the modes' names, ASCII, padded with 0 (at least one)
   u32 crc32(all previous bytes)
 """
 from __future__ import annotations
@@ -41,6 +53,10 @@ MAGIC, VERSION = b'WHS1', 1
 KEYS = ('temperature', 'humidity', 'pressure', 'pm1', 'pm25', 'pm10')
 NONE16 = 0xFFFF
 FRAME_SIZE = 8 + len(KEYS) * 6 + 4
+MAGIC2, VERSION2, NONE8 = b'WHS2', 2, 0xFF
+MODES_MAX, MODE_BYTES = 6, 12      # a stop of the slider holds a name of 11 characters at most
+FRAME2_SIZE = FRAME_SIZE + 4 + MODES_MAX * MODE_BYTES
+_MODE_NAME = re.compile(r'[!-~](?:[ -~]{0,9}[!-~])?')   # plain ASCII, 1..11, no space at either end
 ST_OK, ST_SETUP, ST_UNREACHABLE, ST_REFUSED = 0, 1, 2, 3
 GOOD, MEDIUM, BAD, UNKNOWN = 0, 1, 2, 3
 CACHE_S = 5.0
@@ -72,8 +88,8 @@ def status(key, value):
     return GOOD if value <= 54 else (MEDIUM if value <= 154 else BAD)   # pm10
 
 
-def encode_frame(state, sensors):
-    out = bytearray(struct.pack('<4sBBBB', MAGIC, VERSION, state, len(KEYS), 0))
+def _rows(state, sensors):
+    out = bytearray()
     for key in KEYS:
         item = sensors.get(key) if state == ST_OK else None
         value = item.get('value') if isinstance(item, dict) else None
@@ -86,9 +102,26 @@ def encode_frame(state, sensors):
             value = None          # an old reading is not a current one
         raw = NONE16 if value is None else int(round(value * 10)) & 0xFFFF
         out += struct.pack('<HBBH', raw, status(key, value), 0, NONE16 if age is None else min(age, NONE16 - 1))
-    out += struct.pack('<I', zlib.crc32(out))
-    assert len(out) == FRAME_SIZE
     return bytes(out)
+
+
+def _sealed(out, size):
+    out += struct.pack('<I', zlib.crc32(out))
+    assert len(out) == size
+    return out
+
+
+def encode_frame(state, sensors):
+    return _sealed(struct.pack('<4sBBBB', MAGIC, VERSION, state, len(KEYS), 0) + _rows(state, sensors), FRAME_SIZE)
+
+
+def encode_frame2(state, sensors, modes):
+    """``modes``: (names, index of the current one or None), or None. Only a good reading carries them."""
+    names, current = modes if modes is not None and state == ST_OK else ((), None)
+    out = struct.pack('<4sBBBB', MAGIC2, VERSION2, state, len(KEYS), len(names)) + _rows(state, sensors)
+    out += struct.pack('<BBH', NONE8 if current is None else current, 0, 0)
+    out += b''.join(struct.pack(f'{MODE_BYTES}s', name.encode('ascii')) for name in names)
+    return _sealed(out + bytes(MODE_BYTES * (MODES_MAX - len(names))), FRAME2_SIZE)
 
 
 def decode_frame(data):
@@ -98,12 +131,30 @@ def decode_frame(data):
     magic, version, state, count, _ = struct.unpack('<4sBBBB', data[:8])
     if magic != MAGIC or version != VERSION or count != len(KEYS):
         raise ValueError('bad frame')
+    return state, _decode_rows(data)
+
+
+def decode_frame2(data):
+    """Round-trip helper for tests: (state, readings as decode_frame, (names, current|None) or None)."""
+    if len(data) != FRAME2_SIZE or zlib.crc32(data[:-4]) != struct.unpack('<I', data[-4:])[0]:
+        raise ValueError('bad frame')
+    magic, version, state, count, modes = struct.unpack('<4sBBBB', data[:8])
+    if magic != MAGIC2 or version != VERSION2 or count != len(KEYS) or modes > MODES_MAX:
+        raise ValueError('bad frame')
+    at = 8 + len(KEYS) * 6
+    names = [data[at + 4 + i * MODE_BYTES:at + 4 + (i + 1) * MODE_BYTES].rstrip(b'\0').decode('ascii') for i in range(MODES_MAX)]
+    if not all(names[:modes]) or any(names[modes:]):
+        raise ValueError('bad frame')
+    return state, _decode_rows(data), (tuple(names[:modes]), None if data[at] == NONE8 else data[at]) if modes else None
+
+
+def _decode_rows(data):
     out = {}
     for i, key in enumerate(KEYS):
         raw, st, _, age = struct.unpack('<HBBH', data[8 + i * 6:14 + i * 6])
         value = None if raw == NONE16 else struct.unpack('<h', struct.pack('<H', raw))[0] / 10
         out[key] = (value, st, None if age == NONE16 else age)
-    return state, out
+    return out
 
 
 HOME_REFUSAL = 'home_auth'
@@ -170,66 +221,109 @@ def _readings(body):
     return out
 
 
+def _modes(body):
+    """{'mode': {'state': str, 'options': [str, ...]}} -> (names, index of the current one or None), None = no slider.
+    An option that is no plain short name is left out (it could not be shown); with fewer than two nothing is to be chosen."""
+    mode = body.get('mode')
+    options = mode.get('options') if type(mode) is dict else None
+    if type(options) is not list:
+        return None
+    names = []
+    for option in options:
+        if type(option) is str and _MODE_NAME.fullmatch(option) and option not in names:
+            names.append(option)
+    names = tuple(names[:MODES_MAX])
+    state = mode.get('state')
+    return (names, names.index(state) if state in names else None) if len(names) > 1 else None
+
+
 class HomeSource:
-    """Cached read through the auth proxy. ``credentials``: ClientCredentials of the bearer client."""
+    """Cached read through the auth proxy, and the one thing it can write: the house's mode. ``credentials``:
+    ClientCredentials of the bearer client."""
 
     def __init__(self, resource, credentials, client, mono=time.monotonic, log=None):
         self.url = resource['resource_url']
         self.host = resource.get('resource_host_header') or ''
         self.credentials, self.client, self.mono = credentials, client, mono
         self.log = log or (lambda message: print(message, flush=True))
-        self.cached, self.cached_at = None, float('-inf')
+        self.cached, self.cached_at = None, float('-inf')     # (state, readings, modes)
         self.lock = asyncio.Lock()
         self.announced = None
 
-    async def _get(self):
+    async def _ask(self, method, extra=None):
+        """One request with the machine's token, which is renewed once when it is refused. (ST_OK, body), or why not."""
         from .authelia_client import ClientRejected
-        from .common import Unavailable, parse_json
+        from .common import Unavailable
         for attempt in (0, 1):
             try:
                 token = await self.credentials.token()
             except ClientRejected:
-                return ST_REFUSED, {}
+                return ST_REFUSED, b''
             except Unavailable:
-                return ST_UNREACHABLE, {}
-            headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
+                return ST_UNREACHABLE, b''
+            headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json', **(extra or {})}
             token = None
             if self.host:
                 headers['Host'] = self.host
                 headers['X-Forwarded-Proto'] = 'https'
             try:
-                async with self.client.get(self.url, allow_redirects=False, headers=headers,
-                                           timeout=aiohttp.ClientTimeout(total=6)) as response:
+                async with self.client.request(method, self.url, allow_redirects=False, headers=headers,
+                                               timeout=aiohttp.ClientTimeout(total=6)) as response:
                     if response.status in (401, 403):
                         if attempt == 0 and self.credentials.rejected():
                             continue
-                        return ST_REFUSED, {}
-                    if response.status != 200:
-                        return ST_UNREACHABLE, {}
+                        return ST_REFUSED, b''
+                    if response.status != 200 and not (method == 'POST' and response.status == 204):
+                        return ST_UNREACHABLE, b''
                     self.credentials.accepted()
                     data = await response.content.read(65537)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
-                return ST_UNREACHABLE, {}
+                return ST_UNREACHABLE, b''
             finally:
                 headers = None
-            if len(data) > 65536:
-                return ST_UNREACHABLE, {}
-            try:
-                body = parse_json(data)
-            except ValueError:
-                return ST_UNREACHABLE, {}
-            readings = _readings(body) if type(body) is dict else None
-            return (ST_OK, readings) if readings is not None else (ST_UNREACHABLE, {})
-        return ST_REFUSED, {}
+            return (ST_OK, data) if len(data) <= 65536 else (ST_UNREACHABLE, b'')
+        return ST_REFUSED, b''
 
-    async def frame(self):
-        async with self.lock:
-            if self.cached is not None and 0 <= self.mono() - self.cached_at < CACHE_S:
-                return self.cached
-            state, sensors = await self._get()
-            self.cached, self.cached_at = encode_frame(state, sensors), self.mono()
+    async def _get(self):
+        from .common import parse_json
+        state, data = await self._ask('GET')
+        if state != ST_OK:
+            return state, {}, None
+        try:
+            body = parse_json(data)
+        except ValueError:
+            return ST_UNREACHABLE, {}, None
+        readings = _readings(body) if type(body) is dict else None
+        return (ST_OK, readings, _modes(body)) if readings is not None else (ST_UNREACHABLE, {}, None)
+
+    async def _read(self):
+        """The reading of the last CACHE_S, or a new one (under the lock)."""
+        if self.cached is None or not 0 <= self.mono() - self.cached_at < CACHE_S:
+            self.cached = await self._get()
+            self.cached_at = self.mono()
+            state = self.cached[0]
             summary = 'ok' if state == ST_OK else ('refused by the auth proxy' if state == ST_REFUSED else 'unreachable')
             if summary != self.announced:
                 self.announced = summary
                 self.log(f'Home sensors: {summary}.')
-            return self.cached
+        return self.cached
+
+    async def frame(self, version=1):
+        async with self.lock:
+            state, sensors, modes = await self._read()
+            return encode_frame2(state, sensors, modes) if version == 2 else encode_frame(state, sensors)
+
+    async def set_mode(self, name):
+        """Choose a mode of the house: (200, WHS2 with what the house says now), or (status, None): 422 it is none of its
+        modes, 403 the auth proxy refused, 502 the endpoint or Home Assistant did not take it."""
+        async with self.lock:
+            modes = (await self._read())[2]
+            if modes is None or name not in modes[0]:
+                return 422, None
+            state, _ = await self._ask('POST', {'X-Waveshare-Mode': name})
+            self.cached_at = float('-inf')     # whatever came of it, the next frame is a new reading
+            if state != ST_OK:
+                self.log(f'Home mode: {name} was {"refused by the auth proxy" if state == ST_REFUSED else "not taken"}.')
+                return (403 if state == ST_REFUSED else 502), None
+            self.log(f'Home mode: {name} chosen on a board.')
+            return 200, encode_frame2(*await self._read())

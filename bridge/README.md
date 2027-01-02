@@ -78,7 +78,8 @@ Hermes metadata and the Home Assistant auth proxy. The board receives none of th
 | `POST /v1/enroll` | WEN1 enrollment during an operator-opened window |
 | `GET /v1/live` | WLS4 session metadata |
 | `GET /v1/bots` | WBT1 profile capability/quota/phone gate |
-| `GET /v1/home` | WHS1 Home Assistant sensor data |
+| `GET /v1/home` | WHS1 Home Assistant sensor data; WHS2, with the house's modes, for a board that sends `X-Home-Frame: 2` |
+| `POST /v1/home` | choose a mode of the house, named in `X-Home-Mode`; no body; answers WHS2 |
 | `/v1/pair/phone/{start,status,forget}` | provider-specific WPH1 device authorization |
 | `wss://HOST:8768/gadget/BOT` | authorized board to configured loopback stock SDK listener |
 

@@ -9,8 +9,8 @@ replace placeholders locally, and never commit the private copies.
 | [bridge.example.json](bridge.example.json) | complete strict `bridge.json` schema with both providers and one shared public phone client |
 | [authelia-client.example.json](authelia-client.example.json) | Hermes dashboard machine client |
 | [home-client.example.json](home-client.example.json) | Home Assistant proxy machine client and exact resource URL |
-| [home-assistant-sensor-adapter.py](home-assistant-sensor-adapter.py) | loopback adapter that owns the Home Assistant API token and emits the sensor contract |
-| [sensor-endpoint.example.json](sensor-endpoint.example.json) | six-reading response consumed by the bridge |
+| [home-assistant-sensor-adapter.py](home-assistant-sensor-adapter.py) | loopback adapter that owns the Home Assistant API token and emits the sensor contract; with `HOUSE_MODE` also the house's modes, and it sets the one chosen on the board |
+| [sensor-endpoint.example.json](sensor-endpoint.example.json) | the response consumed by the bridge: six readings and the optional mode |
 
 The combined bridge example retains the scripted default profile ids used by repository renders;
 replace them with your configured Hermes profiles. Both provider sign-ins resolve

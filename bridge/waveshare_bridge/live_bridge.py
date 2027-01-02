@@ -448,7 +448,7 @@ def make_app(sample, authorizer, allowed_ips=None, enroll=None, bots=None, phone
             selected = phone_provider(request, phone)
             if selected is None:
                 return web.Response(status=404, headers=headers)
-        elif request.method != 'GET':
+        elif request.method != 'GET' and not (home_route and request.method == 'POST'):
             return web.Response(status=405, headers=headers)
         values = request.headers.getall('Authorization', [])
         supplied = values[0].encode('utf-8') if len(values) == 1 else b''
@@ -473,7 +473,13 @@ def make_app(sample, authorizer, allowed_ips=None, enroll=None, bots=None, phone
             if phone is None or not phone.home_allowed(board):
                 return web.Response(status=409, text='home_auth', headers=headers)
             try:
-                body = await home.frame()
+                if request.method == 'POST':     # choose a mode of the house: the same people as may see the readings
+                    names = request.headers.getall('X-Home-Mode', [])
+                    status, body = await home.set_mode(names[0]) if len(names) == 1 else (400, None)
+                    if body is None:
+                        return web.Response(status=status, headers=headers)
+                else:
+                    body = await home.frame(2 if request.headers.getall('X-Home-Frame', []) == ['2'] else 1)
             except Exception:
                 return web.Response(status=503, headers=headers)
         elif models_route:

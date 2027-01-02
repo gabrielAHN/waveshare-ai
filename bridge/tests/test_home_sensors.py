@@ -88,9 +88,10 @@ GATEWAY_BODY = {'now': 1790606174, 'sensors': {
 class GatewayServer:
     """A fake auth-proxy edge answering only GET /api/waveshare-sensors (forward-auth bearer check)."""
 
-    def __init__(self, body=None, status=200, refuse_first=False):
+    def __init__(self, body=None, status=200, refuse_first=False, write_status=200, takes=True):
         self.body = body if body is not None else GATEWAY_BODY
         self.status, self.refuse_first, self.requests = status, refuse_first, []
+        self.write_status, self.takes, self.writes = write_status, takes, []
 
     def app(self):
         async def sensor(request):
@@ -100,8 +101,18 @@ class GatewayServer:
             if self.refuse_first and len(self.requests) == 1:
                 return web.Response(status=401)
             return web.json_response(self.body, status=self.status)
+        async def choose(request):
+            self.writes.append((request.query_string, request.headers.get('X-Waveshare-Mode'), await request.read(),
+                                request.headers.get('Authorization'), request.headers.get('Host'),
+                                request.headers.get('X-Forwarded-Proto')))
+            if self.refuse_first and len(self.requests) + len(self.writes) == 1:
+                return web.Response(status=401)
+            if self.write_status == 200 and self.takes:
+                self.body = {**self.body, 'mode': {**self.body['mode'], 'state': request.headers['X-Waveshare-Mode']}}
+            return web.json_response([], status=self.write_status)
         app = web.Application()
         app.router.add_get('/api/waveshare-sensors', sensor)
+        app.router.add_post('/api/waveshare-sensors', choose)
         return app
 
 
@@ -172,6 +183,118 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         self.session = aiohttp.ClientSession()
 
 
+HOUSE = ['Home', 'Night', 'Away', 'Dog']
+
+
+def with_mode(state='Home', options=HOUSE, **more):
+    return {**GATEWAY_BODY, 'mode': {'state': state, 'options': options, **more}}
+
+
+class ModeFrameTests(unittest.TestCase):
+    """WHS2 = WHS1 and the house modes: only a board that asks for it gets it."""
+
+    def test_round_trip(self):
+        frame = hs.encode_frame2(hs.ST_OK, READINGS, (('Home', 'Night', 'Away', 'Dog'), 1))
+        self.assertEqual((len(frame), frame[:5], frame[7]), (hs.FRAME2_SIZE, b'WHS2\x02', 4))
+        state, rows, modes = hs.decode_frame2(frame)
+        self.assertEqual((state, modes), (hs.ST_OK, (('Home', 'Night', 'Away', 'Dog'), 1)))
+        self.assertEqual(rows, hs.decode_frame(hs.encode_frame(hs.ST_OK, READINGS))[1])   # the same readings
+
+    def test_without_modes_or_without_a_reading(self):
+        for state, modes in ((hs.ST_OK, None), (hs.ST_REFUSED, (('Home', 'Night'), 0)), (hs.ST_UNREACHABLE, None)):
+            got, _, seen = hs.decode_frame2(hs.encode_frame2(state, READINGS, modes))
+            self.assertEqual((got, seen), (state, None))
+
+    def test_unknown_current_mode(self):
+        self.assertEqual(hs.decode_frame2(hs.encode_frame2(hs.ST_OK, {}, (('Home', 'Night'), None)))[2], (('Home', 'Night'), None))
+
+    def test_the_old_frame_did_not_change(self):
+        # a board from before the modes refuses a frame whose eighth byte is not 0
+        frame = hs.encode_frame(hs.ST_OK, READINGS)
+        self.assertEqual((len(frame), frame[:8]), (48, b'WHS1\x01\x00\x06\x00'))
+
+    def test_what_counts_as_a_mode(self):
+        cases = [({'state': 'Home', 'options': HOUSE}, (tuple(HOUSE), 0)),
+                 ({'state': 'Dog', 'options': HOUSE}, (tuple(HOUSE), 3)),
+                 ({'state': 'unavailable', 'options': HOUSE}, (tuple(HOUSE), None)),
+                 ({'options': HOUSE}, (tuple(HOUSE), None)),
+                 # left out: too long for a stop, not plain ASCII, twice, not text, blank, spaces around it
+                 ({'state': 'Night', 'options': ['Home', 'Night', 'Twelve chars', 'Caf\u00e9', 'Night', 7, '', ' x', 'a\nb']}, (('Home', 'Night'), 1)),
+                 ({'state': 'H', 'options': list('ABCDEFGH')}, (tuple('ABCDEF'), None)),   # six stops at most
+                 ({'state': 'Home', 'options': ['Home']}, None),                          # nothing to choose
+                 ({'state': 'Home', 'options': 'Home'}, None), ({'state': 'Home'}, None), ('Home', None), (None, None)]
+        for mode, want in cases:
+            self.assertEqual(hs._modes({'mode': mode}), want, mode)
+        self.assertIsNone(hs._modes({}))
+
+
+class ModeTests(unittest.IsolatedAsyncioTestCase):
+    source = SourceTests.source
+    asyncTearDown = SourceTests.asyncTearDown
+
+    async def test_the_modes_come_with_the_readings(self):
+        gateway = GatewayServer(with_mode('Night'))
+        source = await self.source(gateway)
+        state, rows, modes = hs.decode_frame2(await source.frame(2))
+        self.assertEqual((state, rows['temperature'][0], modes), (hs.ST_OK, 25.4, (tuple(HOUSE), 1)))
+        self.assertEqual(hs.decode_frame(await source.frame())[1]['temperature'][0], 25.4)
+        self.assertEqual(len(gateway.requests), 1)     # one reading for both frames
+
+    async def test_an_endpoint_without_modes(self):
+        source = await self.source(GatewayServer())
+        self.assertIsNone(hs.decode_frame2(await source.frame(2))[2])
+        self.assertEqual(await source.set_mode('Night'), (422, None))
+
+    async def test_sets_one_of_the_modes_and_answers_what_the_house_says(self):
+        gateway = GatewayServer(with_mode('Home'))
+        source = await self.source(gateway)
+        await source.frame(2)
+        status, frame = await source.set_mode('Away')
+        self.assertEqual((status, hs.decode_frame2(frame)[2]), (200, (tuple(HOUSE), 2)))
+        self.assertEqual(gateway.writes, [('', 'Away', b'', 'Bearer machine-token-2', 'example.com', 'https')])
+        self.assertEqual(hs.decode_frame2(await source.frame(2))[2], (tuple(HOUSE), 2))
+        self.assertEqual(len(gateway.requests), 2)     # before, and once after: never the cached mode
+
+    async def test_right_after_a_restart_it_reads_the_modes_first(self):
+        gateway = GatewayServer(with_mode('Home'))
+        source = await self.source(gateway)
+        self.assertEqual((await source.set_mode('Dog'))[0], 200)
+        self.assertEqual(([w[1] for w in gateway.writes], len(gateway.requests)), (['Dog'], 2))
+
+    async def test_only_a_mode_of_the_house_goes_out(self):
+        gateway = GatewayServer(with_mode('Home'))
+        source = await self.source(gateway)
+        for name in ('Party', 'home', 'Home ', '', 'Night\r\nX-Evil: 1', 'N' * 300):
+            self.assertEqual(await source.set_mode(name), (422, None), name)
+        self.assertEqual(gateway.writes, [])
+
+    async def test_the_house_keeps_another_mode(self):
+        source = await self.source(GatewayServer(with_mode('Home'), takes=False))
+        status, frame = await source.set_mode('Night')
+        self.assertEqual((status, hs.decode_frame2(frame)[2]), (200, (tuple(HOUSE), 0)))   # the board shows what is so
+
+    async def test_refused_or_failed(self):
+        for write_status, want in ((401, 403), (403, 403), (400, 502), (405, 502), (500, 502)):
+            gateway = GatewayServer(with_mode('Home'), write_status=write_status)
+            source = await self.source(gateway)
+            self.assertEqual(await source.set_mode('Night'), (want, None), write_status)
+            self.assertEqual(len(gateway.writes), 2 if want == 403 else 1)     # a fresh token once, and no second try otherwise
+            self.assertEqual(hs.decode_frame2(await source.frame(2))[2], (tuple(HOUSE), 0))
+            await self.asyncTearDown()
+        source = await self.source(GatewayServer(with_mode('Home')))
+        await source.frame(2)
+        await self.server.close()
+        self.assertEqual(await source.set_mode('Night'), (502, None))
+
+    async def test_an_expired_token_is_renewed_once(self):
+        gateway = GatewayServer(with_mode('Home'))
+        source = await self.source(gateway)
+        await source.frame(2)
+        gateway.refuse_first, gateway.requests = True, []
+        self.assertEqual((await source.set_mode('Night'))[0], 200)
+        self.assertEqual([w[3] for w in gateway.writes], ['Bearer machine-token-2', 'Bearer machine-token-3'])
+
+
 class ClientFileTests(unittest.TestCase):
     def write(self, value):
         import os
@@ -232,9 +355,19 @@ class FakeHome:
     def __init__(self):
         self.calls = 0
 
-    async def frame(self):
+        self.chosen = []
+
+    async def frame(self, version=1):
         self.calls += 1
+        if version == 2:
+            return hs.encode_frame2(hs.ST_OK, READINGS, (tuple(HOUSE), 0))
         return hs.encode_frame(hs.ST_OK, READINGS)
+
+    async def set_mode(self, name):
+        self.chosen.append(name)
+        if name not in HOUSE:
+            return 422, None
+        return 200, hs.encode_frame2(hs.ST_OK, READINGS, (tuple(HOUSE), HOUSE.index(name)))
 
 
 class FakePhone:
@@ -268,7 +401,7 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         c = await self.client(FakePhone(True))
         self.assertEqual((await c.get('/v1/home')).status, 401)
         self.assertEqual((await c.get('/v1/home', headers={'Authorization': 'Bearer ' + 'd' * 64})).status, 401)
-        self.assertEqual((await c.post('/v1/home', headers=AUTH)).status, 405)
+        self.assertEqual((await c.put('/v1/home', headers=AUTH)).status, 405)
         self.assertEqual((await c.get('/v1/home?entity=x', headers=AUTH)).status, 404)
         self.assertEqual(self.home.calls, 0)
         response = await c.get('/v1/home', headers=AUTH)
@@ -281,6 +414,36 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         response = await c.get('/v1/home', headers=AUTH)
         self.assertEqual((response.status, await response.text()), (409, 'home_auth'))
         self.assertEqual(self.home.calls, 0)
+
+    async def test_the_modes_only_for_a_board_that_asks(self):
+        c = await self.client(FakePhone(True))
+        for headers, size in (({}, 48), ({'X-Home-Frame': '2'}, hs.FRAME2_SIZE), ({'X-Home-Frame': '3'}, 48), ({'X-Home-Frame': ''}, 48)):
+            self.assertEqual(len(await (await c.get('/v1/home', headers={**AUTH, **headers})).read()), size, headers)
+
+    async def test_choosing_a_mode(self):
+        c = await self.client(FakePhone(True))
+        response = await c.post('/v1/home', headers={**AUTH, 'X-Home-Mode': 'Night'})
+        self.assertEqual((response.status, response.content_type, response.headers['Cache-Control']), (200, 'application/octet-stream', 'no-store'))
+        self.assertEqual(hs.decode_frame2(await response.read())[2], (tuple(HOUSE), 1))
+        self.assertEqual((await c.post('/v1/home', headers={**AUTH, 'X-Home-Mode': 'Party'})).status, 422)
+        self.assertEqual(self.home.chosen, ['Night', 'Party'])
+
+    async def test_choosing_needs_the_board_the_sign_in_and_one_name(self):
+        c = await self.client(FakePhone(True))
+        night = {'X-Home-Mode': 'Night'}
+        self.assertEqual((await c.post('/v1/home', headers=night)).status, 401)
+        self.assertEqual((await c.post('/v1/home', headers={**night, 'Authorization': 'Bearer ' + 'd' * 64})).status, 401)
+        self.assertEqual((await c.post('/v1/home', headers=AUTH)).status, 400)
+        self.assertEqual((await c.post('/v1/home', headers={**AUTH, **night}, data=b'x')).status, 400)
+        self.assertEqual((await c.post('/v1/home', headers=[*AUTH.items(), ('X-Home-Mode', 'Night'), ('X-Home-Mode', 'Away')])).status, 400)
+        self.assertEqual((await c.post('/v1/home?mode=Night', headers=AUTH)).status, 404)
+        self.assertEqual((await c.post('/v1/live', headers={**AUTH, **night})).status, 405)
+        await self.http.close()
+        for phone in (FakePhone(False), None):     # signed out, or the person is in none of the groups
+            c = await self.client(phone)
+            response = await c.post('/v1/home', headers={**AUTH, **night})
+            self.assertEqual((response.status, await response.text(), self.home.chosen), (409, 'home_auth', []))
+            await self.http.close()
 
     async def test_no_phone_sign_in_configured_means_no_home(self):
         c = await self.client(None)

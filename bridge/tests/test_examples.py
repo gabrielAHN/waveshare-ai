@@ -73,6 +73,7 @@ class ExampleConfigTests(unittest.TestCase):
         self.assertEqual(state, home_sensors.ST_OK)
         self.assertEqual(rows['temperature'][0], 22.4)
         self.assertIsNone(rows['pm10'][0])    # 'unavailable' shows as "--"
+        self.assertEqual(home_sensors._modes(body), (('Home', 'Night', 'Away', 'Dog'), 0))    # the stops of the slider
 
     def test_examples_name_no_site(self):
         for path in sorted(EXAMPLES.glob('*.json')):
