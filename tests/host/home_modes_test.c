@@ -99,7 +99,7 @@ static int knob(void) { return (int)lroundf(s.sensors.slide.at); }
 static int knob_at(int i, int n) { return (int)lroundf((SENSORS_SLIDE_Y1 - SENSORS_SLIDE_Y0) * (float)i / (float)n); }
 static bool asked(const char *name) {
   char got[SENSORS_MODE_BYTES];
-  if (!sensors_slide_take(&s.sensors, got)) return !name;
+  if (!sensors_slide_take(&s.sensors, now, got)) return !name;
   return name && !strcmp(got, name);
 }
 
@@ -188,6 +188,21 @@ static void answers(void) {
   stroke(CX, stop_y(2, 4), CX, stop_y(2, 4), 80); rest(SENSORS_ASK_US / 1000 - 100); assert(s.sensors.slide.want == 3 && knob() == knob_at(2, 4));
   rest(900);
   assert(asked(NULL) && !s.sensors.slide.want && knob() == 0 && !strcmp(sensors_note(&s.sensors, now), "Mode not changed"));
+  /* asleep in between, so that nobody looked at the clock: woken an hour later the worker does not send it, nor hurry for it */
+  open_page(house, 4, 0);
+  stroke(CX, stop_y(2, 4), CX, stop_y(2, 4), 80); assert(sensors_slide_waiting(&s.sensors, now));
+  now += SENSORS_ASK_US + 1;
+  assert(!sensors_slide_waiting(&s.sensors, now) && asked(NULL));
+  rest(20); assert(!s.sensors.slide.want && asked(NULL));
+  /* the answer got lost, but the house did take it: the next reading says so, and the note goes */
+  open_page(house, 4, 0);
+  stroke(CX, stop_y(2, 4), CX, stop_y(2, 4), 80); assert(asked("Away") && !sensors_slide_waiting(&s.sensors, now));
+  sensors_slide_done(&s.sensors, "Away", false, now); assert(!strcmp(sensors_note(&s.sensors, now), "Mode not changed"));
+  fill(house, 4, 0); assert(!strcmp(sensors_note(&s.sensors, now), "Mode not changed"));
+  fill(house, 4, 2); rest(500); assert(!sensors_note(&s.sensors, now)[0] && knob() == knob_at(2, 4));
+  /* ... and a later failure of another mode is not taken back by it */
+  stroke(CX, stop_y(3, 4), CX, stop_y(3, 4), 80); assert(asked("Dog")); sensors_slide_done(&s.sensors, "Dog", false, now);
+  fill(house, 4, 2); assert(!strcmp(sensors_note(&s.sensors, now), "Mode not changed"));
   /* changed on the phone: the knob goes there by itself */
   open_page(house, 4, 0); fill(house, 4, 2); rest(30); assert(knob() > 0 && knob() < knob_at(2, 4)); rest(700); assert(knob() == knob_at(2, 4) && asked(NULL));
 }

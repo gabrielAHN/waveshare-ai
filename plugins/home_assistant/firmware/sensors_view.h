@@ -48,6 +48,7 @@ typedef struct {
   int64_t ask_us;         /* when it was chosen */
   int64_t bad_us;         /* not taken: the note says so until then (0 = no note) */
   uint8_t want, sent;     /* chosen here and not settled yet; on its way to the house (0 = none) */
+  uint8_t lost;           /* the one the note is about */
   uint8_t beat;           /* while it is: the knob's light breathes */
   bool ask;               /* `want` is still to be sent */
   bool shown, held;       /* the knob has its place; the finger has the knob */
@@ -169,7 +170,7 @@ static inline bool sensors_slide_home(const sensors_view *v, float *at) {
   return m != 0;
 }
 static inline void sensors_slide_failed(sensors_slide *k, int64_t now_us) {
-  k->want = k->sent; k->ask = false; k->bad_us = now_us + SENSORS_BAD_US;
+  k->lost = k->want; k->want = k->sent; k->ask = false; k->bad_us = now_us + SENSORS_BAD_US;
 }
 static inline void sensors_slide_choose(sensors_view *v, int i, int64_t now_us) {
   sensors_slide *k = &v->slide;
@@ -208,10 +209,15 @@ static inline void sensors_slide_step(sensors_view *v, bool usable, int64_t now_
   if (fabsf(to - k->at) < .3f) { k->at = to; k->loose = false; }
   k->shown = true;
 }
-/* The worker asks: is there a mode to send? Once per choice. */
-static inline bool sensors_slide_take(sensors_view *v, char out[SENSORS_MODE_BYTES]) {
+/* The worker asks: is there a mode to send? */
+static inline bool sensors_slide_waiting(const sensors_view *v, int64_t now_us) {
+  const sensors_slide *k = &v->slide;
+  return k->ask && k->want && k->want <= v->data.modes.count && now_us - k->ask_us <= SENSORS_ASK_US;   /* the board may have slept since */
+}
+/* ... and takes it, once per choice. */
+static inline bool sensors_slide_take(sensors_view *v, int64_t now_us, char out[SENSORS_MODE_BYTES]) {
   sensors_slide *k = &v->slide;
-  if (!k->ask || !k->want || k->want > v->data.modes.count) return false;
+  if (!sensors_slide_waiting(v, now_us)) return false;
   k->ask = false;
   k->sent = k->want;
   memcpy(out, v->data.modes.name[k->want - 1], SENSORS_MODE_BYTES);
@@ -229,7 +235,11 @@ static inline void sensors_take(sensors_view *v, const sensors_data *d) {
   v->data = *d;
   sensors_modes *m = &v->data.modes;
   if (d->state != SS_OK) { *m = was; m->current = SENSORS_NO_MODE; return; }
-  if (m->count == was.count && !memcmp(m->name, was.name, sizeof m->name)) return;
+  if (m->count == was.count && !memcmp(m->name, was.name, sizeof m->name)) {
+    if (k->lost && m->current + 1u == k->lost) k->lost = 0, k->bad_us = 0;   /* only the answer had got lost */
+    return;
+  }
+  k->lost = 0;
   k->want = k->want && k->want <= was.count ? (uint8_t)sensors_mode_of(m, was.name[k->want - 1]) : 0;
   k->sent = k->sent && k->sent <= was.count ? (uint8_t)sensors_mode_of(m, was.name[k->sent - 1]) : 0;
   k->ask = k->ask && k->want;
@@ -242,7 +252,7 @@ static inline void sensors_slide_done(sensors_view *v, const char *name, bool ok
   if (!m || k->sent == m) k->sent = 0;
   if (k->ask || (m && k->want != m)) return;   /* another one was chosen meanwhile: that one counts */
   k->want = k->sent;
-  if (!ok || !m || v->data.modes.current + 1u != m) k->bad_us = now_us + SENSORS_BAD_US;
+  if (!ok || !m || v->data.modes.current + 1u != m) { k->lost = (uint8_t)m; k->bad_us = now_us + SENSORS_BAD_US; }
 }
 
 /* ---- the four reading tiles (the Pi's sensor_oled.py GAUGES / READING_WORDS / AIR_WORDS) ---- */

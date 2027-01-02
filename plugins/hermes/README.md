@@ -29,6 +29,8 @@ Assistant (with its plugin built; the sensor readings drive them) or Off. Off pl
 
 **Ask** is Kotaro and one round mic. Hold the mic (or him) and talk: the lights of the page gather round him into one glow
 that swells with your voice. Let go and he plays with the glowing point, your command, until the answer is there.
+The lights, the caption's pill and the mic take the accent chosen in Settings > Device > Display, in Light and in Dark
+(the working state above is in Blue).
 On Home the Ask tile is the same Kotaro in the Helper's t-shirt, alive: he breathes, blinks and now and then does a small
 trick, and after two minutes without a touch he lies down and sleeps.
 

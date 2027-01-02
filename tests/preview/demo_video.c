@@ -194,7 +194,7 @@ static void bots_worker(void) {
 static void sensors_worker(void) {
   static char mode[SENSORS_MODE_BYTES];static int64_t mode_us;   /* on its way: the house takes half a second */
   if (home_bots_paused(&ui) || home_ha_off(&ui)) return;
-  if (!mode_us && sensors_slide_take(&ui.sensors, mode)) mode_us = now_us + 500000;
+  if (!mode_us && sensors_slide_take(&ui.sensors, now_us, mode)) mode_us = now_us + 500000;
   const bool answer = mode_us && now_us >= mode_us;
   if (!answer && !sensors_poll_due(&ui.sensors, ui.page == SENSORS, bots_opened_us, now_us)) return;
   if (answer) for (int i = 0; i < 4; i++) if (!strcmp(demo_modes[i], mode)) demo_mode = i;

@@ -65,7 +65,7 @@ typedef struct {
   int routine;       /* a trick (BOT_RT_*, bot_tricks.h), routine_s seconds in */
   float routine_s;
   float point;       /* the glowing point (the command he plays with while Hermes works): its size 0..1 */
-  uint16_t accent;   /* its colour (the theme's accent; 0 = a warm orange) */
+  uint16_t accent;   /* its colour, and the Stop badge's (the theme's accent; 0 = a warm orange) */
   bool run;          /* the bot switch: he runs (the page moves him); run_s = the clock of his legs */
   float run_s;
   float face;        /* turned this far to the other side: 0 = facing left, his own way, pi = right (the mirror image) */
@@ -1174,7 +1174,7 @@ static inline void bot_art_draw(uint16_t *p, const bot_pose *b) {
   if (b->stop_badge) {
     float sx = b->cx + 50.f * u, sy = b->cy - 44.f * u, q = 4.2f * u;
     ss_disc(p, sx, sy, 13.f * u, BOT_RIM, 255, 1);
-    ss_disc(p, sx, sy, 10.5f * u, BOT_STOP, 255, 1);
+    ss_disc(p, sx, sy, 10.5f * u, accent, 255, 1);
     ss_rrect(p, sx - q, sy - q, sx + q, sy + q, 1.5f * u, BOT_WHITE, 255, 1);
   }
 }

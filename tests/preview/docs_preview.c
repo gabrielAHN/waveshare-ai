@@ -72,7 +72,7 @@ int main(int argc,char**argv){
  voice_command c=cmd(VOICE_RUNNING,"What's on my calendar tomorrow morning?","");
  helper_apply(&s.helper,&c);ask_steps_push(&s.helper.steps,"Reading your request");
  helper_note(&s.helper,"Checking your calendar for tomorrow");ask_steps_push(&s.helper.steps,"Checking your calendar for tomorrow");run(&s,1.3f);
- save(&s,"hermes--ask-running");
+ s.accent=1;save(&s,"hermes--ask-running");s.accent=0;   /* in Blue: the page follows the theme */
  /* Done: the reply typed out, a happy bot. */
  c=cmd(VOICE_DONE,"What's on my calendar tomorrow morning?","You have two meetings tomorrow morning: a design review at 9:30 and a 1:1 with Sam at 11. Want me to block focus time after lunch?");
  helper_apply(&s.helper,&c);run(&s,3.4f);

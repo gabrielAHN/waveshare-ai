@@ -3,7 +3,8 @@
  *  - with another accent every light is of that accent's family, drifting or gathered round Kotaro, and for every bot; the
  *    bots still differ a little in it;
  *  - the five are told apart at a glance, and a change in Settings shows in the very next picture;
- *  - on the whole page (all ten themes; at rest, listening, in a chat) nothing but Kotaro is golden unless Orange is chosen;
+ *  - on the whole page (all ten themes; at rest, listening, working, in a chat, gone wrong, not to be used) nothing but Kotaro
+ *    is golden unless Orange is chosen, and the Stop badge on him is the accent too;
  *  - what is written over the lights reads as well as ever, and the mic stands out from them. */
 #include <assert.h>
 #include <math.h>
@@ -113,21 +114,24 @@ static void told_apart(void) {
 static int64_t now = 1;
 static uint16_t fr[SPARKLES_PIXELS], fr2[SPARKLES_PIXELS];
 static void tick(home_ui *s, float seconds) { for (int i = 0; i < (int)(seconds * 100 + .5f); i++) helper_tick(&s->helper, now += 10000); }
+enum { AT_REST, LISTENING, WORKING, A_CHAT, WRONG, NOT_NOW, PAGES };
 static void page(home_ui *s, int mode, int accent, int what) {
   memset(s, 0, sizeof *s);
   s->page = HELPER; s->theme_mode = (uint8_t)mode; s->accent = (uint8_t)accent;
+  if (what == NOT_NOW) s->helper.block = BR_EXHAUSTED;
   tick(s, 4);
-  if (!what) return;
+  if (what == AT_REST || what == NOT_NOW) return;
   helper_press(&s->helper, s->helper.stamp_us);
   s->helper.level_milli = 500;
   tick(s, 1.5f);
   assert(s->helper.state == HV_LISTENING && s->helper.orbs.gather > .9f);
-  if (what == 1) return;
+  if (what == LISTENING) return;
   helper_release(&s->helper, s->helper.stamp_us); tick(s, .6f);
   voice_command c; memset(&c, 0, sizeof c); c.status = VOICE_RUNNING;
   strcpy(c.id, "0123456789abcdef0123456789abcdef"); strcpy(c.transcript, "What is on today?");
   helper_apply(&s->helper, &c); tick(s, 1);
-  strcpy(c.text, "Two meetings: a review at 9:30 and a call at 11."); c.status = VOICE_DONE;
+  if (what == WORKING) { assert(helper_stop_visible(&s->helper)); return; }
+  strcpy(c.text, what == WRONG ? "Hermes offline - try later" : "Two meetings: a review at 9:30 and a call at 11."); c.status = what == WRONG ? VOICE_ERROR : VOICE_DONE;
   helper_apply(&s->helper, &c); tick(s, 4);
 }
 /* How many pixels outside Kotaro are golden. In Light the page's ink is a warm brown in every theme: only what is lighter counts. */
@@ -143,10 +147,18 @@ static int golden_pixels(const home_ui *s, const uint16_t *p) {
   }
   return n;
 }
+/* ... and on him, the Stop badge: how much of it is `c`. */
+static int badge_pixels(const home_ui *s, const uint16_t *p, uint16_t c) {
+  const bot_pose b = helper_bot_pose(&s->helper, 0);
+  const float bx = b.cx + 50 * b.u, by = b.cy - 44 * b.u, r = 10 * b.u;
+  int n = 0;
+  for (int y = (int)(by - r); y <= (int)(by + r); y++) for (int x = (int)(bx - r); x <= (int)(bx + r); x++) n += hypotf(x + .5f - bx, y + .5f - by) < r && p[y * SPARKLES_W + x] == c;
+  return n;
+}
 static void whole_page(void) {
-  static const char *const names[3] = {"at rest", "listening", "a chat"};
+  static const char *const names[PAGES] = {"at rest", "listening", "working", "a chat", "wrong", "not now"};
   static home_ui s;
-  for (int what = 0; what < 3; what++) for (int mode = 0; mode < THEME_MODES; mode++) {
+  for (int what = 0; what < PAGES; what++) for (int mode = 0; mode < THEME_MODES; mode++) {
     printf("%-9s %-5s golden pixels:", names[what], theme_mode_name(mode));
     for (int a = 0; a < THEME_ACCENTS; a++) {
       page(&s, mode, a, what);
@@ -155,11 +167,12 @@ static void whole_page(void) {
       printf(" %s %d", theme_accent_name(a), n);
       if (a) assert(n < 40);   /* a grain here and there */
       else assert(n > 2500);
+      if (what == WORKING) { const int fill = badge_pixels(&s, fr, theme_c(TA_FILL)); assert(fill > 50 && (!a || !badge_pixels(&s, fr, BOT_STOP))); }
     }
     puts("");
   }
   /* changed in Settings, it is there with the next picture, and the other way round nothing is left of it */
-  page(&s, THEME_LIGHT, 1, 0);
+  page(&s, THEME_LIGHT, 1, AT_REST);
   assert(home_render(&s, fr, SPARKLES_PIXELS));
   for (int mode = 0; mode < THEME_MODES; mode++) for (int a = 0; a < THEME_ACCENTS; a++) {
     s.theme_mode = (uint8_t)mode; s.accent = (uint8_t)a;

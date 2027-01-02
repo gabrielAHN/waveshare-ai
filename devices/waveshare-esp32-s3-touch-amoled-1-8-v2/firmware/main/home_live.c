@@ -160,7 +160,7 @@ static void sensors_service(bool connected,int64_t opened_us){
   * set up on the bridge: the bridge would answer 409 home_auth). */
  char mode[SENSORS_MODE_BYTES]="";   /* chosen on the slider and not sent yet */
  bool due=!home_bots_paused(state)&&!home_ha_off(state)&&
-  (sensors_slide_take(&state->sensors,mode)||sensors_poll_due(&state->sensors,state->page==SENSORS,opened_us,now)||(home_sparkle_wants_sensors(state)&&sparkle_sensors_due(&state->sensors,now)));
+  (sensors_slide_take(&state->sensors,now,mode)||sensors_poll_due(&state->sensors,state->page==SENSORS,opened_us,now)||(home_sparkle_wants_sensors(state)&&sparkle_sensors_due(&state->sensors,now)));
  if(due){state->bots_busy=true;state->sensors.refresh=false;}
  xSemaphoreGive(state_lock);
  if(!due)return;
@@ -184,7 +184,7 @@ static void sensors_pause(unsigned ms,bool connected){
  for(;ms>50;ms-=50){
   vTaskDelay(pdMS_TO_TICKS(50));
   xSemaphoreTake(state_lock,portMAX_DELAY);
-  bool go=connected&&state->sensors.slide.ask&&!home_bots_paused(state)&&!home_ha_off(state);
+  bool go=connected&&sensors_slide_waiting(&state->sensors,esp_timer_get_time())&&!home_bots_paused(state)&&!home_ha_off(state);
   xSemaphoreGive(state_lock);
   if(go)return;
  }
